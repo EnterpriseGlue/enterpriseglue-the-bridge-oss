@@ -181,7 +181,7 @@ assert.match(workflow, /file: \.\/packages\/plugin-installer\/Dockerfile/);
 assert.match(workflow, /file: \.\/packages\/plugin-manager\/Dockerfile/);
 assert.match(workflow, /provenance: mode=max/);
 assert.match(workflow, /sbom: true/);
-assert.match(workflow, /cosign-release: v3\.1\.3/);
+assert.match(workflow, /cosign-release: v3\.1\.5/);
 assert.match(workflow, /pnpm test:plugin-platform/);
 assert.match(workflow, /pnpm typecheck:plugin-platform/);
 assert.match(workflow, /pnpm test:plugin-platform:helm/);

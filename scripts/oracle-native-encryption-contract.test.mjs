@@ -277,7 +277,7 @@ const publisherCosignCommands = workflow.split('\n').flatMap((line, index, lines
 if (process.env.ORACLE_COSIGN_MODE_CANARY === 'true') {
   test('pinned Cosign accepts the publisher OCI mode only with its declared experimental environment', () => {
     const version = execFileSync('cosign', ['version', '--json'], { encoding: 'utf8' });
-    assert.equal(JSON.parse(version).gitVersion, 'v3.1.3');
+    assert.equal(JSON.parse(version).gitVersion, 'v3.1.5');
     const env = { ...process.env, COSIGN_EXPERIMENTAL: '' };
     const args = ['sign', '--registry-referrers-mode=oci-1-1', '--help'];
     assert.throws(() => execFileSync('cosign', args, { env, stdio: 'pipe' }), /COSIGN_EXPERIMENTAL/);
