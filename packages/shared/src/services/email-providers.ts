@@ -298,22 +298,21 @@ async function sendWithSMTP(params: SMTPEmailParams): Promise<SendEmailResult> {
     host: smtpHost,
     port: smtpPort || 587,
     secure: smtpSecure ?? (smtpPort === 465),
+    disableFileAccess: true,
+    disableUrlAccess: true,
     auth: {
       user: smtpUser || fromEmail,
       pass: apiKey, // apiKey stores the SMTP password
     },
   });
 
-  // Escape HTML to prevent injection when sending via SMTP.
-  const safeHtml = escapeHtml(String(html || ''));
-
   try {
     const info = await transporter.sendMail({
-      from: `${escapeHtml(fromName)} <${escapeHtml(fromEmail)}>`,
+      from: { name: fromName, address: fromEmail },
       to,
       replyTo,
-      subject: escapeHtml(subject),
-      html: safeHtml,
+      subject,
+      html,
       text,
     });
 

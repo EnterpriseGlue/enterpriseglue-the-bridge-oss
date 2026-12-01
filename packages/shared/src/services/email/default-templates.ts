@@ -3,6 +3,8 @@
  * These are used when no custom template is configured in the database
  */
 
+import escapeHtml from 'escape-html';
+
 export interface TemplateVars {
   [key: string]: string;
 }
@@ -37,12 +39,12 @@ export function getWelcomeEmailHtml(params: {
   </head>
   <body style="font-family: ${COMMON_STYLES.fontFamily}; line-height: 1.6; color: ${COMMON_STYLES.textColor}; max-width: 600px; margin: 0 auto; padding: 20px;">
     <div style="background: linear-gradient(135deg, ${COMMON_STYLES.primaryColor} 0%, ${COMMON_STYLES.secondaryColor} 100%); padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
-      <h1 style="color: white; margin: 0; font-size: 28px;">Welcome to Voyager</h1>
+      <h1 style="color: white; margin: 0; font-size: 28px;">Welcome to EnterpriseGlue</h1>
     </div>
     
     <div style="background: ${COMMON_STYLES.bgColor}; padding: 30px; border-radius: 0 0 10px 10px;">
       <p style="font-size: 16px; margin-bottom: 20px;">
-        ${firstName ? `Hi ${firstName},` : 'Hello,'}
+        ${firstName ? `Hi ${escapeHtml(firstName)},` : 'Hello,'}
       </p>
       
       <p style="font-size: 16px; margin-bottom: 20px;">
@@ -51,10 +53,10 @@ export function getWelcomeEmailHtml(params: {
       
       <div style="background: white; border-left: 4px solid ${COMMON_STYLES.primaryColor}; padding: 15px; margin: 20px 0; border-radius: 4px;">
         <p style="margin: 0; font-size: 14px; color: ${COMMON_STYLES.mutedColor};">Email:</p>
-        <p style="margin: 5px 0 15px 0; font-size: 16px; font-weight: 600;">${to}</p>
+        <p style="margin: 5px 0 15px 0; font-size: 16px; font-weight: 600;">${escapeHtml(to)}</p>
         
         <p style="margin: 0; font-size: 14px; color: ${COMMON_STYLES.mutedColor};">Temporary Password:</p>
-        <p style="margin: 5px 0 0 0; font-size: 18px; font-weight: 600; font-family: 'Courier New', monospace; color: ${COMMON_STYLES.primaryColor};">${temporaryPassword}</p>
+        <p style="margin: 5px 0 0 0; font-size: 18px; font-weight: 600; font-family: 'Courier New', monospace; color: ${COMMON_STYLES.primaryColor};">${escapeHtml(temporaryPassword)}</p>
       </div>
       
       <div style="background: #fff3cd; border-left: 4px solid #ffc107; padding: 15px; margin: 20px 0; border-radius: 4px;">
@@ -64,8 +66,8 @@ export function getWelcomeEmailHtml(params: {
       </div>
       
       <div style="text-align: center; margin: 30px 0;">
-        <a href="${loginUrl}" style="display: inline-block; background: ${COMMON_STYLES.primaryColor}; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; font-weight: 600; font-size: 16px;">
-          Login to Voyager
+        <a href="${escapeHtml(loginUrl)}" style="display: inline-block; background: ${COMMON_STYLES.primaryColor}; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; font-weight: 600; font-size: 16px;">
+          Login to EnterpriseGlue
         </a>
       </div>
       
@@ -89,7 +91,7 @@ export function getWelcomeEmailText(params: {
 }): string {
   const { to, firstName, temporaryPassword, loginUrl } = params;
   return `
-Welcome to Voyager
+Welcome to EnterpriseGlue
 
 ${firstName ? `Hi ${firstName},` : 'Hello,'}
 
@@ -130,15 +132,15 @@ export function getVerificationEmailHtml(params: {
     
     <div style="background: ${COMMON_STYLES.bgColor}; padding: 30px; border-radius: 0 0 10px 10px;">
       <p style="font-size: 16px; margin-bottom: 20px;">
-        ${firstName ? `Hi ${firstName},` : 'Hello,'}
+        ${firstName ? `Hi ${escapeHtml(firstName)},` : 'Hello,'}
       </p>
       
       <p style="font-size: 16px; margin-bottom: 20px;">
-        Welcome to Voyager! Please verify your email address to complete your account setup.
+        Welcome to EnterpriseGlue! Please verify your email address to complete your account setup.
       </p>
       
       <div style="text-align: center; margin: 30px 0;">
-        <a href="${verificationUrl}" style="display: inline-block; background: ${COMMON_STYLES.primaryColor}; color: white; padding: 14px 40px; text-decoration: none; border-radius: 5px; font-weight: 600; font-size: 16px;">
+        <a href="${escapeHtml(verificationUrl)}" style="display: inline-block; background: ${COMMON_STYLES.primaryColor}; color: white; padding: 14px 40px; text-decoration: none; border-radius: 5px; font-weight: 600; font-size: 16px;">
           Verify Email Address
         </a>
       </div>
@@ -153,11 +155,11 @@ export function getVerificationEmailHtml(params: {
         If the button doesn't work, copy and paste this link into your browser:
       </p>
       <p style="font-size: 13px; color: ${COMMON_STYLES.primaryColor}; word-break: break-all; background: white; padding: 10px; border-radius: 4px; font-family: 'Courier New', monospace;">
-        ${verificationUrl}
+        ${escapeHtml(verificationUrl)}
       </p>
       
       <p style="font-size: 14px; color: ${COMMON_STYLES.mutedColor}; margin-top: 30px; padding-top: 20px; border-top: 1px solid #ddd;">
-        If you didn't create an account with Voyager, you can safely ignore this email.
+        If you didn't create an account with EnterpriseGlue, you can safely ignore this email.
       </p>
       
       <p style="font-size: 12px; color: ${COMMON_STYLES.lightGray}; margin-top: 20px;">
@@ -174,17 +176,17 @@ export function getVerificationEmailText(params: {
 }): string {
   const { firstName, verificationUrl } = params;
   return `
-Verify Your Email - Voyager
+Verify Your Email - EnterpriseGlue
 
 ${firstName ? `Hi ${firstName},` : 'Hello,'}
 
-Welcome to Voyager! Please verify your email address to complete your account setup.
+Welcome to EnterpriseGlue! Please verify your email address to complete your account setup.
 
 Click here to verify: ${verificationUrl}
 
 Note: This link will expire in 24 hours.
 
-If you didn't create an account with Voyager, you can safely ignore this email.
+If you didn't create an account with EnterpriseGlue, you can safely ignore this email.
 
 This is an automated message. Please do not reply to this email.
 `.trim();
@@ -212,15 +214,15 @@ export function getPasswordResetEmailHtml(params: {
     
     <div style="background: ${COMMON_STYLES.bgColor}; padding: 30px; border-radius: 0 0 10px 10px;">
       <p style="font-size: 16px; margin-bottom: 20px;">
-        ${firstName ? `Hi ${firstName},` : 'Hello,'}
+        ${firstName ? `Hi ${escapeHtml(firstName)},` : 'Hello,'}
       </p>
       
       <p style="font-size: 16px; margin-bottom: 20px;">
-        We received a request to reset your password for your Voyager account.
+        We received a request to reset your password for your EnterpriseGlue account.
       </p>
       
       <div style="text-align: center; margin: 30px 0;">
-        <a href="${resetUrl}" style="display: inline-block; background: ${COMMON_STYLES.primaryColor}; color: white; padding: 14px 40px; text-decoration: none; border-radius: 5px; font-weight: 600; font-size: 16px;">
+        <a href="${escapeHtml(resetUrl)}" style="display: inline-block; background: ${COMMON_STYLES.primaryColor}; color: white; padding: 14px 40px; text-decoration: none; border-radius: 5px; font-weight: 600; font-size: 16px;">
           Reset Password
         </a>
       </div>
@@ -235,7 +237,7 @@ export function getPasswordResetEmailHtml(params: {
         If the button doesn't work, copy and paste this link into your browser:
       </p>
       <p style="font-size: 13px; color: ${COMMON_STYLES.primaryColor}; word-break: break-all; background: white; padding: 10px; border-radius: 4px; font-family: 'Courier New', monospace;">
-        ${resetUrl}
+        ${escapeHtml(resetUrl)}
       </p>
       
       <p style="font-size: 12px; color: ${COMMON_STYLES.lightGray}; margin-top: 20px;">
@@ -252,11 +254,11 @@ export function getPasswordResetEmailText(params: {
 }): string {
   const { firstName, resetUrl } = params;
   return `
-Reset Your Password - Voyager
+Reset Your Password - EnterpriseGlue
 
 ${firstName ? `Hi ${firstName},` : 'Hello,'}
 
-We received a request to reset your password for your Voyager account.
+We received a request to reset your password for your EnterpriseGlue account.
 
 Click here to reset your password: ${resetUrl}
 
@@ -291,7 +293,7 @@ export function getInvitationEmailHtml(params: {
             <tr>
               <td style="padding:22px 24px 0 24px;">
                 <div style="font-family:${COMMON_STYLES.fontFamily};font-size:13px;line-height:18px;color:#6b7280;">
-                  ${platformName}
+                  ${escapeHtml(platformName)}
                 </div>
                 <h1 style="margin:8px 0 0 0;font-family:${COMMON_STYLES.fontFamily};font-size:22px;line-height:28px;font-weight:700;color:#111827;">
                   You are invited
@@ -301,24 +303,24 @@ export function getInvitationEmailHtml(params: {
             <tr>
               <td style="padding:16px 24px 0 24px;font-family:${COMMON_STYLES.fontFamily};font-size:16px;line-height:24px;color:#111827;">
                 <p style="margin:0 0 16px 0;">
-                  <strong>${inviterName}</strong> invited you to join <strong>${platformName}</strong> (${resourceLabel}).
+                  <strong>${escapeHtml(inviterName)}</strong> invited you to join <strong>${escapeHtml(platformName)}</strong> (${escapeHtml(resourceLabel)}).
                 </p>
                 <p style="margin:0 0 16px 0;">Click the button below to accept the invitation.</p>
               </td>
             </tr>
             <tr>
               <td align="center" style="padding:8px 24px 18px 24px;">
-                <a href="${inviteLink}" style="display:inline-block;background-color:#0f62fe;color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:8px;font-family:${COMMON_STYLES.fontFamily};font-size:16px;font-weight:600;">
+                <a href="${escapeHtml(inviteLink)}" style="display:inline-block;background-color:#0f62fe;color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:8px;font-family:${COMMON_STYLES.fontFamily};font-size:16px;font-weight:600;">
                   Accept invitation
                 </a>
               </td>
             </tr>
             <tr>
               <td style="padding:0 24px 22px 24px;font-family:${COMMON_STYLES.fontFamily};font-size:13px;line-height:20px;color:#6b7280;">
-                <p style="margin:0 0 12px 0;">This invitation expires in ${expiresIn}.</p>
+                <p style="margin:0 0 12px 0;">This invitation expires in ${escapeHtml(expiresIn)}.</p>
                 <p style="margin:0 0 8px 0;">If the button does not work, copy and paste this link into your browser:</p>
                 <p style="margin:0;word-break:break-all;">
-                  <a href="${inviteLink}" style="color:#0f62fe;text-decoration:none;">${inviteLink}</a>
+                  <a href="${escapeHtml(inviteLink)}" style="color:#0f62fe;text-decoration:none;">${escapeHtml(inviteLink)}</a>
                 </p>
               </td>
             </tr>
@@ -375,19 +377,19 @@ export function getContactAdminEmailHtml(params: {
     <div style="background: ${COMMON_STYLES.bgColor}; padding: 30px; border-radius: 0 0 10px 10px;">
       <div style="background: white; border-left: 4px solid #ff6b6b; padding: 15px; margin: 0 0 20px 0; border-radius: 4px;">
         <p style="margin: 0; font-size: 14px; color: ${COMMON_STYLES.mutedColor};">From:</p>
-        <p style="margin: 5px 0 15px 0; font-size: 16px; font-weight: 600;">${userEmail}</p>
+        <p style="margin: 5px 0 15px 0; font-size: 16px; font-weight: 600;">${escapeHtml(userEmail)}</p>
         
         <p style="margin: 0; font-size: 14px; color: ${COMMON_STYLES.mutedColor};">Subject:</p>
-        <p style="margin: 5px 0 0 0; font-size: 16px; font-weight: 600;">${subject}</p>
+        <p style="margin: 5px 0 0 0; font-size: 16px; font-weight: 600;">${escapeHtml(subject)}</p>
       </div>
       
       <div style="background: white; padding: 20px; border-radius: 4px; border: 1px solid #ddd;">
         <p style="margin: 0 0 10px 0; font-size: 14px; color: ${COMMON_STYLES.mutedColor};">Message:</p>
-        <p style="margin: 0; font-size: 16px; white-space: pre-wrap;">${message || '(No message provided)'}</p>
+        <p style="margin: 0; font-size: 16px; white-space: pre-wrap;">${escapeHtml(message || '(No message provided)')}</p>
       </div>
       
       <p style="font-size: 12px; color: ${COMMON_STYLES.lightGray}; margin-top: 20px; padding-top: 20px; border-top: 1px solid #ddd;">
-        This email was sent from the Voyager login page contact form.
+        This email was sent from the EnterpriseGlue login page contact form.
       </p>
     </div>
   </body>
@@ -401,7 +403,7 @@ export function getContactAdminEmailText(params: {
 }): string {
   const { userEmail, subject, message } = params;
   return `
-Voyager Support Request
+EnterpriseGlue Support Request
 
 From: ${userEmail}
 Subject: ${subject}
@@ -410,6 +412,6 @@ Message:
 ${message || '(No message provided)'}
 
 ---
-This email was sent from the Voyager login page contact form.
+This email was sent from the EnterpriseGlue login page contact form.
 `.trim();
 }
