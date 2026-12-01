@@ -1,0 +1,124 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SendMailOptions, TransportOptions } from 'nodemailer';
+import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
+import { EmailSendConfig } from '@enterpriseglue/shared/infrastructure/persistence/entities/EmailSendConfig.js';
+import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
+import { sendVerificationEmail } from '@enterpriseglue/shared/services/email/auth.js';
+import { sendCloudOrganizationNotification } from '@enterpriseglue/shared/services/email/cloud-organization.js';
+import { sendInvitationEmail } from '@enterpriseglue/shared/services/email/invitation.js';
+import { encrypt } from '@enterpriseglue/shared/utils/crypto.js';
+
+const { messages, transportOptions } = vi.hoisted(() => ({
+  messages: [] as string[],
+  transportOptions: [] as TransportOptions[],
+}));
+
+vi.mock('nodemailer', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('nodemailer')>();
+  return {
+    ...actual,
+    createTransport(options: TransportOptions) {
+      transportOptions.push(options);
+      const transport = actual.createTransport({ ...options, streamTransport: true, buffer: true });
+      return {
+        async sendMail(mail: SendMailOptions) {
+          const result = await transport.sendMail(mail);
+          messages.push(result.message.toString());
+          return result;
+        },
+      };
+    },
+  };
+});
+
+vi.mock('@enterpriseglue/shared/db/data-source.js', () => ({ getDataSource: vi.fn() }));
+vi.mock('@enterpriseglue/shared/config/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@enterpriseglue/shared/config/index.js')>();
+  return { ...actual, config: { ...actual.config, tenancyCloudRequired: true,
+    cloudAccountIdentityEnabled: true, frontendUrl: 'https://app.example.test' } };
+});
+
+const inbox = 'reader@example.test';
+const organizationName = 'Research & <Training>';
+const verificationUrl = 'https://app.example.test/verify?token=sample&intent=signup';
+const inviteUrl = 'https://app.example.test/invite?token=sample&intent=project';
+
+function messageBody(message: string, type: 'text/plain' | 'text/html') {
+  const part = message.split('\r\n--').find((entry) => entry.includes(`\r\nContent-Type: ${type};`));
+  expect(part, `Expected a ${type} MIME part`).toBeDefined();
+  const headerEnd = part!.indexOf('\r\n\r\n');
+  const headers = part!.slice(0, headerEnd);
+  const body = part!.slice(headerEnd + 4);
+  if (headers.includes('Content-Transfer-Encoding: base64')) return Buffer.from(body, 'base64').toString('utf8');
+  if (headers.includes('Content-Transfer-Encoding: quoted-printable')) {
+    return Buffer.from(body.replace(/=\r\n/g, '').replace(/=([0-9A-F]{2})/g, (_, hex) =>
+      String.fromCharCode(parseInt(hex, 16))), 'latin1').toString('utf8');
+  }
+  return body;
+}
+
+describe('transactional emails over SMTP', () => {
+  beforeEach(() => {
+    messages.length = 0;
+    transportOptions.length = 0;
+    const config = {
+      provider: 'smtp', apiKeyEncrypted: encrypt('test-only'), fromName: 'EnterpriseGlue R&D',
+      fromEmail: 'notifications@example.test', smtpHost: 'smtp.example.test', smtpPort: 465,
+    };
+    vi.mocked(getDataSource).mockResolvedValue({
+      getRepository: (entity: unknown) => ({
+        findOneBy: async () => entity === EmailSendConfig ? config : entity === User ? { email: inbox } : null,
+      }),
+    } as never);
+  });
+
+  it('renders the signup email with EnterpriseGlue branding and a verification link', async () => {
+    await expect(sendVerificationEmail({ to: inbox, firstName: organizationName, verificationUrl }))
+      .resolves.toMatchObject({ success: true });
+    expect(transportOptions[0]).toMatchObject({ secure: true, disableFileAccess: true, disableUrlAccess: true });
+    const message = messages[0]!;
+    expect(message).toContain('Content-Type: multipart/alternative;');
+    expect(message).toMatch(/From: "?EnterpriseGlue R&D"? <notifications@example\.test>/);
+    const html = messageBody(message, 'text/html');
+    expect(html).toContain('Welcome to EnterpriseGlue!');
+    expect(html).toContain('Hi Research &amp; &lt;Training&gt;,');
+    expect(html).toContain('href="https://app.example.test/verify?token=sample&amp;intent=signup"');
+    const plain = messageBody(message, 'text/plain');
+    expect(plain).toContain(verificationUrl);
+    expect(plain).toContain('Welcome to EnterpriseGlue!');
+  });
+
+  it.each([
+    ['received', 'View your request', '/cloud/onboarding'],
+    ['approved', 'Check setup status', '/cloud/onboarding'],
+    ['ready', 'Sign in to your organization', '/t/research/login'],
+  ] as const)('renders the organization %s email with a usable link', async (kind, action, path) => {
+    await sendCloudOrganizationNotification({
+      kind, schemaName: 'cloud-organization-notification', schemaVersion: 1,
+      requestId: '51e4c1fd-08a0-4b13-b944-c7a8db607ef1', accountId: 'reader',
+      email: inbox, name: organizationName, slug: 'research',
+    });
+    const link = `https://app.example.test${path}`;
+    const message = messages[0]!;
+    const html = messageBody(message, 'text/html');
+    expect(html).toContain('Research &amp; &lt;Training&gt;');
+    expect(html).toContain(`<a href="${link}">${action}</a>`);
+    const plain = messageBody(message, 'text/plain');
+    expect(plain).toContain(organizationName);
+    expect(plain).toContain(link);
+    expect(plain).not.toContain('<p>');
+  });
+
+  it('renders the invitation button and keeps punctuation in the subject', async () => {
+    await expect(sendInvitationEmail({
+      to: inbox, tenantName: 'Research', invitedByName: organizationName, inviteUrl, resourceType: 'project',
+    })).resolves.toMatchObject({ success: true });
+    const message = messages[0]!;
+    expect(message).toContain("Subject: You've been invited to EnterpriseGlue\r\n");
+    const html = messageBody(message, 'text/html');
+    expect(html).toContain('<strong>Research &amp; &lt;Training&gt;</strong>');
+    expect(html).toContain('href="https://app.example.test/invite?token=sample&amp;intent=project"');
+    expect(html).toContain('Accept invitation');
+    expect(messageBody(message, 'text/plain')).toContain(inviteUrl);
+  });
+});
