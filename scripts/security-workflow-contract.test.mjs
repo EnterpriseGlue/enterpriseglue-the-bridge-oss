@@ -30,6 +30,22 @@ const postgresImageSmoke = readFileSync(
   'utf8',
 );
 
+test('release workflows select the installer’s checksum-pinned Cosign bootstrap', () => {
+  for (const name of [
+    'ci', 'docker-images', 'docker-images-reusable', 'host-chart-release', 'host-package-release',
+    'oracle-image-release', 'plugin-package-release', 'plugin-toolchain-release', 'release-canary',
+    'release-candidate-stage', 'release-please', 'release-publication-reconcile',
+  ]) {
+    const workflow = readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8');
+    const installs = workflow.match(/uses: sigstore\/cosign-installer@/g) ?? [];
+    const pinned = workflow.match(
+      /uses: sigstore\/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab[^\n]*\n\s+with:\s*(?:\{\s*)?cosign-release: v3\.1\.5\b/g,
+    ) ?? [];
+    assert.ok(installs.length, `${name}: Cosign installation is required`);
+    assert.equal(pinned.length, installs.length, name);
+  }
+});
+
 function installer(workflow) {
   const match = /- name: Setup Trivy\n        shell: bash\n        run: \|\n((?:          .*\n)+)/.exec(workflow);
   assert.ok(match, 'checksum-pinned Trivy installer is required');
