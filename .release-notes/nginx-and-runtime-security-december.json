@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "nginx-and-runtime-security-december",
+  "type": "security",
+  "scope": "runtime-images",
+  "breaking": false,
+  "audiences": ["operators", "security"],
+  "summary": "Refresh Nginx and the operating system and JavaScript packages in the runtime images.",
+  "userImpact": ["Updated runtime images retain the existing deployment and application interfaces."],
+  "upgrade": {"required": false, "instructions": []},
+  "configuration": [],
+  "api": {"compatibility": "none", "changes": []},
+  "database": {"migrations": [], "rollbackSupported": true, "notes": []},
+  "security": ["Use Nginx 1.31.10, Expat 2.11.0, Wolfi glibc 2.44-r31, cross-spawn 7.1.0 and glob 14.0.6."],
+  "documentation": ["docs/runbooks/security-dependency-updates.md"],
+  "customerDocumentation": {"impact": "none", "owner": "runtime-maintainers", "pages": [], "reason": "The existing image upgrade procedure applies."},
+  "knownLimitations": [],
+  "rollback": ["Use a previously qualified digest containing the security updates or a qualified forward build."],
+  "validation": ["Run the protected image scans and verify frontend startup and database compatibility on the release candidate."],
+  "packages": []
+}

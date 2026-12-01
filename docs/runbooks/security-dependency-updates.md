@@ -26,9 +26,10 @@ Application and frozen-bootstrap production stores consume this same patched
 lockfile. Rebuild and scan both exact images; standalone consumers must also
 refresh their own installed qs resolution.
 
-The workspace pins glob 14.0.2 and minimatch 11.0.1 for
+The workspace pins glob 14.0.6 and minimatch 11.0.9 for
 [CVE-2026-118773](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) and
 [CVE-2026-118764](https://github.com/advisories/GHSA-g3hv-75wg-m249).
+Glob 14.0.6 also addresses [CVE-2026-137196](https://github.com/advisories/GHSA-qxr8-q827-836c).
 TypeORM's actual entity/migration discovery and Archiver's recursive ZIP export
 must remain compatible with these major upgrades, including excluded files and
 Unicode paths. Keep the frozen bootstrap's compiled entities, migration
