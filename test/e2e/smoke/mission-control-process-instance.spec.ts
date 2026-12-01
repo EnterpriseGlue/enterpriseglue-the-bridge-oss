@@ -30,9 +30,13 @@ async function clearPersistedEngineSelection(page: Page) {
   });
 }
 
-async function waitForJsonResponse(page: Page, pathFragment: string) {
+async function waitForJsonResponse(page: Page, pathFragment: string, instancePath: string) {
   const response = await page.waitForResponse((candidate) => {
-    return candidate.request().method() === 'GET' && candidate.url().includes(pathFragment);
+    const request = candidate.request();
+    const referer = request.headers().referer;
+    // The dashboard may still have an engine request in flight as we navigate.
+    return request.method() === 'GET' && candidate.url().includes(pathFragment)
+      && referer !== undefined && new URL(referer).pathname.endsWith(instancePath);
   });
   expect(response.status()).toBe(200);
   return response.json();
@@ -70,28 +74,29 @@ test.describe('Smoke: Mission Control process instance detail', () => {
   test('process instance detail loads @smoke @mission-control', async ({ page }) => {
     const fixture = requireMock ? await getMockProcessFixture() : null;
     const instanceId = fixture?.primaryInstanceId || fallbackInstanceId;
+    const instancePath = `/mission-control/processes/instances/${instanceId}`;
     await login(page);
     await enableInstanceCounts(page);
     await clearPersistedEngineSelection(page);
     const diagnostics = monitorBrowserDiagnostics(page);
     const enginesPromise = requireMock
-      ? waitForJsonResponse(page, '/engines-api/engines')
+      ? waitForJsonResponse(page, '/engines-api/engines', instancePath)
       : Promise.resolve(null);
     const historicPromise = requireMock
-      ? waitForJsonResponse(page, `/mission-control-api/history/process-instances/${instanceId}`)
+      ? waitForJsonResponse(page, `/mission-control-api/history/process-instances/${instanceId}`, instancePath)
       : Promise.resolve(null);
     const variablesPromise = requireMock
-      ? waitForJsonResponse(page, `/mission-control-api/process-instances/${instanceId}/variables`)
+      ? waitForJsonResponse(page, `/mission-control-api/process-instances/${instanceId}/variables`, instancePath)
       : Promise.resolve(null);
     const activityHistoryPromise = requireMock
-      ? waitForJsonResponse(page, `/mission-control-api/process-instances/${instanceId}/history/activity-instances`)
+      ? waitForJsonResponse(page, `/mission-control-api/process-instances/${instanceId}/history/activity-instances`, instancePath)
       : Promise.resolve(null);
     const xmlPromise = requireMock
       ? waitForProcessDefinitionXml(page)
       : Promise.resolve(null);
 
-    await page.goto(`/mission-control/processes/instances/${instanceId}`);
-    const [engines, historic, variables, activityHistory, xml] = await Promise.all([
+    const [, engines, historic, variables, activityHistory, xml] = await Promise.all([
+      page.goto(instancePath),
       enginesPromise,
       historicPromise,
       variablesPromise,
