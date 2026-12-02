@@ -87,14 +87,18 @@ export interface IsolatedPluginResolutionV1 {
   issues: PluginResolutionIssueV1[];
 }
 
-function exactRuntimeMatches(
+function sharedRuntimeMatches(
   plugin: SharedFrontendRuntimeV1,
   host: SharedFrontendRuntimeV1,
 ): boolean {
+  // A 7.18.2 plugin imports the host's patched router through its shared runtime.
+  const routerMatches =
+    plugin.router === host.router ||
+    (plugin.router === '7.18.2' && host.router === '7.18.3');
   return (
     plugin.react === host.react &&
     plugin.reactDom === host.reactDom &&
-    plugin.router === host.router &&
+    routerMatches &&
     plugin.carbonReact === host.carbonReact
   );
 }
@@ -375,7 +379,7 @@ export function resolvePluginSetV1(
     }
     if (
       manifest.deployment.frontend &&
-      !exactRuntimeMatches(
+      !sharedRuntimeMatches(
         manifest.deployment.frontend.shared,
         host.sharedFrontend,
       )

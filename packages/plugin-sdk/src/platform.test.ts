@@ -101,7 +101,7 @@ describe('plugin platform capability catalog', () => {
       sharedFrontend: {
         react: '19.2.6',
         reactDom: '19.2.6',
-        router: '7.18.2',
+        router: '7.18.3',
         carbonReact: '1.107.0',
         pluginSdk: '0.3.1',
       },

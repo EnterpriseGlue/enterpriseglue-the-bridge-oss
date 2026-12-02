@@ -1,6 +1,6 @@
 {
   "name": "@enterpriseglue/plugin-sdk",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Public, product-neutral contracts for EnterpriseGlue OSS plugins",
   "license": "Apache-2.0",
   "private": false,
@@ -80,7 +80,7 @@
     "react": "19.2.6",
     "react-dom": "19.2.6",
     "react-is": "19.2.6",
-    "react-router-dom": "7.18.2"
+    "react-router-dom": "7.18.3"
   },
   "devDependencies": {
     "@carbon/icons-react": "11.80.0",
@@ -90,7 +90,7 @@
     "react": "19.2.6",
     "react-dom": "19.2.6",
     "react-is": "19.2.6",
-    "react-router-dom": "7.18.2",
+    "react-router-dom": "7.18.3",
     "typescript": "~5.9.3",
     "vitest": "^4.0.18"
   },
