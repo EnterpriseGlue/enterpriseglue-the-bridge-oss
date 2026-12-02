@@ -12,6 +12,7 @@ This project follows [Semantic Versioning](https://semver.org/) and uses [Releas
 - **oracle-images:** Include the Oracle Thick-mode image by default for approved releases.
 - **oracle-images:** Qualify previously released Oracle image sources with their declared browser setup.
 - **runtime-images:** Refresh Nginx and the operating system and JavaScript packages in the runtime images.
+- **frontend-runtime:** Update the shared browser routing runtime to React Router 7.18.3.
 - **email-delivery:** Render transactional SMTP emails as HTML with a plain-text alternative.
 
 Full upgrade, compatibility and verification details: [v0.40.14 release notes](docs/releases/v0.40.14.md).
