@@ -2,7 +2,7 @@
 
 This project includes software developed by third parties. The following notices are provided for attribution purposes.
 
-Generated at: 2026-10-28T02:14:14.907Z
+Generated at: 2026-12-02T01:03:11.936Z
 
 Generated from:
 - third_party_licenses.json
@@ -100,8 +100,8 @@ Generated from:
 | react-is | 19.2.6 | MIT | https://github.com/facebook/react.git | packages/frontend-host |
 | react-loading-skeleton | 3.5.0 | MIT | https://github.com/dvtng/react-loading-skeleton.git | frontend, packages/frontend-host |
 | react-pro-sidebar | 1.1.0 | MIT | https://github.com/azouaoui-med/react-pro-sidebar.git | frontend, packages/frontend-host |
-| react-router-dom | 7.18.2 | MIT | https://github.com/remix-run/react-router | frontend, packages/frontend-host |
-| react-router | 7.18.2 | MIT | https://github.com/remix-run/react-router | packages/frontend-host |
+| react-router-dom | 7.18.3 | MIT | https://github.com/remix-run/react-router | frontend, packages/frontend-host |
+| react-router | 7.18.3 | MIT | https://github.com/remix-run/react-router | packages/frontend-host |
 | react-split-pane | 3.2.0 | MIT | https://github.com/tomkp/react-split-pane | frontend, packages/frontend-host |
 | react | 19.2.6 | MIT | https://github.com/facebook/react.git | frontend, packages/frontend-host |
 | reflect-metadata | 0.2.2 | Apache-2.0 | https://github.com/rbuckton/reflect-metadata.git | backend, packages/backend-host |

@@ -119,10 +119,7 @@ const manifest = parseEnterpriseGluePluginManifestV1({
       entry: 'frontend/index.js',
       sha256: sha256(frontendBytes),
       shared: {
-        react: '19.2.6',
-        reactDom: '19.2.6',
-        router: '7.18.2',
-        carbonReact: '1.107.0',
+        ...pluginPlatformReleaseIdentityV1.sharedFrontend,
         pluginSdk: previousSdkVersion,
       },
     },
