@@ -6,19 +6,15 @@ This project follows [Semantic Versioning](https://semver.org/) and uses [Releas
 
 ## [0.40.14](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.13...v0.40.14) (2026-12-02)
 
+### Changes
 
-### Bug Fixes
+- **oracle-images:** Queue Oracle Thick-mode image publication from an approved release.
+- **oracle-images:** Include the Oracle Thick-mode image by default for approved releases.
+- **oracle-images:** Qualify previously released Oracle image sources with their declared browser setup.
+- **runtime-images:** Refresh Nginx and the operating system and JavaScript packages in the runtime images.
+- **email-delivery:** Render transactional SMTP emails as HTML with a plain-text alternative.
 
-* **release:** hand off approved Oracle image publication ([2364562](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/236456209fcd08141ba93c26d2574bf4a09ed405))
-* **release:** hand off approved Oracle image publication ([fee1f70](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/fee1f70e04701c66e47685d83642c5618d0522d0))
-* **release:** include Oracle image by default ([aafaa6b](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/aafaa6b36473a22dcd543327111837c5cde3e758))
-* **release:** include Oracle image by default ([11955d4](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/11955d462c7b2257304bb8f6f0de90b97a0db45f))
-* **release:** qualify frozen Oracle browser rehearsals ([15fff1f](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/15fff1fb218dfdf29b4e1d741c077b0428b158e5))
-* **release:** qualify frozen Oracle browser rehearsals ([97ce1c7](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/97ce1c7371a59fd40dce2b8f7d53eed4a463f502))
-* render transactional emails sent over SMTP ([e351ae4](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/e351ae43392383a074c252636706d1df811c60be))
-* render transactional emails sent over SMTP ([0ccf8de](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/0ccf8de0b3db40220b83948698685074cf0589d6))
-* **security:** refresh shipped Nginx and runtime dependencies ([21ffc96](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/21ffc96799977c3c42b7b8406fbe7d5953adac55))
-* **security:** refresh shipped Nginx and runtime dependencies ([47fdfa3](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/47fdfa37da788f73ae1863a2ee3b83e9ea0392b0))
+Full upgrade, compatibility and verification details: [v0.40.14 release notes](docs/releases/v0.40.14.md).
 
 ## [0.40.13](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.12...v0.40.13) (2026-11-23)
 
