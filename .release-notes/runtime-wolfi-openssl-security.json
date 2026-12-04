@@ -1,0 +1,33 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "runtime-wolfi-openssl-security",
+  "type": "fix",
+  "scope": "security",
+  "breaking": false,
+  "audiences": ["operators", "security"],
+  "summary": "Pin patched Wolfi OpenSSL libraries in the OSS backend, frontend, and managed-shard bootstrap images.",
+  "userImpact": ["Rebuilt images address CVE-2026-107494 and CVE-2026-124709 in OpenSSL."],
+  "upgrade": {
+    "required": true,
+    "instructions": ["Deploy the newly qualified image digests through the standard release workflow."]
+  },
+  "configuration": [],
+  "api": {"compatibility": "none", "changes": []},
+  "database": {"migrations": [], "rollbackSupported": true, "notes": []},
+  "security": ["Install and verify openssl-4.0-libcrypto and openssl-4.0-libssl at version 4.0.4-r0."],
+  "documentation": ["The release notes identify the advisories and affected images."],
+  "knownLimitations": ["Published images require protected qualification on the supported architectures."],
+  "rollback": ["Use a previous image only if it passes the current security and database compatibility gates."],
+  "validation": [
+    "The three local Linux ARM64 image builds verified the exact patched OpenSSL packages and passed fresh vulnerability scans.",
+    "The rebuilt images passed the PostgreSQL bootstrap, drift rejection, and authenticated HTTP smoke checks."
+  ],
+  "packages": [],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "runtime-maintainers",
+    "reason": "The patch updates runtime library packages through the existing image deployment workflow.",
+    "pages": []
+  }
+}
