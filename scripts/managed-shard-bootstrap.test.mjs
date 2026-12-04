@@ -165,6 +165,7 @@ test('runner never invokes TypeORM synchronize and executes only the signed sche
     "'glibc-2.44-locale-posix>=2.44-r31'",
     "'ld-linux-2.44>=2.44-r31'",
     "'libcurl-openssl4>=8.23.0-r0'",
+    "'openssl-4.0-libcrypto=4.0.4-r0' 'openssl-4.0-libssl=4.0.4-r0'",
     "'libbrotlicommon1>=1.2.0-r7' 'libbrotlidec1>=1.2.0-r7' 'libbrotlienc1>=1.2.0-r7'",
     'wget',
     "'libcrypt1-2.44>=2.44-r31'",
