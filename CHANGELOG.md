@@ -6,11 +6,11 @@ This project follows [Semantic Versioning](https://semver.org/) and uses [Releas
 
 ## [0.40.15](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.14...v0.40.15) (2026-12-04)
 
+### Changes
 
-### Bug Fixes
+- **security:** Pin patched Wolfi OpenSSL libraries in the OSS backend, frontend, and managed-shard bootstrap images.
 
-* **security:** patch Wolfi OpenSSL runtime libraries ([6613ebe](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/6613ebe5b3e1793d69b8efe916ceb154693db0ec))
-* **security:** patch Wolfi OpenSSL runtime libraries ([5c159dd](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/5c159dde9f565aecde6798f02412b978bcc1e19d))
+Full upgrade, compatibility and verification details: [v0.40.15 release notes](docs/releases/v0.40.15.md).
 
 ## [0.40.14](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.13...v0.40.14) (2026-12-02)
 
