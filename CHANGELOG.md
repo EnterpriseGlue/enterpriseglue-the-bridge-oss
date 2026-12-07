@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.41.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.41.0...v0.41.1) (2026-12-07)
+
+### Changes
+
+- **deployment:** Configure the documentation gateway for a Helm release with a dedicated credential on the account API.
+
+Full upgrade, compatibility and verification details: [v0.41.1 release notes](docs/releases/v0.41.1.md).
+
 ## [0.41.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.15...v0.41.0) (2026-12-07)
 
 ### Changes
