@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.41.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.15...v0.41.0) (2026-12-07)
+
+
+### Features
+
+* **onboarding:** email verified members after administrator review ([2a9c64d](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/2a9c64df0a63f20e8e1b846b96b03689a89d077f))
+* **onboarding:** share account entry and add verified work-domain membership ([dbea87b](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/dbea87b935bd8b40ab6a180a1f3064c01d45c08b))
+* **onboarding:** share account entry and verify work-domain membership ([37fdc52](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/37fdc522f746c29ced08504dba532900ef80a3b3))
+
+
+### Bug Fixes
+
+* **auth:** preserve pooled organization discovery without Cloud accounts ([cf57a46](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/cf57a46282637adc52891b00e98e5ff51ba2b3e3))
+* **onboarding:** open each account menu destination explicitly ([7304445](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/730444512f9de20d5b46b4f0c89a5c37aad16ad3))
+* **onboarding:** qualify runtime grants and account navigation ([ff34d43](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/ff34d43286f36d43aa100152d87fee9389188b5b))
+* **onboarding:** skip disabled documentation during tenant SSO ([c10a1a6](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/c10a1a6978103484fe93ee19614a18b854e016d4))
+* **packaging:** keep public suffix validation in server installations ([5386319](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/5386319444e57f38585d6e5fea903b7ad7af7250))
+
 ## [0.40.15](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.14...v0.40.15) (2026-12-04)
 
 ### Changes
