@@ -88,7 +88,7 @@ export default function TenantSettingsPage() {
   const requests = useQuery({ queryKey: ['domain-membership-requests', tenantSlug],
     queryFn: () => fetchList<Pick<TenantMember, 'userId' | 'email'>>(requestsPath), enabled: membersManage.allowed });
   const review = useMutation({
-    mutationFn: ({ userId, decision }: { userId: string; decision: 'approve' | 'decline' }) => apiClient.post(requestsPath + '/' + encodeURIComponent(userId), { decision }),
+    mutationFn: ({ userId, decision }: { userId: string; decision: 'approve' | 'decline' }) => apiClient.post<{ notification: 'submitted' | 'unconfirmed' }>(requestsPath + '/' + encodeURIComponent(userId), { decision }),
     onSuccess: async () => { setError(''); await Promise.all([requests.refetch(), members.refetch()]); },
     onError: (cause: unknown) => setError(parseApiError(cause, 'The membership decision could not be saved.').message),
   });
@@ -155,6 +155,8 @@ export default function TenantSettingsPage() {
           <h1>Organization sign-in and identity</h1>
           <p>Configure this tenant’s members, local login policy, and its own OIDC, SAML, or LDAP providers.</p>
         </div>
+        {review.isSuccess && review.data?.notification === 'unconfirmed' && <InlineNotification kind="warning" lowContrast
+          title="Membership decision saved" subtitle="Email delivery could not be confirmed. Please contact the applicant directly." />}
         {error && <InlineNotification kind="error" title="Could not save organization settings" subtitle={error} lowContrast />}
         <TenantApplicationsSettings tenantId={tenantId} tenantSlug={tenantSlug} />
         {membersManage.allowed && <Tile>

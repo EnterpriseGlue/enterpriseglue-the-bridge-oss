@@ -138,4 +138,9 @@ it('restores a guide or a named operator decision in the new email tab and consu
   sessionStorage.clear();
   restoreEmailContinuation(reviewKey!, false);
   expect(readOrganizationDestination(true)).toBe(path);
+  rememberOrganizationDestination('/cloud/onboarding?view=organizations');
+  const overviewKey = saveEmailContinuation(false);
+  sessionStorage.clear();
+  restoreEmailContinuation(overviewKey!, false);
+  expect(readOrganizationDestination(true)).toBe('/cloud/onboarding?view=organizations');
 });

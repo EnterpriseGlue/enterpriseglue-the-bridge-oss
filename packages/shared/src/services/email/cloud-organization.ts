@@ -1,6 +1,8 @@
 import escapeHtml from 'escape-html';
 import { config } from '@enterpriseglue/shared/config/index.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
+import { runWithPlatformDatabaseCapability } from '../platform-database-context.js';
+import { Tenant } from '../../infrastructure/persistence/entities/Tenant.js';
 import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
 import { Errors } from '@enterpriseglue/shared/middleware/errorHandler.js';
 import { CloudOrganizationNotificationSchema, type CloudOrganizationNotification } from '@enterpriseglue/shared/schemas/platform-admin/cloud-organization-notification.js';
@@ -18,7 +20,8 @@ export async function sendCloudOrganizationNotification(input: CloudOrganization
     recipient = config.cloudOrganizationReviewEmail;
   } else {
     const source = await getDataSource();
-    const user = await source.getRepository(User).findOneBy({ id: message.accountId, isActive: true, isEmailVerified: true });
+    const user = await runWithPlatformDatabaseCapability({ kind: 'authenticated-account', userId: message.accountId }, () =>
+      source.getRepository(User).findOneBy({ id: message.accountId, isActive: true, isEmailVerified: true }));
     if (!user || user.email.trim().toLowerCase() !== message.email.trim().toLowerCase()) throw Errors.notFound('Verified organization requester');
     recipient = user.email;
   }
@@ -34,6 +37,28 @@ export async function sendCloudOrganizationNotification(input: CloudOrganization
   const sent = await sendEmailWithConfig(undefined, recipient, subject.replace(/[\r\n]+/g, ' '), html, text);
   if (sent.notConfigured) throw Errors.conflict('Cloud organization email is not configured');
   if (!sent.success) throw Errors.serviceUnavailable('Cloud organization email delivery');
+}
+
+export async function sendMembershipDecisionEmail(tenantId: string, userId: string, decision: 'approve' | 'decline') {
+  if (!config.tenancyCloudRequired || !config.cloudAccountIdentityEnabled) return false;
+  const origin = new URL(config.frontendUrl);
+  if (origin.protocol !== 'https:') return false;
+  const source = await getDataSource();
+  const [organization, user] = await Promise.all([
+    source.getRepository(Tenant).findOneBy({ id: tenantId, status: 'active' }),
+    runWithPlatformDatabaseCapability({ kind: 'authenticated-account', userId }, () =>
+      source.getRepository(User).findOneBy({ id: userId, isActive: true, isEmailVerified: true })),
+  ]);
+  if (!organization || !user || user.mustResetPassword) return false;
+  const approved = decision === 'approve';
+  const subject = approved ? 'You can now open ' + organization.name : 'Your request to join ' + organization.name + ' was declined';
+  const detail = approved ? 'An organization administrator approved your request to join as a Member.'
+    : 'An organization administrator declined your membership request.';
+  const action = approved ? 'Open ' + organization.name : 'My organizations';
+  const url = new URL(approved ? '/t/' + encodeURIComponent(organization.slug) + '/' : '/cloud/onboarding?view=organizations', origin).href;
+  const text = [subject, detail, action, url].join('\n\n');
+  const html = '<p>' + escapeHtml(subject) + '</p><p>' + detail + '</p><p><a href="' + escapeHtml(url) + '">' + escapeHtml(action) + '</a></p>';
+  return (await sendEmailWithConfig(undefined, user.email, subject.replace(/[\r\n]+/g, ' '), html, text)).success;
 }
 
 function content(message: CloudOrganizationNotification): { subject: string; detail: string; action: string } {

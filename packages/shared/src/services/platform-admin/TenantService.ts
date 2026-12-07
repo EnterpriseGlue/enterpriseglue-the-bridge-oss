@@ -661,7 +661,10 @@ export class TenantService {
       const activeRole = { tenantId, principalType: 'user' as const, principalId: userId, scopeType: 'tenant' as const, scopeId: tenantId, roleId: In([...TENANT_ROLE_IDS]) };
       if (await manager.getRepository(RbacRoleAssignment).exists({ where: [
         { ...activeRole, expiresAt: IsNull() }, { ...activeRole, expiresAt: MoreThan(Date.now()) },
-      ] })) return { state: 'accepted' as const };
+      ] })) {
+        if (reviewerId && existing) await decisions.update({ id: existing.id, state: 'pending' }, { state: 'accepted', updatedAt: Date.now() });
+        return { state: 'accepted' as const };
+      }
       if (await this.wasMembershipRemoved(manager, tenantId, userId)) throw Errors.forbidden('Ask an organization administrator about your membership.');
       if (await manager.getRepository(Invitation).existsBy({ tenantId, userId, status: In(['pending','otp_verified']), expiresAt: MoreThan(Date.now()) })) {
         throw Errors.conflict('Accept your existing invitation to join this organization.');
@@ -694,8 +697,10 @@ export class TenantService {
     const manager = (await getDataSource()).manager;
     const rows = await manager.getRepository(TenantDomainMembership).find({ where: { tenantId, state: 'pending' }, order: { updatedAt: 'ASC' } });
     if (!rows.length) return [];
-    const users = await manager.getRepository(User).findBy({ id: In(rows.map(row => row.userId)), isActive: true });
-    return users.map(user => ({ userId: user.id, email: user.email }));
+    const users = await Promise.all(rows.map(row =>
+      runWithPlatformDatabaseCapability({ kind: 'authenticated-account', userId: row.userId }, () =>
+        manager.getRepository(User).findOneBy({ id: row.userId, isActive: true, isEmailVerified: true }))));
+    return users.filter((user): user is User => Boolean(user)).map(user => ({ userId: user.id, email: user.email }));
   }
 
   async declineDomainMembership(tenantId: string, userId: string) {

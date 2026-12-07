@@ -17,7 +17,7 @@ import { tenantWorkloadLifecycleService } from '@enterpriseglue/shared/services/
 import { managedEngineWorkloadRegistrationService } from '@enterpriseglue/shared/services/platform-admin/ManagedEngineWorkloadRegistrationService.js';
 import { tenantCloudIdentityService } from '@enterpriseglue/shared/services/platform-admin/TenantCloudIdentityService.js';
 import { platformCloudIdentityService } from '@enterpriseglue/shared/services/platform-admin/PlatformCloudIdentityService.js';
-import { sendCloudOrganizationNotification } from '@enterpriseglue/shared/services/email/cloud-organization.js';
+import { sendCloudOrganizationNotification, sendMembershipDecisionEmail } from '@enterpriseglue/shared/services/email/cloud-organization.js';
 import { CloudOrganizationNotificationSchema } from '@enterpriseglue/shared/schemas/platform-admin/cloud-organization-notification.js';
 import { tenantReleaseWorkAssignmentService } from '@enterpriseglue/shared/services/platform-admin/TenantReleaseWorkAssignmentService.js';
 import { tenantReleaseActivationService } from '@enterpriseglue/shared/services/platform-admin/TenantReleaseActivationService.js';
@@ -666,7 +666,13 @@ router.post('/api/t/:tenantSlug/tenant/membership-requests/:userId', ...tenantSc
     const userId = z.string().min(1).parse(req.params.userId);
     if (req.body.decision === 'approve') await tenantService.joinByWorkDomain(userId, req.tenant!.tenantSlug, req.user!.userId);
     else await tenantService.declineDomainMembership(req.tenant!.tenantId, userId);
-    res.status(204).end();
+    // The durable decision commits before contacting the provider. A second
+    // decision fails the pending-state check and cannot send another message.
+    const received = await sendMembershipDecisionEmail(req.tenant!.tenantId, userId, req.body.decision).catch(() => false);
+    const notification = received ? 'submitted' : 'unconfirmed';
+    await logAudit({ tenantId: req.tenant!.tenantId, userId: req.user!.userId, action: 'tenant.domain.membership_decided',
+      resourceType: 'user', resourceId: userId, details: { decision: req.body.decision, notification } });
+    res.json({ notification });
   }));
 
 router.get('/api/t/:tenantSlug/tenant/members', ...tenantScope, requireAction('tenant.members.manage'), asyncHandler(async (req, res) => {

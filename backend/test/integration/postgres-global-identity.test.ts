@@ -835,7 +835,8 @@ describe('verified global OIDC callback and renewable sessions under forced Post
     const { browser: outsider } = await signIn('domain-outsider', 'other@different.example', '/login');
     const userId = (await browser.get('/cloud-probe')).body.userId;
     const a = await tenantService.create({ name: 'Horses Booking', slug: 'horses-booking' });
-    const b = await tenantService.create({ name: 'Horses Support', slug: 'horses-support' });
+    const ownerId = (await outsider.get('/cloud-probe')).body.userId;
+    const b = await tenantService.create({ name: 'Horses Support', slug: 'horses-support', ownerUserId: ownerId });
     for (const tenant of [a, b]) await runtime.getRepository(TenantDiscoveryDomain).insert({
       id: randomUUID(), tenantId: tenant.id, domain: 'horsesbooking.com', status: 'verified', verifiedAt: Date.now(),
       verificationTokenHash: createHash('sha256').update('domain-proof').digest('hex'), autoAcceptMembers: tenant === a, createdAt: Date.now(), updatedAt: Date.now(),
@@ -858,7 +859,22 @@ describe('verified global OIDC callback and renewable sessions under forced Post
     expect((await browserPost(browser, path, { tenantSlug: a.slug })).body).toEqual({ state: 'accepted' });
     expect((await browserPost(browser, path, { tenantSlug: b.slug })).body).toEqual({ state: 'pending' });
     expect((await browser.get('/api/auth/my-tenants')).body).toEqual([expect.objectContaining({ tenantId: a.id, role: 'member' })]);
-    await runWithTenantDatabaseContext({tenantSlug:b.slug,tenantId:b.id}, () => tenantService.declineDomainMembership(b.id, userId));
+    expect((await browserPost(outsider, '/api/auth/switch-tenant', { tenantSlug: b.slug })).status).toBe(200);
+    const reviewPath = '/api/t/' + b.slug + '/tenant/membership-requests';
+    const pending = await outsider.get(reviewPath);
+    expect(pending.body).toEqual([{ userId, email: 'person@horsesbooking.com' }]);
+    const frontendUrl = config.frontendUrl;
+    try {
+      config.frontendUrl = 'https://app.example.test';
+      vi.mocked(sendEmailWithConfig).mockClear().mockResolvedValueOnce({ success: false });
+      const declined = await browserPost(outsider, reviewPath + '/' + userId, { decision: 'decline' });
+      expect(declined.status, JSON.stringify(declined.body)).toBe(200);
+      expect(declined.body).toEqual({ notification: 'unconfirmed' });
+      expect(vi.mocked(sendEmailWithConfig)).toHaveBeenCalledTimes(1);
+      expect((await browserPost(outsider, reviewPath + '/' + userId, { decision: 'decline' })).status).toBe(409);
+      expect(vi.mocked(sendEmailWithConfig)).toHaveBeenCalledTimes(1);
+      expect((await outsider.get(reviewPath)).body).toEqual([]);
+    } finally { config.frontendUrl = frontendUrl; }
     await runWithTenantDatabaseContext({tenantSlug:a.slug,tenantId:a.id}, () => tenantService.removeMember(a.id,userId,'fixture-admin'));
     expect((await browser.get(path)).body).toEqual([]);
     expect((await browserPost(browser, path, { tenantSlug: a.slug })).status).toBe(403);

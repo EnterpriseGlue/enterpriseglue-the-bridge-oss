@@ -15,7 +15,7 @@ export function tenantSlugForPath(path: string): string | undefined {
 }
 
 export function isOrganizationRequestPath(path: string) {
-  if (path === '/cloud/onboarding?new=1') return true
+  if (path === '/cloud/onboarding?new=1' || path === '/cloud/onboarding?view=organizations') return true
   const match = /^\/cloud\/(onboarding|organizations\/requests)\?request=([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:&decision=(approve|decline))?$/.exec(path)
   return Boolean(match && (match[1] === 'organizations/requests' || !match[3]))
 }

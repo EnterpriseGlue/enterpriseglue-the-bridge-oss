@@ -3408,7 +3408,7 @@ registry.registerPath({
   method: 'post', path: '/api/t/{tenantSlug}/tenant/membership-requests/{userId}',
   ...authzExtension('tenant.members.manage', 'POST', '/api/t/{tenantSlug}/tenant/membership-requests/{userId}'),
   request: { params: TenantPathSchema.extend({ userId: z.string().min(1) }), body: { content: { 'application/json': { schema: z.object({ decision: z.enum(['approve', 'decline']) }).strict() } } } },
-  responses: { 204: { description: 'Membership decision recorded' } },
+  responses: { 200: { description: 'Membership decision recorded and email submission result', content: { 'application/json': { schema: z.object({ notification: z.enum(['submitted', 'unconfirmed']) }) } } } },
 });
 registry.registerPath({
   method: 'get', path: '/api/t/{tenantSlug}/tenant/members',
