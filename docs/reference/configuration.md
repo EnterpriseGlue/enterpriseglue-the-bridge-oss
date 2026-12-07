@@ -790,6 +790,11 @@ The UI is gated by `VITE_FEATURE_*` flags (see `frontend/.env.example`), such as
 
 ## Documentation account gateway
 
+For Helm deployments, enable `cloudDocumentation.enabled`, set its `origin`
+to the staging or production documentation origin, and set `secretName` to a
+dedicated Kubernetes Secret containing the `gateway-secret` key. The split API
+receives the key. Use a new immutable Secret name when rotating the credential.
+
 - `EG_DOCUMENTATION_ORIGIN`: Canonical HTTPS documentation origin, without a path, query or fragment.
 - `EG_DOCUMENTATION_GATEWAY_SECRET`: Dedicated 32–512 character API-only secret, also installed on the documentation gateway. It must differ from `JWT_SECRET`.
 

@@ -66,6 +66,22 @@
         }
       }]
     },
+    "cloudDocumentation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "origin", "secretName"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "origin": { "type": "string" },
+        "secretName": { "type": "string", "maxLength": 63, "pattern": "^(|[a-z0-9]([-a-z0-9]*[a-z0-9])?)$" }
+      },
+      "if": { "properties": { "enabled": { "const": true } } },
+      "then": { "properties": {
+        "origin": { "enum": ["https://docs.staging.enterpriseglue.ai", "https://docs.enterpriseglue.ai"] },
+        "secretName": { "minLength": 1 }
+      } },
+      "else": { "properties": { "origin": { "const": "" }, "secretName": { "const": "" } } }
+    },
     "cloudEmailSignupProtection": {
       "type": "object",
       "additionalProperties": false,

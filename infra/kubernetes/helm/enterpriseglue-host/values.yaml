@@ -27,6 +27,12 @@ apiConfigBundle:
     key: ""
   secrets: []
 
+# Dedicated existing Secret for the documentation gateway on the split API.
+cloudDocumentation:
+  enabled: false
+  origin: ""
+  secretName: ""
+
 cloudEmailSignupProtection:
   enabled: false
   siteKey: ""

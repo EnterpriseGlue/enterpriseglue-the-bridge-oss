@@ -103,6 +103,26 @@ test('frontend chart rejects HTTPS without a gateway address and TLS settings wi
   }
 })
 
+test('documentation gateway binds its dedicated credential only to the split API', async (t) => {
+  const cloudDocumentation = { enabled: true, origin: 'https://docs.staging.enterpriseglue.ai', secretName: 'eg-docs-test' }
+  const defaults = await render(t)
+  assert.equal(defaults.status, 0, defaults.stderr)
+  assert.doesNotMatch(defaults.stdout, /EG_DOCUMENTATION_/)
+  const result = await render(t, { cloudDocumentation })
+  assert.equal(result.status, 0, result.stderr)
+  const rendered = documents(result.stdout)
+  const api = rendered.find(document => document.includes('# Source: enterpriseglue-host/templates/backend-deployment.yaml'))
+  assert.match(api, /name: EG_DOCUMENTATION_ORIGIN\n\s+value: "https:\/\/docs\.staging\.enterpriseglue\.ai"/)
+  assert.match(api, /name: EG_DOCUMENTATION_GATEWAY_SECRET\n\s+valueFrom:\n\s+secretKeyRef:\n\s+name: "eg-docs-test"\n\s+key: gateway-secret\n\s+optional: false/)
+  for (const document of rendered.filter(document => document !== api)) assert.doesNotMatch(document, /EG_DOCUMENTATION_|eg-docs-test/)
+  for (const overrides of [
+    { workers: { enabled: false } },
+    { cloudDocumentation: { ...cloudDocumentation, origin: 'https://other.example.test' } },
+    { cloudDocumentation: { ...cloudDocumentation, secretName: '' } },
+    { cloudDocumentation: { ...cloudDocumentation, secretName: 'enterpriseglue-secrets' } },
+  ]) assert.notEqual((await render(t, { cloudDocumentation, ...overrides })).status, 0)
+})
+
 test('email signup protection enables both workloads and binds the secret only to the split API', async (t) => {
   const defaults = await render(t)
   assert.equal(defaults.status, 0, defaults.stderr)
