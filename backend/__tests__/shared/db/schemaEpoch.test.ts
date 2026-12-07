@@ -41,14 +41,14 @@ describe('immutable platform group ownership schema-epoch transition', () => {
     const migrations = registeredMigrations();
     const dataSource = { migrations } as any;
 
-    expect(manifest.executableMigrationInventory.through).toBe(1700000000135);
+    expect(manifest.executableMigrationInventory.through).toBe(1700000000136);
     expect(manifest.upgradeContract.minimumDatabaseEpoch).toEqual(manifest.roles.ownerMigration.from);
     expect(manifest.upgradeContract.freshDatabase).toBe('requires-separate-signed-bootstrap');
     expect(manifest.upgradeContract.emptyMigrationLedger).toBe('requires-separate-signed-recovery');
     expect(manifest.executableImplementationInventory).toMatchObject({
       algorithm: 'sha256-source-v1',
-      purpose: 'owner-transition-1700000000131-to-1700000000135-platform-groups/v1',
-      count: 27,
+      purpose: 'owner-transition-1700000000131-to-1700000000136-domain-membership/v1',
+      count: 30,
     });
     expect(manifest.releaseEffectInventory).toEqual({
       version: RELEASE_EFFECT_INVENTORY_VERSION,
@@ -63,6 +63,7 @@ describe('immutable platform group ownership schema-epoch transition', () => {
       1700000000133,
       1700000000134,
       1700000000135,
+      1700000000136,
     ]);
     expect(manifest.plannedMigration).toEqual({
       name: 'AddCloudEmailPasskeys1700000000133',
@@ -78,12 +79,13 @@ describe('immutable platform group ownership schema-epoch transition', () => {
       'explicit-context/v1',
       'explicit-context/v1',
       'explicit-context/v1',
+      'explicit-context/v1',
     ]);
     bindDataSourceToSchemaEpoch(dataSource, manifest);
 
     const executable = canonicalMigrationInventory(dataSource.migrations);
-    expect(executable).toHaveLength(137);
-    expect(executable[executable.length - 1]?.timestamp).toBe(1700000000135);
+    expect(executable).toHaveLength(138);
+    expect(executable[executable.length - 1]?.timestamp).toBe(1700000000136);
     expect(migrationInventorySha256(executable)).toBe(manifest.executableMigrationInventory.sha256);
   });
 
@@ -140,7 +142,7 @@ describe('immutable platform group ownership schema-epoch transition', () => {
     const dataSource = { migrations: registeredMigrations() } as any;
     bindDataSourceToSchemaEpoch(dataSource, manifest);
     const executable = canonicalMigrationInventory(dataSource.migrations);
-    expect(executable[executable.length - 1]?.timestamp).toBe(1700000000135);
+    expect(executable[executable.length - 1]?.timestamp).toBe(1700000000136);
   });
 
   it('accepts only the exact pre-, post-, and future compatibility ledgers', () => {
@@ -151,7 +153,8 @@ describe('immutable platform group ownership schema-epoch transition', () => {
       all.filter((migration) => migration.timestamp <= 1700000000131),
     )).toMatchObject({ id: 'pre-enforcement' });
     expect(resolveAcceptedDatabaseEpoch(manifest, all.filter((migration) => migration.timestamp <= 1700000000132))).toMatchObject({ id: 'post-enforcement' });
-    expect(resolveAcceptedDatabaseEpoch(manifest, all)).toMatchObject({ id: 'platform-group-ownership' });
+    expect(resolveAcceptedDatabaseEpoch(manifest, all.slice(0, -1))).toMatchObject({ id: 'platform-group-ownership' });
+    expect(resolveAcceptedDatabaseEpoch(manifest, all)).toMatchObject({ id: 'domain-membership' });
     expect(() => resolveAcceptedDatabaseEpoch(manifest, all.slice(1))).toThrow(/not accepted/);
   });
 
@@ -166,7 +169,7 @@ describe('immutable platform group ownership schema-epoch transition', () => {
       manifest,
       all.filter((migration) => migration.timestamp <= 1700000000132),
     )).toBe('post-enforcement');
-    expect(resolveOwnerMigrationStartingEpoch(manifest, all)).toBe('platform-group-ownership');
+    expect(resolveOwnerMigrationStartingEpoch(manifest, all)).toBe('domain-membership');
     expect(() => resolveOwnerMigrationStartingEpoch(manifest, [])).toThrow(
       /starting epoch is not accepted/,
     );

@@ -91,8 +91,9 @@ describe('pooled organization discovery login', () => {
   it('shows the neutral finder without calling ambiguous root login-method discovery', async () => {
     renderLogin();
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Login' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Email address')).toHaveFocus();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Continue to EnterpriseGlue' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Find an existing organization' }));
+    await waitFor(() => expect(screen.getByLabelText('Email address')).toHaveFocus());
     expect(apiClient.get).not.toHaveBeenCalledWith('/api/auth/login-methods');
   });
 
@@ -101,6 +102,7 @@ describe('pooled organization discovery login', () => {
     (apiClient.post as any).mockResolvedValue({ status: 'resolved', tenantSlug: 'acme', loginPath: '/t/acme/login' });
     renderLogin();
 
+    await user.click(await screen.findByRole('button', { name: 'Find an existing organization' }));
     await user.type(await screen.findByLabelText('Email address'), 'Person@Acme.Example');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
 
@@ -118,6 +120,7 @@ describe('pooled organization discovery login', () => {
     });
     renderLogin();
 
+    await user.click(await screen.findByRole('button', { name: 'Find an existing organization' }));
     await user.type(await screen.findByLabelText('Email address'), 'person@shared.example');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByText('Check your email')).toBeInTheDocument();
@@ -156,7 +159,7 @@ describe('pooled organization discovery login', () => {
   it('never exchanges discovery tokens from the URL query string', async () => {
     renderLogin('/login?discovery_token=must-not-reach-the-server');
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Login' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Continue to EnterpriseGlue' })).toBeInTheDocument();
     expect(apiClient.post).not.toHaveBeenCalled();
   });
 
@@ -175,8 +178,8 @@ describe('pooled organization discovery login', () => {
     expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Sign in with Microsoft' }));
     expect(redirectMock).toHaveBeenCalledWith('/api/auth/cloud-signup/providers/microsoft-global/start?returnTo=%2Flogin');
-    expect(screen.getByLabelText('Email address')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Create an account' })).toHaveAttribute('href', '/signup');
+    expect(screen.getByRole('button', { name: 'Find an existing organization' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Continue with email' })).toHaveAttribute('href', '/signup/email');
     expect(apiClient.get).not.toHaveBeenCalledWith('/api/auth/login-methods');
   });
 

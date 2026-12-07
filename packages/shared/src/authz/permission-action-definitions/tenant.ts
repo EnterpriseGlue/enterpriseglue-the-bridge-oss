@@ -110,6 +110,9 @@ export const TENANT_AUTHZ_ACTIONS = [
     ui: [{ surfaceId: 'tenant.members', behavior: 'disable' }],
     routes: [
       { method: 'GET', route: '/api/t/{tenantSlug}/tenant/members', resourceResolver: 'tenant.fromContext' },
+      { method: 'PUT', route: '/api/t/{tenantSlug}/tenant/discovery-domains/{domainId}/membership', resourceResolver: 'tenant.fromContext' },
+      { method: 'GET', route: '/api/t/{tenantSlug}/tenant/membership-requests', resourceResolver: 'tenant.fromContext' },
+      { method: 'POST', route: '/api/t/{tenantSlug}/tenant/membership-requests/{userId}', resourceResolver: 'tenant.fromContext' },
       { method: 'PUT', route: '/api/t/{tenantSlug}/tenant/members/{userId}', resourceResolver: 'tenant.fromContext' },
       { method: 'DELETE', route: '/api/t/{tenantSlug}/tenant/members/{userId}', resourceResolver: 'tenant.fromContext' },
     ],

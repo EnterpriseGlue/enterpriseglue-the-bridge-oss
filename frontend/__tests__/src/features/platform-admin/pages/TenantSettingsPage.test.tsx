@@ -72,13 +72,18 @@ describe('TenantSettingsPage', () => {
     const user = userEvent.setup();
     renderPage();
 
-    expect(await screen.findByText('operator@alpha.example · Tenant administrator')).toBeInTheDocument();
+    expect(await screen.findByText('operator@alpha.example · Organization administrator')).toBeInTheDocument();
     expect(screen.getByText('alpha.example')).toBeInTheDocument();
     expect(screen.getByText('Tenant-managed providers for tenant-alpha')).toBeInTheDocument();
     await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith('/api/t/alpha/tenant/login-policy'));
     expect(apiClient.get).toHaveBeenCalledWith('/api/t/alpha/tenant/members');
     expect(apiClient.get).toHaveBeenCalledWith('/api/t/alpha/tenant/discovery-domains');
     expect(vi.mocked(apiClient.get).mock.calls.every(([path]) => String(path).startsWith('/api/t/alpha/'))).toBe(true);
+
+    const domainPolicy = screen.getByRole('checkbox', { name: /Automatically accept Members/ });
+    expect(domainPolicy).not.toBeChecked();
+    await user.click(domainPolicy);
+    await waitFor(() => expect(apiClient.put).toHaveBeenCalledWith('/api/t/alpha/tenant/discovery-domains/domain-1/membership', { autoAcceptMembers: true }));
 
     await user.click(screen.getByRole('button', { name: 'Save segregated sign-in policy' }));
     await waitFor(() => expect(apiClient.put).toHaveBeenCalledWith('/api/t/alpha/tenant/login-policy', {
@@ -91,7 +96,7 @@ describe('TenantSettingsPage', () => {
     decisions.settingsManage = false;
     decisions.membersManage = false;
     renderPage();
-    expect(screen.getByRole('heading', { name: 'Tenant settings unavailable' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Organization settings unavailable' })).toBeInTheDocument();
     expect(apiClient.get).not.toHaveBeenCalled();
   });
 });

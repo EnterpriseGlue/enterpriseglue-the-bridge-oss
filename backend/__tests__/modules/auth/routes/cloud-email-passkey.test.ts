@@ -5,7 +5,6 @@ import { createHash } from 'node:crypto';
 import cloudEmailPasskeyRoute from '../../../../../packages/backend-host/src/modules/auth/routes/cloud-email-passkey.js';
 import { config } from '@enterpriseglue/shared/config/index.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
-import { sendVerificationEmail } from '@enterpriseglue/shared/services/email/auth.js';
 import { sendEmailWithConfig } from '@enterpriseglue/shared/services/email/config.js';
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from '../../../../../packages/backend-host/src/modules/auth/routes/cloud-passkey-webauthn.js';
 import { authSessionService } from '@enterpriseglue/shared/services/AuthSessionService.js';
@@ -28,7 +27,6 @@ vi.mock('@enterpriseglue/shared/config/index.js', () => ({
   shouldUseSecureCookies: () => true,
 }));
 vi.mock('@enterpriseglue/shared/db/data-source.js', () => ({ getDataSource: vi.fn() }));
-vi.mock('@enterpriseglue/shared/services/email/auth.js', () => ({ sendVerificationEmail: vi.fn() }));
 vi.mock('@enterpriseglue/shared/services/email/config.js', () => ({ sendEmailWithConfig: vi.fn() }));
 vi.mock('../../../../../packages/backend-host/src/modules/auth/routes/cloud-passkey-webauthn.js', () => ({
   generateRegistrationOptions: vi.fn(), verifyRegistrationResponse: vi.fn(),
@@ -131,7 +129,6 @@ describe('Cloud email-and-passkey signup', () => {
     Object.assign(config, { tenancyMode: 'pooled', tenancyCloudRequired: true, cloudAccountIdentityEnabled: true,
       cloudEmailTurnstileSiteKey: undefined, cloudEmailTurnstileSecret: undefined });
     vi.mocked(getDataSource).mockResolvedValue(dataSource as never);
-    vi.mocked(sendVerificationEmail).mockResolvedValue({ success: true });
     vi.mocked(sendEmailWithConfig).mockResolvedValue({ success: true });
     vi.mocked(generateRegistrationOptions).mockResolvedValue({ challenge: 'test-challenge' } as never);
     vi.mocked(generateAuthenticationOptions).mockResolvedValue({ challenge: 'test-login-challenge' } as never);
@@ -150,7 +147,7 @@ describe('Cloud email-and-passkey signup', () => {
       expect(response.body.error).toContain('permanent email address');
     }
     expect(getDataSource).not.toHaveBeenCalled();
-    expect(sendVerificationEmail).not.toHaveBeenCalled();
+    expect(sendEmailWithConfig).not.toHaveBeenCalled();
   });
 
   it('validates the configured hostname and action and consumes a challenge only once across requests', async () => {
@@ -169,10 +166,10 @@ describe('Cloud email-and-passkey signup', () => {
     const call = (email: string) => request(app).post(path).send({ email, turnstileToken: 'synthetic-provider-token' });
     expect((await call('new@example.test')).status).toBe(400);
     expect((await call('new@example.test')).status).toBe(400);
-    expect(sendVerificationEmail).not.toHaveBeenCalled();
+    expect(sendEmailWithConfig).not.toHaveBeenCalled();
     const pair = await Promise.all([call('first@example.test'), call('second@example.test')]);
     expect(pair.map(response => response.status).sort()).toEqual([202, 400]);
-    expect(sendVerificationEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmailWithConfig).toHaveBeenCalledTimes(1);
     expect(verify.mock.calls.every(([url]) => url === 'https://challenges.cloudflare.com/turnstile/v0/siteverify')).toBe(true);
     expect(challenges).toHaveLength(1);
     expect(challenges[0]?.tokenHash).not.toContain('synthetic-provider-token');
@@ -183,7 +180,7 @@ describe('Cloud email-and-passkey signup', () => {
     const response = await request(app).post('/api/auth/cloud-signup/email/request').send({ email: 'new@example.com' });
     expect(response.status).toBe(404);
     expect(getDataSource).not.toHaveBeenCalled();
-    expect(sendVerificationEmail).not.toHaveBeenCalled();
+    expect(sendEmailWithConfig).not.toHaveBeenCalled();
   });
 
   it.each(['cloud', 'documentation'])('sends %s account guidance without a pending signup or linked identities', async (intent) => {
@@ -192,7 +189,7 @@ describe('Cloud email-and-passkey signup', () => {
     expect(response.status).toBe(202);
     expect(sendEmailWithConfig).toHaveBeenCalledOnce();
     expect(vi.mocked(sendEmailWithConfig).mock.calls[0]![4]).toContain(`https://app.staging.enterpriseglue.ai${intent === 'documentation' ? '/documentation/access' : '/login'}`);
-    expect(sendVerificationEmail).not.toHaveBeenCalled();
+    expect(vi.mocked(sendEmailWithConfig).mock.calls[0]![4]).not.toContain('token=');
     expect(pendingRepo.insert).not.toHaveBeenCalled();
     expect(credentials).toHaveLength(0);
   });
@@ -202,13 +199,13 @@ describe('Cloud email-and-passkey signup', () => {
     expect(requested.status).toBe(202);
     expect(users.size).toBe(0);
     expect(pending.size).toBe(1);
-    const link = vi.mocked(sendVerificationEmail).mock.calls[0]![0].verificationUrl;
+    const link = vi.mocked(sendEmailWithConfig).mock.calls[0]![4]!.split('\n').find(line => line.startsWith('https://'))!;
     const verification = new URL(link);
     expect(verification.searchParams.get('intent')).toBe(intent === 'documentation' ? intent : null);
     const token = verification.searchParams.get('token')!;
     const verified = await request(app).get(`${verification.pathname}${verification.search}`);
     expect(verified.status).toBe(302);
-    expect(verified.headers.location).toBe(`https://app.staging.enterpriseglue.ai/signup/email/${intent === 'documentation' ? 'passkey?intent=documentation' : 'continue'}`);
+    expect(verified.headers.location).toBe(`https://app.staging.enterpriseglue.ai/signup/email/${intent === 'documentation' ? 'continue?intent=documentation' : 'continue'}`);
     expect(users.size).toBe(0);
     const browserCookie = `cloud_email_signup_proof=${token}`;
     const options = await request(app).post('/api/auth/cloud-signup/email/passkey/options').set('Cookie', browserCookie).send({});

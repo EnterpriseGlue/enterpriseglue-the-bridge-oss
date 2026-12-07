@@ -3,7 +3,7 @@ import { AppBaseEntity } from './BaseEntity.js';
 
 export type TenantDiscoveryDomainStatus = 'pending' | 'verified' | 'disabled';
 
-/** DNS-verified work-email domain used only to suggest a tenant before login. */
+/** DNS-verified work-email domain with an optional membership policy. */
 @Entity({ name: 'tenant_discovery_domains', schema: 'main' })
 @Unique('uq_tenant_discovery_domains_tenant_domain', ['tenantId', 'domain'])
 @Index('idx_tenant_discovery_domains_lookup', ['domain', 'status'])
@@ -17,6 +17,9 @@ export class TenantDiscoveryDomain extends AppBaseEntity {
 
   @Column({ type: 'text', default: 'pending' })
   status!: TenantDiscoveryDomainStatus;
+
+  @Column({ name: 'auto_accept_members', type: 'boolean', default: false })
+  autoAcceptMembers!: boolean;
 
   @Column({ name: 'verification_token_hash', type: 'text', nullable: true })
   verificationTokenHash!: string | null;

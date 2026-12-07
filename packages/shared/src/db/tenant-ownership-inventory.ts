@@ -90,6 +90,7 @@ const postgresForcedRls = records([
 });
 
 const applicationPredicates = records([
+  'tenant_domain_memberships',
   'camunda_native_grant_import_runs',
   'config_role_assignment_overrides',
   'engine_backstop_group_mappings',

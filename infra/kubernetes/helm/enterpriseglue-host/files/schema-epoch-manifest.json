@@ -1,6 +1,6 @@
 {
-  "schemaVersion": "enterpriseglue-schema-epoch/v5",
-  "id": "postgres-platform-group-ownership-v5",
+  "schemaVersion": "enterpriseglue-schema-epoch/v6",
+  "id": "postgres-domain-membership-v6",
   "target": {
     "databaseType": "postgres",
     "tenancyMode": "pooled"
@@ -28,8 +28,8 @@
         "name": "EnforceExplicitPostgresContext1700000000132",
         "timestamp": 1700000000132
       },
-      "through": 1700000000135,
-      "runtimeGrant": "configured-role-release-effect-cohorts-and-cloud-passkeys/v1"
+      "through": 1700000000136,
+      "runtimeGrant": "configured-role-release-effect-cohorts-cloud-passkeys-and-domain-membership/v1"
     }
   },
   "runtimeCapability": "postgres-explicit-context/v1",
@@ -44,15 +44,15 @@
     "emptyMigrationLedger": "requires-separate-signed-recovery"
   },
   "executableMigrationInventory": {
-    "through": 1700000000135,
-    "count": 137,
-    "sha256": "db7b67dfb5c2a27c0cc13ab4b1b55691ded3a7db8ff1d0101d7340b585bca61c"
+    "through": 1700000000136,
+    "count": 138,
+    "sha256": "96a9a64fe867eea788134b30539fe1171c119a78938e2f7d5cb2d909fdbbfd90"
   },
   "executableImplementationInventory": {
     "algorithm": "sha256-source-v1",
-    "purpose": "owner-transition-1700000000131-to-1700000000135-platform-groups/v1",
-    "count": 27,
-    "sha256": "a8c56a9d1d4b8fade74eb6e598d0b925bdd4c59c8c0954b2e4704a3cea502eab"
+    "purpose": "owner-transition-1700000000131-to-1700000000136-domain-membership/v1",
+    "count": 30,
+    "sha256": "cf75e6f872de3727cf40643301c4ddbac9de3aff1124c1643af7cb9fbfa50aa8"
   },
   "releaseEffectInventory": {
     "version": "release-effect-inventory.enterpriseglue.io/v1",
@@ -92,6 +92,13 @@
       "through": 1700000000135,
       "count": 137,
       "sha256": "db7b67dfb5c2a27c0cc13ab4b1b55691ded3a7db8ff1d0101d7340b585bca61c",
+      "postgresPolicyProfile": "explicit-context/v1"
+    },
+    {
+      "id": "domain-membership",
+      "through": 1700000000136,
+      "count": 138,
+      "sha256": "96a9a64fe867eea788134b30539fe1171c119a78938e2f7d5cb2d909fdbbfd90",
       "postgresPolicyProfile": "explicit-context/v1"
     }
   ],

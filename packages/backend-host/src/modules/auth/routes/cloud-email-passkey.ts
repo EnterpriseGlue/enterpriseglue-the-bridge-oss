@@ -19,7 +19,6 @@ import { validateBody } from '@enterpriseglue/shared/middleware/validate.js';
 import { enforceParsedPayloadLimit } from '@enterpriseglue/shared/middleware/requestSizeLimit.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { config, shouldUseSecureCookies } from '@enterpriseglue/shared/config/index.js';
-import { sendVerificationEmail } from '@enterpriseglue/shared/services/email/auth.js';
 import { sendEmailWithConfig } from '@enterpriseglue/shared/services/email/config.js';
 import { CloudEmailSignup } from '@enterpriseglue/shared/infrastructure/persistence/entities/CloudEmailSignup.js';
 import { CloudPasskey } from '@enterpriseglue/shared/infrastructure/persistence/entities/CloudPasskey.js';
@@ -158,7 +157,7 @@ router.post('/api/auth/cloud-signup/email/request', apiLimiter, identityFlowLimi
     await verifyCloudEmailSignup(email, req.body.turnstileToken);
     const frontend = config.frontendUrl.replace(/\/$/, '');
     const user = await existingUser(email);
-    if (user && (req.body.intent === 'documentation' || !await isCloudEmailLinkAccount(user, await getDataSource()))) {
+    if (user && !await isCloudEmailLinkAccount(user, await getDataSource())) {
       const signInPath = req.body.intent === 'documentation' ? '/documentation/access' : '/login';
       const sent = await sendEmailWithConfig(undefined, email, 'EnterpriseGlue account sign-in',
         `<p>An EnterpriseGlue account already uses this address. Sign in using its existing method at <a href="${frontend}${signInPath}">EnterpriseGlue</a>.</p>`,
@@ -184,8 +183,14 @@ router.post('/api/auth/cloud-signup/email/request', apiLimiter, identityFlowLimi
     }
     const url = new URL('/api/auth/cloud-signup/email/verify', frontend);
     url.searchParams.set('token', token);
+    if (req.body.flow) url.searchParams.set('flow', req.body.flow);
     if (req.body.intent === 'documentation') url.searchParams.set('intent', 'documentation');
-    const sent = await sendVerificationEmail({ to: email, verificationUrl: url.toString() });
+    const action = req.body.intent === 'documentation' ? 'Continue reading' : 'Continue to EnterpriseGlue Cloud';
+    const subject = req.body.intent === 'documentation' ? 'Continue reading your EnterpriseGlue guide' : action;
+    const sent = await sendEmailWithConfig(undefined, email, subject,
+      `<p>Use this one-time link to continue with your verified email.</p><p><a href="${url.href.replace(/&/g, '&amp;')}">${action}</a></p><p>If you didn’t request this link, you can ignore this email.</p>`,
+      action + '\n' + url.href + '\n\nIf you didn’t request this link, you can ignore this email.');
+
     if (!sent.success) throw Errors.serviceUnavailable('Cloud email delivery');
     res.status(202).json({ message: genericMessage });
   }));
@@ -194,14 +199,27 @@ router.post('/api/auth/cloud-signup/email/request', apiLimiter, identityFlowLimi
 router.get('/api/auth/cloud-signup/email/verify', apiLimiter, identityFlowLimiter, asyncHandler(async (req, res) => {
   requireCloudEmail();
   const token = typeof req.query.token === 'string' ? req.query.token : '';
-  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw Errors.unauthorized('Email signup link is invalid or expired');
-  const pending = await (await getDataSource()).getRepository(CloudEmailSignup).findOneBy({ tokenHash: tokenHash(token) });
-  if (!pending || Number(pending.expiresAt) <= Date.now()) throw Errors.unauthorized('Email signup link is invalid or expired');
-  cookie(res, emailCookie, token, Math.min(proofLifetimeMs, Number(pending.expiresAt) - Date.now()), emailProofPath);
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Cache-Control', 'no-store');
-  const nextPath = req.query.intent === 'documentation' ? '/signup/email/passkey?intent=documentation' : '/signup/email/continue';
-  res.redirect(`${config.frontendUrl.replace(/\/$/, '')}${nextPath}`);
+  const pending = /^[A-Za-z0-9_-]{43}$/.test(token)
+    ? await (await getDataSource()).getRepository(CloudEmailSignup).findOneBy({ tokenHash: tokenHash(token) })
+    : null;
+  const flow = typeof req.query.flow === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(req.query.flow) ? req.query.flow : null;
+  if (!pending || Number(pending.expiresAt) <= Date.now()) {
+    if (req.get('accept')?.includes('text/html')) {
+      const retry = new URL('/signup/email?expired=1', config.frontendUrl);
+      if (req.query.intent === 'documentation') retry.searchParams.set('intent', 'documentation');
+      if (flow) retry.searchParams.set('flow', flow);
+      res.redirect(retry.href);
+      return;
+    }
+    throw Errors.unauthorized('Email signup link is invalid or expired');
+  }
+  cookie(res, emailCookie, token, Math.min(proofLifetimeMs, Number(pending.expiresAt) - Date.now()), emailProofPath);
+  const nextPath = req.query.intent === 'documentation' ? '/signup/email/continue?intent=documentation' : '/signup/email/continue';
+  const target = new URL(nextPath, config.frontendUrl);
+  if (flow) target.searchParams.set('flow', flow);
+  res.redirect(target.href);
 }));
 
 router.post('/api/auth/cloud-signup/email/complete', apiLimiter, identityFlowLimiter, authLimiter,

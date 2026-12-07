@@ -1,3 +1,5 @@
+import { sendEmailWithConfig } from '@enterpriseglue/shared/services/email/config.js';
+import { TenantDiscoveryDomain } from '@enterpriseglue/shared/infrastructure/persistence/entities/TenantDiscoveryDomain.js';
 import { ssoConnectionService } from '@enterpriseglue/shared/services/platform-admin/SsoConnectionService.js';
 import { BackfillNativeTenantOwnership1700000000125 } from '@enterpriseglue/shared/db/migrations/1700000000125-backfill-native-tenant-ownership.js';
 import { RestorePlatformGroupOwnership1700000000135 } from '@enterpriseglue/shared/db/migrations/1700000000135-restore-platform-group-ownership.js';
@@ -20,7 +22,12 @@ import { verifyToken } from '@enterpriseglue/shared/utils/jwt.js';
 import { genericOidcService, type OidcIdentityClaims } from '@enterpriseglue/shared/services/platform-admin/GenericOidcService.js';
 import { MockOidcProvider } from '../identity-mocks/index.js';
 
-// Only connection selection is injected. Repositories, transactions, TypeORM
+const domainProof = vi.hoisted(() => ({ records: [] as string[][] }));
+vi.mock('node:dns/promises', async (original) => {
+  const dns = await original<typeof import('node:dns/promises')>();
+  return { ...dns, resolveTxt: (name: string) => name === '_enterpriseglue-discovery.horsesbooking.com' ? Promise.resolve(domainProof.records) : dns.resolveTxt(name) };
+});
+// Only connection selection is injected for persistence. Repositories, transactions, TypeORM
 // subscriber, RLS policies, JWT verification, callback and session services are real.
 const database = vi.hoisted(() => ({current:null as DataSource|null}));
 vi.mock('@enterpriseglue/shared/db/data-source.js', () => ({getDataSource:async () => {
@@ -74,6 +81,9 @@ import { RbacRoleAssignment } from '@enterpriseglue/shared/infrastructure/persis
 import { seedGitProviders } from '@enterpriseglue/shared/db/seed/gitProviders.js';
 import { setupStatusService } from '@enterpriseglue/shared/services/admin/SetupStatusService.js';
 
+vi.mock('@enterpriseglue/shared/services/email/config.js', async (original) => ({
+  ...await original<typeof import('@enterpriseglue/shared/services/email/config.js')>(), sendEmailWithConfig: vi.fn(),
+}));
 vi.mock('@enterpriseglue/shared/services/email/auth.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('@enterpriseglue/shared/services/email/auth.js')>(),
   sendVerificationEmail: vi.fn(),
@@ -790,7 +800,7 @@ describe('verified global OIDC callback and renewable sessions under forced Post
   });
 
   it('renews an email-link session and binds optional passkey enrollment to that exact session under RLS', async () => {
-    vi.mocked(sendVerificationEmail).mockResolvedValue({ success: true });
+    vi.mocked(sendEmailWithConfig).mockResolvedValue({ success: true });
     vi.mocked(generateRegistrationOptions).mockResolvedValue({ challenge: 'local-fixture-challenge' } as never);
     vi.mocked(verifyRegistrationResponse).mockResolvedValue({ verified: true, registrationInfo: { credential: {
       id: 'optional-fixture-passkey', publicKey: new Uint8Array([1, 2, 3]), counter: 0, transports: ['internal'],
@@ -800,7 +810,7 @@ describe('verified global OIDC callback and renewable sessions under forced Post
     const email = 'link-and-passkey@example.test';
     const sent = await browser.post('/api/auth/cloud-signup/email/request').send({ email });
     expect(sent.status, sent.body.error).toBe(202);
-    const url = new URL(vi.mocked(sendVerificationEmail).mock.lastCall![0].verificationUrl);
+    const url = new URL(vi.mocked(sendEmailWithConfig).mock.lastCall![4]!.split('\n')[1]!);
     expect((await browser.get(`${url.pathname}${url.search}`)).status).toBe(302);
     expect((await browser.post('/api/auth/cloud-signup/email/complete').send({})).status).toBe(403);
     const signedIn = await browserPost(browser, '/api/auth/cloud-signup/email/complete');
@@ -820,4 +830,40 @@ describe('verified global OIDC callback and renewable sessions under forced Post
     expect((await browser.get('/cloud-probe')).status).toBe(401);
     expect((await browser.post('/api/auth/refresh').send({})).status).toBe(401);
   });
+  it('enforces exact verified domain, explicit selection, approval, role isolation and removal on the real account routes', async () => {
+    const { browser } = await signIn('domain-joiner', 'person@horsesbooking.com', '/login');
+    const { browser: outsider } = await signIn('domain-outsider', 'other@different.example', '/login');
+    const userId = (await browser.get('/cloud-probe')).body.userId;
+    const a = await tenantService.create({ name: 'Horses Booking', slug: 'horses-booking' });
+    const b = await tenantService.create({ name: 'Horses Support', slug: 'horses-support' });
+    for (const tenant of [a, b]) await runtime.getRepository(TenantDiscoveryDomain).insert({
+      id: randomUUID(), tenantId: tenant.id, domain: 'horsesbooking.com', status: 'verified', verifiedAt: Date.now(),
+      verificationTokenHash: createHash('sha256').update('domain-proof').digest('hex'), autoAcceptMembers: tenant === a, createdAt: Date.now(), updatedAt: Date.now(),
+    });
+    const path = '/api/auth/work-domain-organizations';
+    const options = await browser.get(path);
+    expect(options.status, JSON.stringify(options.body)).toBe(200);
+    expect(options.body.map((item:any) => item.tenantSlug)).toEqual([a.slug, b.slug]);
+    expect((await outsider.get(path)).body).toEqual([]);
+    const outside = await browserPost(outsider, path, { tenantSlug: a.slug });
+    expect(outside.status, JSON.stringify(outside.body)).toBe(403);
+    const ambiguous = await browserPost(browser, path, { tenantSlug: a.slug, automatic: true });
+    expect(ambiguous.status, JSON.stringify(ambiguous.body)).toBe(409);
+    const stale = await browserPost(browser, path, { tenantSlug: a.slug });
+    expect(stale.status, JSON.stringify(stale.body)).toBe(409);
+    domainProof.records = [['enterpriseglue-discovery-verification=domain-proof']];
+    const join = await browserPost(browser, path, { tenantSlug: a.slug });
+    expect(join.status, JSON.stringify(join.body)).toBe(200);
+    expect(join.body.state).toBe('accepted');
+    expect((await browserPost(browser, path, { tenantSlug: a.slug })).body).toEqual({ state: 'accepted' });
+    expect((await browserPost(browser, path, { tenantSlug: b.slug })).body).toEqual({ state: 'pending' });
+    expect((await browser.get('/api/auth/my-tenants')).body).toEqual([expect.objectContaining({ tenantId: a.id, role: 'member' })]);
+    await runWithTenantDatabaseContext({tenantSlug:b.slug,tenantId:b.id}, () => tenantService.declineDomainMembership(b.id, userId));
+    await runWithTenantDatabaseContext({tenantSlug:a.slug,tenantId:a.id}, () => tenantService.removeMember(a.id,userId,'fixture-admin'));
+    expect((await browser.get(path)).body).toEqual([]);
+    expect((await browserPost(browser, path, { tenantSlug: a.slug })).status).toBe(403);
+    expect((await browser.get('/api/auth/my-tenants')).body).toEqual([]);
+  });
+
+
 });

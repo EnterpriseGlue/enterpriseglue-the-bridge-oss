@@ -23,6 +23,7 @@ describe('PostgreSQL runtime grants', () => {
     await db.query(`CREATE ROLE ${member} NOLOGIN`);
     await db.query(`CREATE SCHEMA ${schema}`);
     await db.query(`CREATE TABLE ${schema}.migrations (id serial PRIMARY KEY, name text)`);
+    await db.query(`CREATE TABLE ${schema}.tenant_domain_memberships (id text, state text)`);
     await db.query(`CREATE TABLE ${schema}.business (id serial PRIMARY KEY, value text)`);
   });
   afterAll(async () => {
@@ -53,6 +54,9 @@ describe('PostgreSQL runtime grants', () => {
     await asRuntime(`UPDATE ${schema}.business SET value = 'updated'`);
     expect(await asRuntime(`SELECT value FROM ${schema}.business`)).toEqual([{ value: 'updated' }]);
     await asRuntime(`DELETE FROM ${schema}.business`);
+    await asRuntime(`INSERT INTO ${schema}.tenant_domain_memberships VALUES ('member','accepted')`);
+    await asRuntime(`UPDATE ${schema}.tenant_domain_memberships SET state='removed'`);
+    await expect(asRuntime(`DELETE FROM ${schema}.tenant_domain_memberships`)).rejects.toThrow();
     expect(await asRuntime(`SELECT * FROM ${schema}.migrations`)).toEqual([]);
     for (const sql of [
       `INSERT INTO ${schema}.migrations(name) VALUES ('forged')`,

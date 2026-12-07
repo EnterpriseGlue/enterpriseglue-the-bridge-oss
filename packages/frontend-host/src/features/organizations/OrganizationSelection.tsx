@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { parseApiError } from '../../shared/api/apiErrorUtils'
+import { apiClient } from '../../shared/api/client'
 import { Button, InlineNotification, Link, SkeletonText, Stack } from '@carbon/react'
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../shared/hooks/useAuth'
@@ -21,7 +24,21 @@ export function OrganizationSelection({ onboardingPath }: { onboardingPath?: str
   const [error, setError] = useState('')
   const attempted = useRef(false)
   const canCreate = Boolean(onboardingPath && hasPlatformPermission('platform:tenants:self-create'))
-  const emptyDestination = canCreate ? onboardingPath
+  type Option = { name: string; tenantSlug: string; autoAcceptMembers: boolean; pending: boolean }
+  const eligible = useQuery({ queryKey: ['work-domain-organizations', user?.id],
+    queryFn: () => apiClient.get<Option[]>('/api/auth/work-domain-organizations'),
+    enabled: Boolean(user?.id && onboardingPath), retry: false })
+  const join = useMutation({
+    mutationFn: (option: Option & { automatic?: boolean }) => apiClient.post<{ state: 'accepted' | 'pending' }>('/api/auth/work-domain-organizations', { tenantSlug: option.tenantSlug, automatic: option.automatic }),
+    onSuccess: async () => { await Promise.all([eligible.refetch(), memberships.refetch()]) },
+    onError: (cause: unknown, option) => {
+      if (parseApiError(cause).payload?.code === 'TENANT_COMPANY_SSO_REQUIRED') navigate('/t/' + encodeURIComponent(option.tenantSlug) + '/login')
+      else setError('Could not complete the membership request. Check your organizations before trying again.')
+    },
+  })
+  const options = Array.isArray(eligible.data) ? eligible.data : []
+  const checkingDomain = Boolean(user?.id && onboardingPath && eligible.isPending)
+  const emptyDestination = canCreate && !options.length && !checkingDomain && !eligible.isError ? onboardingPath
     : !noAccess && hasPlatformPermission('platform:tenants:view') ? '/admin/tenants' : undefined
   const active = memberships.data?.filter((item) => item.tenantStatus === 'active') ?? []
   const knownOrganization = !organizationChangedInAnotherTab && !state?.switchOrganization && !noAccess
@@ -29,6 +46,15 @@ export function OrganizationSelection({ onboardingPath }: { onboardingPath?: str
       ?? active.find((item) => item.verifiedDomain)
       ?? (memberships.data?.length === 1 ? active[0] : undefined)) : undefined)
     : undefined
+  const autoAttempt = useRef<string | null>(null)
+  useEffect(() => {
+    const option = options.length === 1 ? options[0] : undefined
+    if (!option || !option.autoAcceptMembers || option.pending || !memberships.data || memberships.data.length || destination || noAccess || state?.switchOrganization) return
+    const key = user?.id + '/' + option.tenantSlug
+    if (autoAttempt.current === key) return
+    autoAttempt.current = key
+    join.mutate({ ...option, automatic: true })
+  }, [options, memberships.data, destination, noAccess, state?.switchOrganization, user?.id, join])
   const choosingKnown = knownOrganization?.tenantStatus === 'active'
   const lastActive = active.find((item) => item.tenantId === lastOrganization)
   const preloadSlug = !choosingKnown ? lastActive?.tenantSlug : undefined
@@ -65,7 +91,7 @@ export function OrganizationSelection({ onboardingPath }: { onboardingPath?: str
     )
   }
 
-  const loading = memberships.isPending || (!error && !noAccess && (choosingKnown || Boolean(emptyDestination && memberships.data?.length === 0)))
+  const loading = memberships.isPending || (checkingDomain && memberships.data?.length === 0) || (!error && !noAccess && (choosingKnown || Boolean(emptyDestination && memberships.data?.length === 0)))
 
   return (
     <PublicAuthShell title="Choose an organization" layout="grid" panelSize="wide">
@@ -83,8 +109,14 @@ export function OrganizationSelection({ onboardingPath }: { onboardingPath?: str
           {!memberships.isError && <OrganizationList
             memberships={memberships.data ?? []} lastOrganization={lastOrganization} onChoose={choose} busy={transitioning}
           />}
+          {options.map(option => <div key={option.tenantSlug}>
+            <p>{option.name}</p>
+            {option.pending ? <p role="status">Membership requested</p> : <Button kind="secondary" disabled={join.isPending}
+              onClick={() => join.mutate(option)}>{option.autoAcceptMembers ? 'Join ' : 'Request to join '}{option.name}</Button>}
+          </div>)}
+          {eligible.isError && <Button kind="ghost" onClick={() => void eligible.refetch()}>Check work-email organizations again</Button>}
           <div className="eg-organization-picker-actions">
-            {canCreate && onboardingPath && <Link as={RouterLink} to={onboardingPath}>Create a new organization</Link>}
+            {canCreate && onboardingPath && <Link as={RouterLink} to={onboardingPath + '?new=1'}>Request an organization</Link>}
             <Button kind="ghost" size="sm" type="button" onClick={() => {
               void logout().then(() => navigate('/login', { replace: true })).catch(() => setError('Could not sign out. Try again.'))
             }}>Sign out</Button>

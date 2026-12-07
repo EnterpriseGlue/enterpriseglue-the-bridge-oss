@@ -451,6 +451,18 @@ router.post('/api/auth/tenant-discovery/exchange', identityFlowLimiter, validate
   }));
 }));
 
+router.get('/api/auth/work-domain-organizations', requireCloudAccountOrTenantAuth, asyncHandler(async (req, res) => {
+  if (req.user!.recovery) throw Errors.forbidden('Sign in with your work account.');
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(await tenantService.domainMembershipOptions(req.user!.userId));
+}));
+
+router.post('/api/auth/work-domain-organizations', requireCloudAccountOrTenantAuth,
+  validateBody(z.object({ tenantSlug: z.string().min(1).max(63), automatic: z.boolean().optional() }).strict()), asyncHandler(async (req, res) => {
+    if (req.user!.recovery) throw Errors.forbidden('Sign in with your work account.');
+    res.json(await tenantService.joinByWorkDomain(req.user!.userId, req.body.tenantSlug, undefined, req.body.automatic));
+  }));
+
 router.get('/api/auth/my-tenants', requireCloudAccountOrTenantAuth, asyncHandler(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const userId = req.user!.userId;
@@ -636,6 +648,26 @@ router.delete('/api/t/:tenantSlug/tenant/discovery-domains/:domainId', ...tenant
   await tenantService.disableDiscoveryDomain(req.tenant!.tenantId, z.string().min(1).parse(req.params.domainId));
   res.status(204).end();
 }));
+
+router.put('/api/t/:tenantSlug/tenant/discovery-domains/:domainId/membership', ...tenantScope, requireAction('tenant.members.manage'),
+  validateBody(z.object({ autoAcceptMembers: z.boolean() }).strict()), asyncHandler(async (req, res) => {
+    await tenantService.setDomainMembershipPolicy(req.tenant!.tenantId, z.string().min(1).parse(req.params.domainId), req.body.autoAcceptMembers);
+    await logAudit({ tenantId: req.tenant!.tenantId, userId: req.user!.userId, action: 'tenant.domain.membership_policy',
+      resourceType: 'discovery_domain', resourceId: String(req.params.domainId), details: { autoAcceptMembers: req.body.autoAcceptMembers } });
+    res.status(204).end();
+  }));
+
+router.get('/api/t/:tenantSlug/tenant/membership-requests', ...tenantScope, requireAction('tenant.members.manage'), asyncHandler(async (req, res) => {
+  res.json(await tenantService.pendingDomainMemberships(req.tenant!.tenantId));
+}));
+
+router.post('/api/t/:tenantSlug/tenant/membership-requests/:userId', ...tenantScope, requireAction('tenant.members.manage'),
+  validateBody(z.object({ decision: z.enum(['approve', 'decline']) }).strict()), asyncHandler(async (req, res) => {
+    const userId = z.string().min(1).parse(req.params.userId);
+    if (req.body.decision === 'approve') await tenantService.joinByWorkDomain(userId, req.tenant!.tenantSlug, req.user!.userId);
+    else await tenantService.declineDomainMembership(req.tenant!.tenantId, userId);
+    res.status(204).end();
+  }));
 
 router.get('/api/t/:tenantSlug/tenant/members', ...tenantScope, requireAction('tenant.members.manage'), asyncHandler(async (req, res) => {
   res.json(z.array(TenantMemberSchema).parse(await tenantService.listMembers(req.tenant!.tenantId)));

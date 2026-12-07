@@ -4,6 +4,7 @@ import { ActionableNotification, TextInput, PasswordInput, Button, Link as Carbo
 import { useAuth } from '../shared/hooks/useAuth';
 import { apiClient, ApiError } from '../shared/api/client';
 import { parseApiError } from '../shared/api/apiErrorUtils';
+import CloudAccountMethods from '../shared/components/CloudAccountMethods';
 import PublicAuthShell from '../shared/components/PublicAuthShell';
 import LoginProviderButton from '../shared/components/LoginProviderButton';
 import { toSafeInternalPath } from '../utils/safeNavigation';
@@ -12,7 +13,7 @@ import { isMultiTenantEnabled } from '../enterprise/extensionRegistry';
 import { getTenancyCapabilities } from '../services/tenancy';
 import { getCloudAccountProviders, type CloudAccountProvider } from '../features/organizations/cloudAccountProviders';
 import {
-  ORGANIZATION_SELECTION_PATH, rememberOrganizationDestination, safeOrganizationDestination, takeOrganizationDestination,
+  ORGANIZATION_SELECTION_PATH, isOrganizationRequestPath, rememberOrganizationDestination, safeOrganizationDestination, takeOrganizationDestination,
 } from '../features/organizations/organizationPaths';
 import type {
   PublicLoginMethodsResponse,
@@ -108,6 +109,7 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [workspace, setWorkspace] = useState('');
+  const [findingTeam, setFindingTeam] = useState(false);
   const [organizationStep, setOrganizationStep] = useState<'email' | 'workspace' | 'tenants'>('email');
   const [organizationChoices, setOrganizationChoices] = useState<TenantDiscoveryMembership[]>([]);
   const [organizationNotice, setOrganizationNotice] = useState<string | null>(null);
@@ -279,10 +281,12 @@ export default function Login() {
     if (!isOrganizationFinder || isAuthLoading || !isAuthenticated || loginError || transitioningToPicker.current) return;
     if (new URLSearchParams(location.search).has('error')) return;
     transitioningToPicker.current = true;
-    navigate(ORGANIZATION_SELECTION_PATH, {
-      replace: true,
-      state: { destination: requestedOrganizationPath ?? takeOrganizationDestination() },
-    });
+    const destination = requestedOrganizationPath ?? takeOrganizationDestination();
+    if (destination && isOrganizationRequestPath(destination)) {
+      navigate(destination, { replace: true });
+    } else {
+      navigate(ORGANIZATION_SELECTION_PATH, { replace: true, state: { destination } });
+    }
   }, [isOrganizationFinder, isAuthLoading, isAuthenticated, loginError, location.search, navigate, requestedOrganizationPath]);
 
   useEffect(() => {
@@ -617,17 +621,17 @@ export default function Login() {
   useEffect(() => {
     if (!isOrganizationFinder || organizationLoading || isAuthLoading) return;
     const id = organizationStep === 'email'
-      ? 'organization-discovery-email'
+      ? (findingTeam ? 'organization-discovery-email' : 'public-auth-page-title')
       : organizationStep === 'workspace'
         ? 'organization-slug'
         : 'public-auth-page-title';
     window.requestAnimationFrame(() => document.getElementById(id)?.focus({ preventScroll: true }));
-  }, [isOrganizationFinder, isAuthLoading, organizationLoading, organizationStep]);
+  }, [isOrganizationFinder, isAuthLoading, organizationLoading, organizationStep, findingTeam]);
 
   if (isOrganizationFinder) {
     return (
       <PublicAuthShell
-        title={organizationStep === 'tenants' ? 'Choose an organization' : 'Login'}
+        title={organizationStep === 'tenants' ? 'Choose an organization' : 'Continue to EnterpriseGlue'}
         homePath="/"
         layout="grid"
       >
@@ -656,26 +660,10 @@ export default function Login() {
           <SkeletonText paragraph lineCount={3} />
         </div>}
 
-        {!isAuthenticated && !isAuthLoading && organizationStep !== 'tenants' && cloudAccountProviders.length > 0 && <Stack gap={5}>
-          <Stack gap={3}>
-            <Stack orientation="horizontal" gap={3} className="eg-login-section-header">
-              <h2 className="eg-login-grid-subheading">Sign in with an account</h2>
-              <CarbonLink as={RouterLink} to="/signup" inline>Create an account</CarbonLink>
-            </Stack>
-            <p className="eg-login-grid-copy">We’ll show the organizations you can access after sign-in.</p>
-          </Stack>
-          <Stack gap={3}>
-            {cloudAccountProviders.map((provider, index) => <LoginProviderButton
-              key={provider.id}
-              provider={{ ...provider, key: provider.id, organization: null, loginMethod: 'redirect', preferred: index === 0, loginDomains: [] }}
-              primary={index === 0}
-              disabled={false}
-              onClick={() => {
-                rememberOrganizationDestination(requestedOrganizationPath);
-                redirectTo(`/api/auth/cloud-signup/providers/${encodeURIComponent(provider.id)}/start?returnTo=${encodeURIComponent('/login')}`);
-              }}
-            />)}
-          </Stack>
+        {!isAuthenticated && !isAuthLoading && organizationStep !== 'tenants' && !findingTeam && <Stack gap={4}>
+          <p>Use your email to log in or create an account.</p>
+          <CloudAccountMethods providers={cloudAccountProviders} beforeContinue={() => rememberOrganizationDestination(requestedOrganizationPath)} />
+          <Button kind="ghost" onClick={() => setFindingTeam(true)}>Find an existing organization</Button>
         </Stack>}
         {!isAuthenticated && organizationStep !== 'tenants' && cloudProviderError && <ActionableNotification
           kind="error"
@@ -688,7 +676,7 @@ export default function Login() {
           subtitle={cloudProviderError}
         />}
 
-        {!isAuthenticated && !isAuthLoading && !organizationLoading && organizationStep === 'email' && <form onSubmit={handleOrganizationEmailSubmit} noValidate>
+        {!isAuthenticated && !isAuthLoading && !organizationLoading && findingTeam && organizationStep === 'email' && <form onSubmit={handleOrganizationEmailSubmit} noValidate>
           <Stack gap={5}>
             <Stack gap={3}>
               <h2 className="eg-login-grid-subheading">Continue with email</h2>
@@ -711,8 +699,7 @@ export default function Login() {
               <Button type="button" kind="ghost" size="md" onClick={() => { setOrganizationError(null); setOrganizationNotice(null); setOrganizationStep('workspace'); }}>
                 Use an organization name instead
               </Button>
-              <Button as={RouterLink} to="/signup/email/signin" kind="ghost" size="md">Sign in with a passkey</Button>
-              <Button as={RouterLink} to="/signup/email" kind="ghost" size="md">Email me a sign-in link</Button>
+              <Button kind="ghost" size="md" onClick={() => setFindingTeam(false)}>Other login methods</Button>
             </Stack>
           </Stack>
         </form>}

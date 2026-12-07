@@ -301,6 +301,7 @@ export const TenantDiscoveryDomainSchema = z.object({
   tenantId: z.string().min(1),
   domain: TenantDiscoveryEmailDomainSchema,
   status: z.enum(['pending', 'verified', 'disabled']),
+  autoAcceptMembers: z.boolean().default(false),
   verifiedAt: z.coerce.number().int().nonnegative().nullable(),
   createdAt: z.coerce.number().int().nonnegative(),
   updatedAt: z.coerce.number().int().nonnegative(),

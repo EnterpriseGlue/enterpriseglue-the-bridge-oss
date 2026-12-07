@@ -14,9 +14,9 @@ import { WorkspaceHeaderContext } from './workspaceHeaderContext'
 
 const ProfileDialog = lazy(() => import('../shared/components/ProfileDialog').then(({ ProfileDialog }) => ({ default: ProfileDialog })))
 
-function WorkspaceHeader() {
+function WorkspaceHeader({ onboardingPath }: { onboardingPath?: string }) {
   const branding = usePublicAuthBranding()
-  const { user, logout } = useAuth()
+  const { user, logout, hasPlatformPermission } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
   const { memberships, lastOrganization, openOrganization, transitioning } = useOrganizationSession()
@@ -36,7 +36,7 @@ function WorkspaceHeader() {
   const options = memberships.data ?? []
   const authPage = isOrganizationSelectionPath(location.pathname)
     || /^(?:\/t\/[^/]+)?\/(?:login|signup|invite|forgot-password|password-reset|reset-password|verify-email|resend-verification|admin-recovery|documentation\/access)(?:\/|$)/i.test(location.pathname)
-  const noAccess = location.pathname === '/cloud/onboarding'
+  const noAccess = location.pathname === onboardingPath
     && (location.state as { organizationAccessDenied?: boolean } | null)?.organizationAccessDenied
 
   function closePanel(restoreFocus = false) {
@@ -100,6 +100,10 @@ function WorkspaceHeader() {
                     <p className="cds--type-heading-compact-01">{active.tenantName}</p>
                     <p className="eg-organization-slug">{active.tenantSlug}</p>
                   </div>}
+                  {onboardingPath && hasPlatformPermission?.('platform:tenants:self-create') && <Button kind="ghost" size="sm" onClick={() => {
+                    closePanel()
+                    navigate(onboardingPath + '?new=1')
+                  }}>Request another organization</Button>}
                   {options.length >= 2 && <Button kind="ghost" size="sm" onClick={() => {
                     if (options.length > 7) {
                       closePanel()
@@ -141,6 +145,6 @@ function WorkspaceHeader() {
   )
 }
 
-export function WorkspaceShell() {
-  return <OrganizationSessionProvider><WorkspaceHeader /></OrganizationSessionProvider>
+export function WorkspaceShell({ onboardingPath }: { onboardingPath?: string } = {}) {
+  return <OrganizationSessionProvider><WorkspaceHeader onboardingPath={onboardingPath} /></OrganizationSessionProvider>
 }

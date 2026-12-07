@@ -116,8 +116,8 @@ async function collectArtifacts(artifactDirectory) {
 async function readSchemaEpochManifest(artifactDirectory) {
   const manifest = JSON.parse(await readFile(path.join(artifactDirectory, SCHEMA_EPOCH_MANIFEST_PATH), 'utf8'))
   if (
-    manifest?.schemaVersion !== 'enterpriseglue-schema-epoch/v5'
-    || manifest?.id !== 'postgres-platform-group-ownership-v5'
+    manifest?.schemaVersion !== 'enterpriseglue-schema-epoch/v6'
+    || manifest?.id !== 'postgres-domain-membership-v6'
     || manifest?.roles?.applicationStartup?.mode !== 'verify-only'
     || manifest?.roles?.preflight?.mode !== 'verify-runtime-grant'
     || manifest?.roles?.ownerMigration?.mode !== 'apply-through-executable'
@@ -133,9 +133,9 @@ async function readSchemaEpochManifest(artifactDirectory) {
     || manifest?.roles?.ownerMigration?.intermediate?.timestamp !== 1700000000132
     || manifest?.target?.databaseType !== 'postgres'
     || manifest?.target?.tenancyMode !== 'pooled'
-    || manifest?.executableMigrationInventory?.through !== 1700000000135
-    || manifest?.executableMigrationInventory?.count !== 137
-    || manifest?.executableMigrationInventory?.sha256 !== 'db7b67dfb5c2a27c0cc13ab4b1b55691ded3a7db8ff1d0101d7340b585bca61c'
+    || manifest?.executableMigrationInventory?.through !== 1700000000136
+    || manifest?.executableMigrationInventory?.count !== 138
+    || manifest?.executableMigrationInventory?.sha256 !== '96a9a64fe867eea788134b30539fe1171c119a78938e2f7d5cb2d909fdbbfd90'
     || manifest?.upgradeContract?.minimumDatabaseEpoch?.through !== 1700000000131
     || manifest?.upgradeContract?.minimumDatabaseEpoch?.count !== manifest?.roles?.ownerMigration?.from?.count
     || manifest?.upgradeContract?.minimumDatabaseEpoch?.sha256 !== manifest?.roles?.ownerMigration?.from?.sha256
@@ -143,15 +143,15 @@ async function readSchemaEpochManifest(artifactDirectory) {
     || manifest?.upgradeContract?.freshDatabase !== 'requires-separate-signed-bootstrap'
     || manifest?.upgradeContract?.emptyMigrationLedger !== 'requires-separate-signed-recovery'
     || manifest?.executableImplementationInventory?.algorithm !== 'sha256-source-v1'
-    || manifest?.executableImplementationInventory?.purpose !== 'owner-transition-1700000000131-to-1700000000135-platform-groups/v1'
-    || manifest?.roles?.ownerMigration?.runtimeGrant !== 'configured-role-release-effect-cohorts-and-cloud-passkeys/v1'
-    || manifest?.executableImplementationInventory?.count !== 27
+    || manifest?.executableImplementationInventory?.purpose !== 'owner-transition-1700000000131-to-1700000000136-domain-membership/v1'
+    || manifest?.roles?.ownerMigration?.runtimeGrant !== 'configured-role-release-effect-cohorts-cloud-passkeys-and-domain-membership/v1'
+    || manifest?.executableImplementationInventory?.count !== 30
     || !/^[0-9a-f]{64}$/.test(manifest?.executableImplementationInventory?.sha256 || '')
     || manifest?.releaseEffectInventory?.version !== 'release-effect-inventory.enterpriseglue.io/v1'
     || !/^[0-9a-f]{64}$/.test(manifest?.releaseEffectInventory?.sha256 || '')
     || manifest?.roles?.ownerMigration?.through !== manifest.executableMigrationInventory.through
     || !Array.isArray(manifest?.acceptedDatabaseEpochs)
-    || manifest.acceptedDatabaseEpochs.length !== 5
+    || manifest.acceptedDatabaseEpochs.length !== 6
     || manifest.acceptedDatabaseEpochs[0]?.through !== 1700000000131
     || manifest.acceptedDatabaseEpochs[0]?.id !== 'pre-enforcement'
     || manifest.acceptedDatabaseEpochs[0]?.postgresPolicyProfile !== DUAL_POLICY_PROFILE
@@ -170,7 +170,12 @@ async function readSchemaEpochManifest(artifactDirectory) {
     || manifest.acceptedDatabaseEpochs[3]?.count !== 136
     || manifest.acceptedDatabaseEpochs[3]?.id !== 'tenant-sso-connections'
     || manifest.acceptedDatabaseEpochs[3]?.postgresPolicyProfile !== EXPLICIT_POLICY_PROFILE
-    || manifest.acceptedDatabaseEpochs[4]?.sha256 !== manifest.executableMigrationInventory.sha256
+    || manifest.acceptedDatabaseEpochs[5]?.sha256 !== manifest.executableMigrationInventory.sha256
+    || manifest.acceptedDatabaseEpochs[5]?.id !== 'domain-membership'
+    || manifest.acceptedDatabaseEpochs[5]?.through !== 1700000000136
+    || manifest.acceptedDatabaseEpochs[5]?.count !== 138
+    || manifest.acceptedDatabaseEpochs[5]?.postgresPolicyProfile !== EXPLICIT_POLICY_PROFILE
+    || manifest.acceptedDatabaseEpochs[4]?.sha256 !== 'db7b67dfb5c2a27c0cc13ab4b1b55691ded3a7db8ff1d0101d7340b585bca61c'
     || manifest.acceptedDatabaseEpochs[4]?.through !== 1700000000135
     || manifest.acceptedDatabaseEpochs[4]?.count !== 137
     || manifest.acceptedDatabaseEpochs[4]?.id !== 'platform-group-ownership'

@@ -22,13 +22,16 @@ export async function sendCloudOrganizationNotification(input: CloudOrganization
     if (!user || user.email.trim().toLowerCase() !== message.email.trim().toLowerCase()) throw Errors.notFound('Verified organization requester');
     recipient = user.email;
   }
-  const link = message.kind === 'review_requested'
-    ? new URL('/cloud/organizations/requests?request=' + message.requestId, url)
-    : new URL(message.kind === 'ready' ? '/t/' + message.slug + '/login' : '/cloud/onboarding', url);
+  const review = '/cloud/organizations/requests?request=' + message.requestId;
   const { subject, detail, action } = content(message);
-  const text = detail + '\n\n' + action + '\n' + link.toString();
-  const html = '<p>' + escapeHtml(detail) + '</p><p><a href="' + escapeHtml(link.toString()) + '">' + action + '</a></p>';
-  const sent = await sendEmailWithConfig(undefined, recipient, subject, html, text);
+  const links = message.kind === 'review_requested'
+    ? [{ label: 'Approve', path: review + '&decision=approve' }, { label: 'Decline', path: review + '&decision=decline' }]
+    : [{ label: action, path: message.kind === 'ready' ? '/t/' + message.slug + '/login' : '/cloud/onboarding?request=' + message.requestId }];
+  const destinations = links.map(link => ({ label: link.label, url: new URL(link.path, url).href }));
+  const text = [detail, ...destinations.map(link => link.label + '\n' + link.url)].join('\n\n');
+  const html = '<p>' + escapeHtml(detail) + '</p>' + destinations.map(link =>
+    '<p><a href="' + escapeHtml(link.url) + '">' + escapeHtml(link.label) + '</a></p>').join('');
+  const sent = await sendEmailWithConfig(undefined, recipient, subject.replace(/[\r\n]+/g, ' '), html, text);
   if (sent.notConfigured) throw Errors.conflict('Cloud organization email is not configured');
   if (!sent.success) throw Errors.serviceUnavailable('Cloud organization email delivery');
 }
@@ -36,14 +39,14 @@ export async function sendCloudOrganizationNotification(input: CloudOrganization
 function content(message: CloudOrganizationNotification): { subject: string; detail: string; action: string } {
   switch (message.kind) {
     case 'review_requested':
-      return { subject: 'New EnterpriseGlue organization request', detail: message.email + ' requested ' + message.name + ' (' + message.slug + ').', action: 'Review the request' };
+      return { subject: 'Approval needed · ' + message.name, detail: message.email + ' requested ' + message.name + ' (' + message.slug + '). Confirm your decision in EnterpriseGlue Cloud.', action: '' };
     case 'received':
-      return { subject: 'We received your EnterpriseGlue request', detail: 'We are reviewing your request for ' + message.name + '.', action: 'View your request' };
+      return { subject: 'We received your request for ' + message.name, detail: 'Your request is awaiting approval. We’ll email you when there’s a decision.', action: 'View request for ' + message.name };
     case 'approved':
-      return { subject: 'Your EnterpriseGlue request was approved', detail: 'We are preparing your workspace for ' + message.name + '.', action: 'Check setup status' };
+      return { subject: 'We’re setting up ' + message.name, detail: 'Your request was approved. We’ll email you when you can open your organization.', action: 'View request for ' + message.name };
     case 'rejected':
-      return { subject: 'An update on your EnterpriseGlue request', detail: 'Your request for ' + message.name + ' was declined. Reason: ' + message.reason, action: 'View your request' };
+      return { subject: 'Your request for ' + message.name + ' was declined', detail: 'The reviewer gave this reason: ' + message.reason, action: 'View request for ' + message.name };
     case 'ready':
-      return { subject: 'Your EnterpriseGlue workspace is ready', detail: message.name + ' is ready to use.', action: 'Sign in to your organization' };
+      return { subject: message.name + ' is ready to open', detail: 'Setup is complete. Open your organization with ' + message.email + '.', action: 'Open ' + message.name };
   }
 }

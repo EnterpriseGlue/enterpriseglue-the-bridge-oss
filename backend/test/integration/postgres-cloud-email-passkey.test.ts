@@ -122,7 +122,7 @@ describe('Cloud email/passkey lifecycle on disposable PostgreSQL', () => {
     const requested = await request(app).post('/api/auth/cloud-signup/email/request').send({ email: 'New@Example.com' });
     expect(requested.status, JSON.stringify(requested.body)).toBe(202);
     expect(await dataSource.getRepository(User).count()).toBe(0);
-    const link = vi.mocked(sendVerificationEmail).mock.calls[0]![0].verificationUrl;
+    const link = vi.mocked(sendEmailWithConfig).mock.calls[0]![4]!.split('\n')[1]!;
     const token = new URL(link).searchParams.get('token')!;
     const verified = await request(app).get(`/api/auth/cloud-signup/email/verify?token=${token}`);
     expect(verified.status).toBe(302);
@@ -153,7 +153,7 @@ describe('Cloud email/passkey lifecycle on disposable PostgreSQL', () => {
     expect(replay.status).toBe(401);
     const existing = await request(app).post('/api/auth/cloud-signup/email/request').send({ email: 'NEW@example.com' });
     expect(existing.status).toBe(202);
-    expect(sendEmailWithConfig).toHaveBeenCalledOnce();
+    expect(sendEmailWithConfig).toHaveBeenLastCalledWith(undefined, 'new@example.com', 'EnterpriseGlue account sign-in', expect.any(String), expect.any(String));
     expect(await dataSource.getRepository(User).count()).toBe(1);
 
     const loginOptions = await request(app).post('/api/auth/cloud-passkey/options').send({});
@@ -177,7 +177,7 @@ describe('Cloud email/passkey lifecycle on disposable PostgreSQL', () => {
     const begin = async () => {
       const requested = await request(app).post('/api/auth/cloud-signup/email/request').send({ email });
       expect(requested.status, JSON.stringify(requested.body)).toBe(202);
-      const url = new URL(vi.mocked(sendVerificationEmail).mock.lastCall![0].verificationUrl);
+      const url = new URL(vi.mocked(sendEmailWithConfig).mock.lastCall![4]!.split('\n')[1]!);
       const verified = await request(app).get(`${url.pathname}${url.search}`);
       expect(verified.headers.location).toBe('https://app.staging.enterpriseglue.ai/signup/email/continue');
       return `cloud_email_signup_proof=${url.searchParams.get('token')}`;
@@ -210,14 +210,14 @@ describe('Cloud email/passkey lifecycle on disposable PostgreSQL', () => {
       success: true, hostname: 'app.staging.enterpriseglue.ai', action: 'cloud_email_signup', challenge_ts: new Date().toISOString(),
     }));
     vi.stubGlobal('fetch', provider);
-    vi.mocked(sendVerificationEmail).mockClear();
+    vi.mocked(sendEmailWithConfig).mockClear();
     try {
       const send = (email: string) => request(app).post('/api/auth/cloud-signup/email/request')
         .send({ email, turnstileToken: 'synthetic-shared-challenge' });
       const responses = await Promise.all([send('first@example.test'), send('second@example.test')]);
       expect(responses.map(response => response.status).sort()).toEqual([202, 400]);
       expect(provider).toHaveBeenCalledTimes(2);
-      expect(sendVerificationEmail).toHaveBeenCalledTimes(1);
+      expect(sendEmailWithConfig).toHaveBeenCalledTimes(1);
       expect(await dataSource.getRepository(CloudPasskeyChallenge).count()).toBe(1);
     } finally {
       config.cloudEmailTurnstileSiteKey = undefined;

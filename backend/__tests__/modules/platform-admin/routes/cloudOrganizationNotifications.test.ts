@@ -34,16 +34,18 @@ describe('Cloud organization notification transport', () => {
 
   it('sends the reviewer a direct request link and escapes submitted values', async () => {
     expect((await post().send(input)).status).toBe(204);
-    expect(send).toHaveBeenCalledExactlyOnceWith(undefined, settings.cloudOrganizationReviewEmail, 'New EnterpriseGlue organization request',
+    expect(send).toHaveBeenCalledExactlyOnceWith(undefined, settings.cloudOrganizationReviewEmail, 'Approval needed · Test & Co',
       expect.stringContaining('Test &amp; Co'),
       expect.stringContaining('https://app.example.test/cloud/organizations/requests?request=' + input.requestId));
+    expect(send.mock.calls[0]?.[3]).toContain('&amp;decision=approve');
+    expect(send.mock.calls[0]?.[4]).toContain('&decision=decline');
     expect(lookup).not.toHaveBeenCalled();
   });
 
   it('sends the ready link only to the bound active verified requester', async () => {
     expect((await post().send({ ...input, kind: 'ready' })).status).toBe(204);
     expect(lookup).toHaveBeenCalledExactlyOnceWith({ id: input.accountId, isActive: true, isEmailVerified: true });
-    expect(send).toHaveBeenCalledExactlyOnceWith(undefined, input.email, 'Your EnterpriseGlue workspace is ready',
+    expect(send).toHaveBeenCalledExactlyOnceWith(undefined, input.email, 'Test & Co is ready to open',
       expect.stringContaining('https://app.example.test/t/test-co/login'), expect.stringContaining('https://app.example.test/t/test-co/login'));
     lookup.mockResolvedValueOnce({ email: 'different@example.test' });
     expect((await post().send({ ...input, kind: 'ready' })).status).toBe(404);

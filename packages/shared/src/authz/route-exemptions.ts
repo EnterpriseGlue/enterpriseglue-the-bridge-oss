@@ -99,6 +99,8 @@ export const AUTHZ_ROUTE_EXEMPTIONS: AuthzRouteExemption[] = [
   publicRoute('GET', '/api/tenancy/capabilities', 'low', 'native-tenancy', 'Returns only non-enumerating deployment tenancy capabilities required before route construction.'),
   publicRoute('POST', '/api/auth/tenant-discovery', 'medium', 'native-tenancy', 'Rate-limited work-email discovery returns one verified canonical tenant route or the same zero/multiple-match fallback without disclosing account existence.'),
   publicRoute('POST', '/api/auth/tenant-discovery/exchange', 'high', 'native-tenancy', 'A short-lived single-use email token may list only the linked user\'s active memberships and never creates an authenticated session.'),
+  tokenAuthenticatedRoute('GET', '/api/auth/work-domain-organizations', 'medium', 'Lists verified domain matches for the authenticated account.'),
+  tokenAuthenticatedRoute('POST', '/api/auth/work-domain-organizations', 'high', 'Requests membership for the authenticated account subject to tenant policy and domain verification.'),
   tokenAuthenticatedRoute('GET', '/api/auth/my-tenants', 'medium', 'Lists only active tenant memberships belonging to the authenticated principal.'),
   tokenAuthenticatedRoute('POST', '/api/auth/switch-tenant', 'high', 'Exchanges the authenticated session only after rechecking the caller\'s active target-tenant membership.'),
   tokenAuthenticatedRoute('POST', '/api/workloads/cloud/organization-notifications', 'high',

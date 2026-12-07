@@ -127,6 +127,7 @@ export { TenantDiscoveryChallenge } from './TenantDiscoveryChallenge.js';
 export { CloudEmailSignup } from './CloudEmailSignup.js';
 export { CloudPasskey } from './CloudPasskey.js';
 export { CloudPasskeyChallenge } from './CloudPasskeyChallenge.js';
+export { TenantDomainMembership } from './TenantDomainMembership.js';
 export { TenantDiscoveryDomain } from './TenantDiscoveryDomain.js';
 export { TenantDomain } from './TenantDomain.js';
 export { TenantLifecycleOperation } from './TenantLifecycleOperation.js';
