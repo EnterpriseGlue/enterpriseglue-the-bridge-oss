@@ -113,6 +113,17 @@ const dashboard = (page: Page) => page.getByRole('heading', { name: 'Dashboard',
 const account = (page: Page) => header(page).getByRole('button', { name: 'Account menu' })
 
 test.describe('Cloud organization selection @organization-selection @identity-lifecycle', () => {
+  test('opens the self-hosted finder directly when Cloud account creation is unavailable', async ({ page }) => {
+    await installAccount(page, [alpha])
+    await page.route('**/api/auth/cloud-signup/providers', route => json(route, { error: 'Cloud signup unavailable' }, 404))
+    await page.goto('/login')
+    await expect(page.getByRole('heading', { name: 'Login', exact: true })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Email address' })).toBeFocused()
+    await page.getByRole('button', { name: 'Use an organization name instead' }).click()
+    await expect(page.getByLabel('Organization name')).toBeFocused()
+    await expect(page.getByRole('link', { name: 'Continue with email' })).toHaveCount(0)
+  })
+
   test('keeps visible sign-in text in the same typeface when Carbon fonts arrive late', async ({ page }) => {
     await installAccount(page, [alpha, bravo])
     const plexFont = /\/IBMPlexSans-[^/]+\.woff2(?:\?.*)?$/

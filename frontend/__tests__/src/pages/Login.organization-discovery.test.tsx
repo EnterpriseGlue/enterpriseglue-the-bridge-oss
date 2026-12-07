@@ -97,6 +97,15 @@ describe('pooled organization discovery login', () => {
     expect(apiClient.get).not.toHaveBeenCalledWith('/api/auth/login-methods');
   });
 
+  it('opens the organization finder directly when the deployment has no Cloud accounts', async () => {
+    vi.mocked(apiClient.get).mockRejectedValue(new ApiError(404, 'Not Found', '{}'));
+    renderLogin();
+    expect(await screen.findByRole('heading', { name: 'Login' })).toBeVisible();
+    await waitFor(() => expect(screen.getByLabelText('Email address')).toHaveFocus());
+    expect(screen.getByRole('button', { name: 'Use an organization name instead' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Continue with email' })).not.toBeInTheDocument();
+  });
+
   it('routes one verified domain match to its canonical tenant login without an email query parameter', async () => {
     const user = userEvent.setup();
     (apiClient.post as any).mockResolvedValue({ status: 'resolved', tenantSlug: 'acme', loginPath: '/t/acme/login' });

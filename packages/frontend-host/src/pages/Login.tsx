@@ -109,7 +109,9 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [workspace, setWorkspace] = useState('');
-  const [findingTeam, setFindingTeam] = useState(false);
+  const [cloudAccountAvailable, setCloudAccountAvailable] = useState<boolean | null>(null);
+  const [requestedTeamFinder, setFindingTeam] = useState(false);
+  const findingTeam = requestedTeamFinder || cloudAccountAvailable === false;
   const [organizationStep, setOrganizationStep] = useState<'email' | 'workspace' | 'tenants'>('email');
   const [organizationChoices, setOrganizationChoices] = useState<TenantDiscoveryMembership[]>([]);
   const [organizationNotice, setOrganizationNotice] = useState<string | null>(null);
@@ -213,8 +215,12 @@ export default function Login() {
     if (!isOrganizationFinder) return;
     setCloudProviderError(null);
     getCloudAccountProviders(fresh)
-      .then((providers) => setCloudAccountProviders(providers))
+      .then((providers) => {
+        setCloudAccountProviders(providers);
+        setCloudAccountAvailable(true);
+      })
       .catch((cause) => {
+        setCloudAccountAvailable(false);
         if (cause instanceof ApiError && cause.status === 404) return;
         setCloudProviderError('Work-account sign-in is temporarily unavailable.');
       });
@@ -631,7 +637,7 @@ export default function Login() {
   if (isOrganizationFinder) {
     return (
       <PublicAuthShell
-        title={organizationStep === 'tenants' ? 'Choose an organization' : 'Continue to EnterpriseGlue'}
+        title={organizationStep === 'tenants' ? 'Choose an organization' : cloudAccountAvailable === false ? 'Login' : 'Continue to EnterpriseGlue'}
         homePath="/"
         layout="grid"
       >
@@ -656,11 +662,11 @@ export default function Login() {
           title="Check your email"
           subtitle={organizationNotice}
         />}
-        {(isAuthLoading || isAuthenticated || organizationLoading) && <div role="status" aria-label="Checking your account">
+        {(isAuthLoading || isAuthenticated || organizationLoading || cloudAccountAvailable === null) && <div role="status" aria-label="Checking your account">
           <SkeletonText paragraph lineCount={3} />
         </div>}
 
-        {!isAuthenticated && !isAuthLoading && organizationStep !== 'tenants' && !findingTeam && <Stack gap={4}>
+        {!isAuthenticated && !isAuthLoading && organizationStep !== 'tenants' && cloudAccountAvailable && !findingTeam && <Stack gap={4}>
           <p>Use your email to log in or create an account.</p>
           <CloudAccountMethods providers={cloudAccountProviders} beforeContinue={() => rememberOrganizationDestination(requestedOrganizationPath)} />
           <Button kind="ghost" onClick={() => setFindingTeam(true)}>Find an existing organization</Button>
@@ -699,7 +705,7 @@ export default function Login() {
               <Button type="button" kind="ghost" size="md" onClick={() => { setOrganizationError(null); setOrganizationNotice(null); setOrganizationStep('workspace'); }}>
                 Use an organization name instead
               </Button>
-              <Button kind="ghost" size="md" onClick={() => setFindingTeam(false)}>Other login methods</Button>
+              {cloudAccountAvailable && <Button kind="ghost" size="md" onClick={() => setFindingTeam(false)}>Other login methods</Button>}
             </Stack>
           </Stack>
         </form>}
