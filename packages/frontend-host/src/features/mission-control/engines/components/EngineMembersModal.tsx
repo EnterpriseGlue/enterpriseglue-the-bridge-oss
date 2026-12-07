@@ -26,9 +26,7 @@ import {
   TableHeader,
   TableBody,
   TableCell,
-  TableToolbar,
-  TableToolbarContent,
-  TableToolbarSearch,
+  Search,
 } from '@carbon/react'
 import { Close, Checkmark } from '@carbon/icons-react'
 import { GuardedOverflowMenu, GuardedOverflowMenuItem } from '../../../../shared/auth/guards'
@@ -93,6 +91,7 @@ const ASSIGNMENT_PRINCIPAL_TYPE_LABELS: Record<AuthzPrincipalType, string> = {
 }
 
 interface EngineMembersModalProps {
+  inviteOnly?: boolean
   open: boolean
   engine: {
     id: string
@@ -200,10 +199,10 @@ function getEngineRoleDescription(role: AssignableEngineRole): string {
     case 'delegate':
       return 'Can manage members and engine settings for the owner.'
     case 'deployer':
-      return 'Can deploy and operate this engine.'
+      return 'Can deploy workflows and view deployments.'
     case 'operator':
     default:
-      return 'Can operate this engine without deployment access.'
+      return 'Can deploy workflows, operate processes, delete instances and read variable values.'
   }
 }
 
@@ -295,6 +294,7 @@ function isValidEmail(value: string): boolean {
 
 export default function EngineMembersModal({
   open,
+  inviteOnly = false,
   engine,
   canManage,
   engineAccessAuthority = 'manual',
@@ -333,7 +333,6 @@ export default function EngineMembersModal({
   const [selectedMemberUser, setSelectedMemberUser] = React.useState<UserSearchItem | null>(null)
   const [memberEmailTouched, setMemberEmailTouched] = React.useState(false)
   const [collaboratorsSearch, setCollaboratorsSearch] = React.useState('')
-  const [collaboratorsSearchExpanded, setCollaboratorsSearchExpanded] = React.useState(false)
   const [debouncedMemberEmail, setDebouncedMemberEmail] = React.useState('')
   const [customRoleEditorMember, setCustomRoleEditorMember] = React.useState<EngineMember | null>(null)
   const [customRoleSelection, setCustomRoleSelection] = React.useState<string[]>([])
@@ -451,12 +450,21 @@ export default function EngineMembersModal({
   const closeAddMemberModal = React.useCallback(() => {
     resetAddMemberForm('invite')
     addMemberModal.closeModal()
-  }, [addMemberModal, resetAddMemberForm])
+    if (inviteOnly) onClose()
+  }, [addMemberModal, resetAddMemberForm, inviteOnly, onClose])
 
   const openInviteUserModal = React.useCallback(() => {
     resetAddMemberForm('invite')
     addMemberModal.openModal()
   }, [addMemberModal, resetAddMemberForm])
+
+  const inviteLaunched = React.useRef(false)
+  React.useEffect(() => {
+    if (inviteOnly && open && canOpenInviteUser && !inviteLaunched.current) {
+      inviteLaunched.current = true
+      openInviteUserModal()
+    }
+  }, [inviteOnly, open, canOpenInviteUser, openInviteUserModal])
 
   const openDelegateModal = React.useCallback(() => {
     resetAddMemberForm('delegate')
@@ -634,7 +642,7 @@ export default function EngineMembersModal({
   const memberHeaders = React.useMemo(() => [
     { key: 'name', header: 'Name' },
     { key: 'roles', header: 'Access' },
-    { key: 'actions', header: '' },
+    { key: 'actions', header: 'Actions' },
   ], [])
 
   React.useEffect(() => {
@@ -900,10 +908,10 @@ export default function EngineMembersModal({
 
   return (
     <>
-      <ComposedModal open={open && !childModalOpen} size="lg" onClose={onClose}>
-        <ModalHeader label={engine.name} title="People with access" closeModal={onClose} />
+      <ComposedModal open={open && !inviteOnly && !childModalOpen} size="lg" onClose={onClose}>
+        <ModalHeader label="Engine access" title={engine.name} closeModal={onClose} />
         <ModalBody>
-          <div data-eg-collaborators-panel>
+          <div className="eg-engine-people">
             {canViewProjectAccess && accessRequestsQ.data && accessRequestsQ.data.length > 0 && (
               <div style={{ marginBottom: 'var(--spacing-5)', padding: 'var(--spacing-4)', background: 'var(--cds-layer-02)', borderRadius: 8 }}>
                 <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 'var(--spacing-3)', display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)' }}>
@@ -973,23 +981,19 @@ export default function EngineMembersModal({
                 ) : null}
                 <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
                   <DataTable rows={tableRows} headers={memberHeaders}>
-                    {({ rows, headers, getHeaderProps, getRowProps, getTableProps, getToolbarProps }) => {
-                      const toolbarProps: any = getToolbarProps()
+                    {({ rows, headers, getHeaderProps, getRowProps, getTableProps }) => {
                       return (
                         <StarbaseTableShell>
-                          <TableToolbar {...toolbarProps} className={`${toolbarProps.className || ''} cds--table-toolbar--sm`.trim()}>
-                            <TableToolbarContent>
-                              <TableToolbarSearch
-                                size="sm"
-                                expanded={collaboratorsSearchExpanded}
-                                onExpand={() => setCollaboratorsSearchExpanded(true)}
-                                onBlur={() => {
-                                  if (!collaboratorsSearch) setCollaboratorsSearchExpanded(false)
-                                }}
-                                value={collaboratorsSearch}
-                                onChange={(e: any) => setCollaboratorsSearch(String(e.target.value || ''))}
-                                placeholder="Search members and invitations"
-                              />
+                          <section className="eg-engine-people__toolbar" aria-label="People with access">
+                            <h3>People with access</h3>
+                            <Search
+                              size="sm"
+                              labelText="Search members and invitations"
+                              placeholder="Search members and invitations"
+                              value={collaboratorsSearch}
+                              onChange={(event) => setCollaboratorsSearch(event.target.value)}
+                            />
+                            <div className="eg-engine-people__buttons">
                               {canOpenInviteUser && (
                                 <Button kind="primary" size="sm" onClick={openInviteUserModal}>
                                   Invite user
@@ -1005,8 +1009,8 @@ export default function EngineMembersModal({
                                   Assign access
                                 </Button>
                               )}
-                            </TableToolbarContent>
-                          </TableToolbar>
+                            </div>
+                          </section>
 
                           <Table {...getTableProps()} size="sm">
                             <TableHead>
@@ -1014,7 +1018,7 @@ export default function EngineMembersModal({
                                 {headers.map((header) => {
                                   const { key, ...headerProps } = getHeaderProps({ header })
                                   return (
-                                    <TableHeader key={key} {...headerProps} style={header.key === 'actions' ? { width: 44 } : undefined}>
+                                    <TableHeader key={key} {...headerProps} className={header.key === 'actions' ? 'eg-engine-people__action' : undefined}>
                                       {header.header}
                                     </TableHeader>
                                   )
@@ -1079,7 +1083,7 @@ export default function EngineMembersModal({
                                         ) : null}
                                       </div>
                                     </TableCell>
-                                    <TableCell style={{ textAlign: 'right' }}>
+                                    <TableCell className="eg-engine-people__action">
                                       {canReissuePendingInvite ? (
                                         <GuardedOverflowMenu size="sm" flipped wrapperClasses="eg-no-tooltip" iconDescription="Invitation options">
                                           <GuardedOverflowMenuItem
@@ -1158,18 +1162,7 @@ export default function EngineMembersModal({
                             <div style={{ display: 'grid', gap: 'var(--spacing-2)' }}>
                               <div style={{ fontSize: 13, fontWeight: 600 }}>Governance grants</div>
                               {governanceScopedAssignments.map((assignment) => (
-                                <div
-                                  key={assignment.id}
-                                  style={{
-                                    display: 'grid',
-                                    gridTemplateColumns: 'minmax(0, 1.5fr) minmax(0, 1fr) auto',
-                                    alignItems: 'center',
-                                    gap: 'var(--spacing-3)',
-                                    padding: 'var(--spacing-3)',
-                                    background: 'var(--cds-layer-01)',
-                                    borderRadius: 4,
-                                  }}
-                                >
+                                <div key={assignment.id} className="eg-engine-people__assignment">
                                   <div style={{ minWidth: 0 }}>
                                     <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, fontWeight: 500 }}>
                                       {formatScopedAssignmentPrincipal(assignment)}
@@ -1199,18 +1192,7 @@ export default function EngineMembersModal({
                             <div style={{ display: 'grid', gap: 'var(--spacing-2)' }}>
                               <div style={{ fontSize: 13, fontWeight: 600 }}>Scoped assignments</div>
                               {ordinaryScopedAssignments.map((assignment) => (
-                                <div
-                                  key={assignment.id}
-                                  style={{
-                                    display: 'grid',
-                                    gridTemplateColumns: 'minmax(0, 1.5fr) minmax(0, 1fr) auto',
-                                    alignItems: 'center',
-                                    gap: 'var(--spacing-3)',
-                                    padding: 'var(--spacing-3)',
-                                    background: 'var(--cds-layer-01)',
-                                    borderRadius: 4,
-                                  }}
-                                >
+                                <div key={assignment.id} className="eg-engine-people__assignment">
                                   <div style={{ minWidth: 0 }}>
                                     <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, fontWeight: 500 }}>
                                       {formatScopedAssignmentPrincipal(assignment)}

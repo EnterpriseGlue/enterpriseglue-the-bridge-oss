@@ -317,13 +317,15 @@ describe('EngineService', () => {
       update: vi.fn().mockResolvedValue({ affected: 1 }),
       insert: vi.fn().mockResolvedValue({ identifiers: [] }),
     };
-    (getDataSource as unknown as Mock).mockResolvedValue({
+    const manager = {
       getRepository: (entity: unknown) => {
+        if (entity === User) return { findOne: vi.fn().mockResolvedValue({ id: 'target-user' }) };
         if (entity === Engine) return engineRepo;
         if (entity === RbacRoleAssignment) return assignmentRepo;
         throw new Error('Unexpected repository');
       },
-    });
+    };
+    vi.mocked(getDataSource).mockResolvedValue({ transaction: (_isolation: string, change: (store: typeof manager) => unknown) => change(manager) } as never);
 
     await service.assignDelegate('engine-1', 'delegate-1');
 
@@ -434,13 +436,15 @@ describe('EngineService', () => {
       update: vi.fn().mockResolvedValue({ affected: 0 }),
       insert: vi.fn().mockResolvedValue({ identifiers: [] }),
     };
-    (getDataSource as unknown as Mock).mockResolvedValue({
+    const manager = {
       getRepository: (entity: unknown) => {
+        if (entity === User) return { findOne: vi.fn().mockResolvedValue({ id: 'target-user' }) };
         if (entity === Engine) return engineRepo;
         if (entity === RbacRoleAssignment) return assignmentRepo;
         throw new Error('Unexpected repository');
       },
-    });
+    };
+    vi.mocked(getDataSource).mockResolvedValue({ transaction: (_isolation: string, change: (store: typeof manager) => unknown) => change(manager) } as never);
 
     await service.transferOwnership('engine-1', 'new-owner');
 

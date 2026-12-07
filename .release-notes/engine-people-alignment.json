@@ -1,0 +1,75 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "engine-people-alignment",
+  "type": "feature",
+  "scope": "engine-access",
+  "breaking": false,
+  "audiences": [
+    "administrators",
+    "users"
+  ],
+  "summary": "Adds a per-engine People directory with task-based multi-role editing, role comparison and ownership management.",
+  "userImpact": [
+    "Review people and grant sources for one engine, compare roles and save direct role changes together.",
+    "Review engine ownership and delegation, invitations, access requests and activity from the engine directory."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "Adds engine-scoped access directory and transactional direct-role update endpoints."
+    ]
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "Manual engine grants are authorized for the current tenant, engine and principal. A stale selection must be reviewed again."
+  ],
+  "documentation": [
+    "The engine directory and direct role update are documented in the OpenAPI contract."
+  ],
+  "knownLimitations": [],
+  "rollback": [
+    "Redeploy the previous compatible application images."
+  ],
+  "validation": [
+    "PostgreSQL integration coverage for retained grants, inherited access, stale revisions and tenant isolation.",
+    "Local browser acceptance covers administrator sign-in, appointing the first owner, task-based selection, role comparison, editing and responsive alignment."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.26.0",
+      "newVersion": "0.27.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.22.0",
+      "newVersion": "0.23.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.31.0",
+      "newVersion": "0.32.0",
+      "impact": "minor"
+    }
+  ],
+  "customerDocumentation": {
+    "impact": "required",
+    "owner": "documentation-maintainers",
+    "pages": [
+      "engine-access"
+    ],
+    "reason": "Engine administrators now manage appointments and direct roles on the engine People page."
+  }
+}

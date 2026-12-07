@@ -1576,6 +1576,84 @@
   min-height: 2rem !important;
 }
 
+/* Engine member directory */
+.eg-engine-people__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+  padding: var(--spacing-2) var(--spacing-4);
+  background: var(--cds-layer);
+}
+
+.eg-engine-people__toolbar h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.eg-engine-people__toolbar .cds--search {
+  flex: 1 1 13rem;
+  min-inline-size: min(13rem, 100%);
+}
+
+.eg-engine-people__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-1);
+}
+
+.eg-engine-people__buttons .cds--btn {
+  padding-inline: var(--spacing-4);
+  white-space: nowrap;
+}
+
+.eg-engine-people__buttons:empty {
+  display: none;
+}
+
+.eg-engine-people .eg-engine-people__action {
+  inline-size: 5.5rem;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.eg-engine-people__assignment {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) clamp(5.5rem, 18%, 11rem);
+  align-items: center;
+  gap: var(--spacing-3);
+  padding: var(--spacing-3);
+  background: var(--cds-layer-01);
+  border-radius: 4px;
+}
+
+.eg-engine-people__assignment > :nth-child(3) {
+  justify-self: start;
+  margin-inline: 0;
+}
+
+.eg-engine-people__assignment > .cds--btn {
+  padding-inline: var(--spacing-2);
+}
+
+@media (max-width: 42rem) {
+  .eg-engine-people__toolbar h3,
+  .eg-engine-people__toolbar .cds--search {
+    flex-basis: 100%;
+  }
+  .eg-engine-people__assignment {
+    grid-template-columns: minmax(0, 1fr) 6rem;
+  }
+  .eg-engine-people__assignment > :nth-child(2) {
+    grid-column: 1;
+  }
+  .eg-engine-people__assignment > :nth-child(3) {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+}
+
  [data-eg-project-members-roles] .cds--list-box__wrapper,
  [data-eg-project-members-roles] .cds--list-box,
  [data-eg-project-members-roles] .cds--list-box__field,
@@ -2783,4 +2861,263 @@
   min-block-size: 2rem;
   text-align: start;
   white-space: normal;
+}
+
+/* Per-engine People page */
+.eg-engine-access {
+  display: grid;
+  gap: 1.5rem;
+  min-inline-size: 0;
+}
+.eg-engine-access h2 {
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+.eg-engine-access h3 {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.eg-access-tabs {
+  display: flex;
+  border-block-end: 1px solid var(--cds-border-subtle);
+  overflow: auto;
+}
+.eg-access-tabs button,
+.eg-access-link,
+.eg-access-name {
+  color: var(--cds-link-primary);
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+  text-align: start;
+}
+.eg-access-tabs button {
+  padding: 0.75rem 1rem;
+  color: var(--cds-text-secondary);
+  white-space: nowrap;
+  border-block-end: 2px solid transparent;
+}
+.eg-access-tabs [aria-current='page'] {
+  color: var(--cds-text-primary);
+  font-weight: 600;
+  border-color: var(--cds-interactive);
+}
+.eg-access-ownership {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid var(--cds-border-subtle);
+  background: var(--cds-border-subtle);
+}
+.eg-access-ownership article {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  padding: 1rem;
+  background: var(--cds-layer-01);
+  overflow-wrap: anywhere;
+}
+.eg-access-ownership article .cds--btn {
+  margin-block-start: auto;
+}
+.eg-access-ownership h3 {
+  color: var(--cds-text-secondary);
+  margin-bottom: 0.3rem;
+}
+.eg-access-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  background: var(--cds-layer-01);
+}
+.eg-access-toolbar h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.eg-access-toolbar .cds--search {
+  flex: 1 1 11rem;
+  min-inline-size: min(11rem, 100%);
+}
+.eg-access-toolbar .cds--select {
+  flex: 0 1 auto;
+}
+.eg-access-toolbar .cds--btn {
+  padding-inline: 0.875rem;
+  white-space: nowrap;
+}
+.eg-access-people,
+.eg-access-matrix table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: start;
+}
+.eg-access-people th,
+.eg-access-people td,
+.eg-access-matrix th,
+.eg-access-matrix td {
+  padding: 0.65rem 1rem;
+  border-block-end: 1px solid var(--cds-border-subtle);
+  vertical-align: middle;
+  text-align: start;
+}
+.eg-access-people th,
+.eg-access-matrix thead th {
+  background: var(--cds-layer-accent-01);
+  font-weight: 600;
+}
+.eg-access-people td {
+  background: var(--cds-layer-01);
+}
+.eg-access-people td:first-child {
+  overflow-wrap: anywhere;
+}
+.eg-access-people td:nth-child(2) > div,
+.eg-access-people td:nth-child(3) > div {
+  min-height: 1.5rem;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.eg-access-people small,
+.eg-access-matrix small {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--cds-text-secondary);
+}
+.eg-access-people td:last-child:not([colspan]),
+.eg-access-people th:last-child {
+  width: 8rem;
+  white-space: nowrap;
+}
+.eg-access-people .eg-access-link {
+  min-height: 2rem;
+}
+.eg-access-name {
+  font-weight: 600;
+  color: var(--cds-text-primary);
+}
+.eg-access-name:hover,
+.eg-access-link:hover {
+  text-decoration: underline;
+}
+.eg-access-matrix {
+  overflow: auto;
+  max-width: 100%;
+}
+.eg-access-matrix caption {
+  text-align: start;
+  font-weight: 600;
+  padding-block: 0.5rem;
+}
+.eg-access-people .eg-access-mobile-source {
+  display: none;
+}
+.eg-access-form {
+  display: grid;
+  gap: 1rem;
+  padding-block: 0.5rem;
+}
+.eg-access-form fieldset {
+  display: grid;
+  gap: 0.5rem;
+}
+.eg-access-form legend {
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+}
+.eg-access-choice,
+.eg-access-line {
+  padding: 0.65rem 1rem;
+  background: var(--cds-layer-01);
+}
+.eg-access-choice p {
+  padding-inline-start: 1.65rem;
+  font-size: 0.875rem;
+}
+.eg-access-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  border-block-end: 1px solid var(--cds-border-subtle);
+}
+.eg-access-form > .cds--btn {
+  justify-self: start;
+}
+@media (max-width: 70rem) {
+  .eg-access-toolbar h2 {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 44rem) {
+  .eg-access-toolbar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .eg-access-toolbar h2 {
+    grid-column: 1/-1;
+  }
+  .eg-access-toolbar .cds--search {
+    min-inline-size: 0;
+  }
+  .eg-access-toolbar .cds--btn {
+    inline-size: 100%;
+  }
+  .eg-access-ownership {
+    grid-template-columns: 1fr;
+  }
+  .eg-access-people thead {
+    position: absolute;
+    clip-path: inset(50%);
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+  }
+  .eg-access-people tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 6.5rem;
+    padding: 0.75rem;
+    background: var(--cds-layer-01);
+    border-block-end: 1px solid var(--cds-border-subtle);
+  }
+  .eg-access-people td {
+    padding: 0.2rem 0;
+    border: 0;
+  }
+  .eg-access-people td:nth-child(2) {
+    grid-row: 2;
+    grid-column: 1/-1;
+  }
+  .eg-access-people td:nth-child(3) {
+    display: none;
+  }
+  .eg-access-people td:last-child:not([colspan]) {
+    grid-row: 1;
+    grid-column: 2;
+    width: auto;
+  }
+  .eg-access-people td[colspan] {
+    grid-column: 1/-1;
+  }
+  .eg-access-people .eg-access-mobile-source {
+    display: inline;
+    margin-inline-start: 0.5rem;
+  }
+}
+
+@media (max-width: 32rem) {
+  .eg-access-toolbar .cds--search {
+    grid-column: 1/-1;
+  }
+  .eg-access-toolbar .cds--select-input {
+    padding-inline: 0.5rem 1.75rem;
+    min-inline-size: 0;
+  }
 }

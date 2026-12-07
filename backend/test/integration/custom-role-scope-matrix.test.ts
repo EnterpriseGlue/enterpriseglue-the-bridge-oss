@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 vi.unmock('@enterpriseglue/shared/services/platform-admin/PolicyService.js');
 
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
+import { EngineAccessDirectorySchema, type EngineDirectRoles } from '@enterpriseglue/shared/schemas/platform-admin/authz.js';
 import { Engine } from '@enterpriseglue/shared/infrastructure/persistence/entities/Engine.js';
 import { Project } from '@enterpriseglue/shared/infrastructure/persistence/entities/Project.js';
 import { EngineSet } from '@enterpriseglue/shared/infrastructure/persistence/entities/EngineSet.js';
@@ -10,6 +11,7 @@ import { EngineSetMaterialization } from '@enterpriseglue/shared/infrastructure/
 import { RuntimeResource } from '@enterpriseglue/shared/infrastructure/persistence/entities/RuntimeResource.js';
 import { RuntimeResourceSet } from '@enterpriseglue/shared/infrastructure/persistence/entities/RuntimeResourceSet.js';
 import { RuntimeResourceSetMaterialization } from '@enterpriseglue/shared/infrastructure/persistence/entities/RuntimeResourceSetMaterialization.js';
+import { engineService } from '@enterpriseglue/shared/services/platform-admin/EngineService.js';
 import { AuthzGroup } from '@enterpriseglue/shared/infrastructure/persistence/entities/AuthzGroup.js';
 import { AuthzGroupMembership } from '@enterpriseglue/shared/infrastructure/persistence/entities/AuthzGroupMembership.js';
 import { AuditLog } from '@enterpriseglue/shared/infrastructure/persistence/entities/AuditLog.js';
@@ -178,6 +180,105 @@ describe('custom role scope matrix (database)', () => {
       permissionService.assignRole({ tenantId, userId: groupUserId, roleId: engineRole.id, resourceType: 'engine_runtime_resource', resourceId: runtimeResourceId, createdById: adminUserId }),
       permissionService.assignRole({ tenantId, principalType: 'group', principalId: groupId, roleId: engineRole.id, resourceType: 'engine_runtime_resource_set', resourceId: runtimeResourceSetId, createdById: adminUserId }),
     ]);
+  });
+
+  it('updates direct engine roles atomically while preserving other sources, engines and tenants', async (context) => {
+    if (skip) return context.skip();
+    const access = {
+      platformManager: true,
+      scopedManager: false,
+      manualAccessReason: null,
+      viewAudit: true,
+      viewGroups: true,
+    };
+    const roster = async () =>
+      EngineAccessDirectorySchema.parse(
+        await permissionService.getEngineAccessDirectory(engineSetEngineId, tenantId, access),
+      );
+    const input = {
+      principalType: 'user' as const,
+      principalId: directUserId,
+      roleIds: ['system.engine.operator', 'system.engine.deployer'],
+      expected: [],
+    };
+    const change = (body: EngineDirectRoles) =>
+      permissionService.updateEngineDirectRoles(engineSetEngineId, tenantId, adminUserId, true, body);
+    await permissionService.assignRole({
+      principalType: 'group',
+      principalId: groupId,
+      scopeType: 'engine',
+      scopeId: engineSetEngineId,
+      roleId: 'system.engine.runtime_viewer',
+      tenantId,
+      source: 'sso',
+      sourceRef: prefix,
+    });
+    await change(input);
+    const result = await roster();
+    const direct = result.assignments.filter((g) => g.principalId === directUserId && g.editable);
+    expect(direct.map((g) => g.roleId).sort()).toEqual([...input.roleIds].sort());
+    expect(result.groupMembers).toContainEqual(expect.objectContaining({ groupId, id: groupUserId }));
+    expect(result.activity).toContainEqual(expect.objectContaining({ action: 'engine.access.roles.update' }));
+    expect(result.assignments.find((g) => g.sourceRef === prefix)?.editable).toBe(false);
+    const expected = direct.map(({ id, updatedAt }) => ({ id, updatedAt }));
+    await expect(change({ ...input, roleIds: [], expected: [] })).rejects.toMatchObject({ statusCode: 409 });
+    await expect(change({ ...input, roleIds: ['system.engine.owner'], expected })).rejects.toMatchObject({
+      statusCode: 403,
+    });
+    await expect(
+      permissionService.getEngineAccessDirectory(engineSetEngineId, tenantId + '-other', access),
+    ).rejects.toMatchObject({ statusCode: 404 });
+    const sibling = await permissionService.getEngineAccessDirectory(runtimeEngineId, tenantId, access);
+    expect(sibling.assignments.some((a) => direct.some((g) => g.id === a.id))).toBe(false);
+    const hidden = await permissionService.getEngineAccessDirectory(engineSetEngineId, tenantId, {
+      ...access,
+      viewAudit: false,
+      viewGroups: false,
+    });
+    expect(hidden.groupMembers).toEqual([]);
+    expect(hidden.activity).toBeNull();
+    await change({ ...input, roleIds: [input.roleIds[1]], expected });
+    const retained = (await roster()).assignments;
+    expect(retained.find((g) => g.id === direct.find((a) => a.roleId === input.roleIds[1])!.id)?.editable).toBe(
+      true,
+    );
+    const managedGrant = retained.find((g) => g.sourceRef === prefix);
+    expect(managedGrant).toBeDefined();
+    await change({
+      ...input,
+      roleIds: [],
+      expected: retained
+        .filter((g) => g.editable && g.principalId === directUserId)
+        .map(({ id, updatedAt }) => ({ id, updatedAt })),
+    });
+    await (await getDataSource()).getRepository(RbacRoleAssignment).delete({ id: managedGrant!.id });
+  });
+
+  it('refuses stale or cross-tenant governance changes and clears the delegate on transfer', async (context) => {
+    if (skip) return context.skip();
+    const db = await getDataSource();
+    const appointments = () => db.getRepository(Engine).findOneByOrFail({ id: directEngineId });
+    const original = { ownerId: adminUserId, delegateId: null };
+    await expect(
+      engineService.assignDelegate(directEngineId, groupUserId, tenantId + '-other', original),
+    ).rejects.toMatchObject({ statusCode: 404 });
+    await expect(
+      engineService.assignDelegate(directEngineId, adminUserId, tenantId, original),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    await engineService.assignDelegate(directEngineId, groupUserId, tenantId, original);
+    await expect(
+      engineService.transferOwnership(directEngineId, directUserId, tenantId, original),
+    ).rejects.toMatchObject({ statusCode: 409 });
+    expect(await appointments()).toMatchObject({ ownerId: adminUserId, delegateId: groupUserId });
+    await engineService.transferOwnership(directEngineId, directUserId, tenantId, {
+      ownerId: adminUserId,
+      delegateId: groupUserId,
+    });
+    expect(await appointments()).toMatchObject({ ownerId: directUserId, delegateId: null });
+    await engineService.transferOwnership(directEngineId, adminUserId, tenantId, {
+      ownerId: directUserId,
+      delegateId: null,
+    });
   });
 
   afterAll(async () => {

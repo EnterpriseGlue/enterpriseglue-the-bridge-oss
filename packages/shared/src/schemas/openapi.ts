@@ -2431,7 +2431,7 @@ const {
   SetLockedRequest,
   RequestAccessRequest,
   EngineProjectAccessRequestResultSchema,
-  AssignOwnerRequest,
+  AssignOwnerRequest, AssignEngineOwnerRequest, AssignEngineDelegateRequest,
   UserSearchResultSchema,
   UserListItemSchema,
   GovernanceProjectSummarySchema,
@@ -2968,7 +2968,7 @@ registry.registerPath({
   method: 'get',
   path: '/api/admin/engines',
   ...authzExtension('platform.governance.read', 'GET', '/api/admin/engines'),
-  request: { query: z.object({ search: z.string().optional() }) },
+  request: { query: z.object({ search: z.string().optional(), accessDirectory: z.literal('true').optional() }) },
   responses: { 200: { description: 'Non-secret engine candidates for governance, SSO mapping, and access-control administration', content: { 'application/json': { schema: z.array(GovernanceEngineSummarySchema) } } } },
 });
 
@@ -2992,7 +2992,7 @@ registry.registerPath({
   method: 'post',
   path: '/api/admin/engines/{engineId}/assign-owner',
   ...authzExtension('platform.governance.manage', 'POST', '/api/admin/engines/{engineId}/assign-owner'),
-  request: { params: z.object({ engineId: z.string() }), body: { content: { 'application/json': { schema: AssignOwnerRequest } } } },
+  request: { params: z.object({ engineId: z.string() }), body: { content: { 'application/json': { schema: AssignEngineOwnerRequest } } } },
   responses: { 200: { description: 'Owner assigned', content: { 'application/json': { schema: SuccessResponseSchema } } }, 403: { description: 'Engine access is SSO-managed or the caller lacks permission' } },
 });
 
@@ -3000,7 +3000,7 @@ registry.registerPath({
   method: 'post',
   path: '/api/admin/engines/{engineId}/assign-delegate',
   ...authzExtension('platform.governance.manage', 'POST', '/api/admin/engines/{engineId}/assign-delegate'),
-  request: { params: z.object({ engineId: z.string() }), body: { content: { 'application/json': { schema: AssignOwnerRequest } } } },
+  request: { params: z.object({ engineId: z.string() }), body: { content: { 'application/json': { schema: AssignEngineDelegateRequest } } } },
   responses: { 200: { description: 'Delegate assigned', content: { 'application/json': { schema: z.object({ success: z.boolean(), engineId: z.string(), delegateId: z.string().nullable(), previousDelegateId: z.string().nullable() }) } } }, 403: { description: 'Engine access is SSO-managed or the caller lacks permission' } },
 });
 
@@ -5089,6 +5089,8 @@ const {
   DeploymentEligibilityEvaluateRequestSchema,
   DeploymentEligibilityEvaluateResponseSchema,
   RoleAssignmentCreateSchema,
+  EngineDirectRolesSchema,
+  EngineAccessDirectorySchema,
   RoleAssignmentCreateResponseSchema,
   RoleAssignmentSchema,
   RoleDetailSchema,
@@ -5235,6 +5237,18 @@ registry.registerPath({
     }),
   },
   responses: { 200: { description: 'List role assignments', content: { 'application/json': { schema: z.array(RoleAssignmentSchema) } } } },
+});
+registry.registerPath({
+  method: 'get', path: '/api/authz/engines/{id}/access',
+  ...authzExtension('platform.authz.assignments.read', 'GET', '/api/authz/engines/{id}/access'),
+  request: { params: z.object({ id: z.string().min(1) }) },
+  responses: { 200: { description: 'Engine people, grant sources and role capabilities visible to the caller.', content: { 'application/json': { schema: EngineAccessDirectorySchema } } }, 403: { description: 'Engine access visibility is required.' } },
+});
+registry.registerPath({
+  method: 'put', path: '/api/authz/engines/{id}/direct-roles',
+  ...authzExtension('platform.authz.assignments.create', 'PUT', '/api/authz/engines/{id}/direct-roles'),
+  request: { params: z.object({ id: z.string().min(1) }), body: { content: { 'application/json': { schema: EngineDirectRolesSchema } } } },
+  responses: { 200: { description: 'Direct roles updated together.', content: { 'application/json': { schema: AuthzMutationSuccessResponseSchema } } }, 403: { description: 'Changes are restricted.' }, 409: { description: 'The direct grants changed since the edit began.' } },
 });
 registry.registerPath({ method: 'post', path: '/api/authz/role-assignments', ...authzExtension('platform.authz.assignments.create', 'POST', '/api/authz/role-assignments'), request: { body: { content: { 'application/json': { schema: RoleAssignmentCreateSchema } } } }, responses: { 201: { description: 'Role assignment created', content: { 'application/json': { schema: RoleAssignmentCreateResponseSchema } } }, 403: { description: 'The selected engine/project access domain is SSO-managed or the caller lacks permission' } } });
 registry.registerPath({ method: 'delete', path: '/api/authz/role-assignments/{id}', ...authzExtension('platform.authz.assignments.delete', 'DELETE', '/api/authz/role-assignments/:id'), request: { params: z.object({ id: z.string() }) }, responses: { 204: { description: 'Manual role assignment removed' }, 403: { description: 'The assignment access domain is SSO-managed, source-owned, or the caller lacks permission' } } });

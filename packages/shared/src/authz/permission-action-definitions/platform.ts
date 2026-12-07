@@ -399,7 +399,10 @@ export const PLATFORM_AUTHZ_ACTIONS = [
       category: 'Access Control',
       description: 'Read role assignments for users, groups, API clients, and service accounts.',
       ui: [{ surfaceId: 'admin.access-control.assignments', behavior: 'hide' }],
-      routes: [{ method: 'GET', route: '/api/authz/role-assignments', resourceResolver: 'platform.self' }],
+      routes: [
+        { method: 'GET', route: '/api/authz/role-assignments', resourceResolver: 'platform.self' },
+        { method: 'GET', route: '/api/authz/engines/:id/access', resourceResolver: 'platform.self' },
+      ],
     },
   {
       actionId: 'platform.authz.assignments.create',
@@ -411,7 +414,10 @@ export const PLATFORM_AUTHZ_ACTIONS = [
       category: 'Access Control',
       description: 'Create a scoped role assignment.',
       ui: [{ surfaceId: 'admin.access-control.assignments.create', behavior: 'disable' }],
-      routes: [{ method: 'POST', route: '/api/authz/role-assignments', resourceResolver: 'platform.self' }],
+      routes: [
+        { method: 'POST', route: '/api/authz/role-assignments', resourceResolver: 'platform.self' },
+        { method: 'PUT', route: '/api/authz/engines/:id/direct-roles', resourceResolver: 'platform.self' },
+      ],
     },
   {
       actionId: 'platform.authz.assignments.create.engine-access',

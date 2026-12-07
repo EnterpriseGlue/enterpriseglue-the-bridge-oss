@@ -3,6 +3,8 @@
  * Platform administration endpoints
  */
 
+import type { z } from 'zod';
+import type { AssignEngineOwnerRequest, AssignEngineDelegateRequest } from '@enterpriseglue/shared/schemas/platform-admin/admin.js';
 import { apiClient } from '../../shared/api/client';
 import { fetchList } from '../../shared/api/fetchList';
 import type {
@@ -92,13 +94,13 @@ export const platformAdminApi = {
     apiClient.post<{ success: boolean }>(`/api/admin/projects/${projectId}/assign-delegate`, data),
 
   // Governance - Engines
-  getEnginesForGovernance: (params?: { search?: string }) =>
+  getEnginesForGovernance: (params?: { search?: string; accessDirectory?: 'true' }) =>
     fetchList<EngineGovernanceItem>('/api/admin/engines', params),
 
-  assignEngineOwner: (engineId: string, data: { userId: string; reason: string }) =>
+  assignEngineOwner: (engineId: string, data: z.infer<typeof AssignEngineOwnerRequest>) =>
     apiClient.post<{ success: boolean }>(`/api/admin/engines/${engineId}/assign-owner`, data),
 
-  assignEngineDelegate: (engineId: string, data: { userId: string; reason: string }) =>
+  assignEngineDelegate: (engineId: string, data: z.infer<typeof AssignEngineDelegateRequest>) =>
     apiClient.post<{ success: boolean }>(`/api/admin/engines/${engineId}/assign-delegate`, data),
 
   // Git Providers

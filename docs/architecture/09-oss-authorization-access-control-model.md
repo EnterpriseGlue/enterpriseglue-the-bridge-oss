@@ -18,6 +18,24 @@ Implementation progress, product priorities, UX reviews, and release-program
 checklists are maintained outside the source repository. Executable contracts
 and current operator procedures are linked at the end of this document.
 
+## Per-engine access directory
+
+`GET /api/authz/engines/{id}/access` resolves the engine in the current tenant.
+The directory projects engine-specific assignments, all-engine assignments, and
+assignments on matching engine sets. Group roster and audit visibility use
+their own platform permissions. A governance-only caller receives the owner
+and delegate appointments with an empty role catalogue and assignment list.
+Runtime-resource policies and contextual decisions use the authorization
+evaluator.
+
+`PUT /api/authz/engines/{id}/direct-roles` takes one principal, the desired
+direct role IDs, and the IDs and update timestamps of its editable assignments.
+A serializable transaction checks that revision, validates new grants, retains
+unchanged grants with their existing expiry, and records the change in the audit
+log. A stale revision returns HTTP 409. The client must reload the directory
+before submitting a new revision. Ownership and delegation use their separate
+governance commands and accept an expected pair of appointment IDs.
+
 ## Authorization flow
 
 ```mermaid
