@@ -14,7 +14,7 @@
   "database": {"migrations": [], "rollbackSupported": true, "notes": []},
   "security": ["The chart binds the credential only to the split API container and rejects shared credential names."],
   "documentation": ["docs/reference/configuration.md"],
-  "customerDocumentation": {"impact": "none", "owner": "documentation-maintainers", "reason": "The existing account and reading flow is configured through an operator Helm value."},
+  "customerDocumentation": {"impact": "none", "owner": "documentation-maintainers", "pages": [], "reason": "The existing account and reading flow is configured through an operator Helm value."},
   "knownLimitations": [],
   "rollback": ["Redeploy the prior reviewed chart and retain the prior release credential."],
   "validation": ["Helm render tests cover disabled and enabled settings, invalid origins, split workloads and dedicated credential references."],
