@@ -40,6 +40,23 @@ describe('documentation-only account entry', () => {
     expect(await screen.findByRole('link', { name: 'Open documentation' })).toHaveAttribute('href',
       'https://docs.staging.enterpriseglue.ai/?account=1');
   });
+  it.each([
+    { path: '/cloud/onboarding', allowed: true, visible: true },
+    { path: undefined, allowed: true, visible: false },
+    { path: '/cloud/onboarding', allowed: false, visible: false },
+  ])('shows a separate organization action only for a registered, authorized route ($visible)', async ({ path, allowed, visible }) => {
+    vi.mocked(apiClient.get).mockResolvedValue({ documentationOrigin: 'https://docs.staging.enterpriseglue.ai' });
+    vi.mocked(useAuth).mockReturnValue({ isAuthenticated: true, isLoading: false,
+      user: { isEmailVerified: true, email: 'reader@example.test' },
+      hasPlatformPermission: () => allowed,
+    } as ReturnType<typeof useAuth>);
+    render(<MemoryRouter initialEntries={['/documentation/access?view=account']}><DocumentationAccess onboardingPath={path} /></MemoryRouter>);
+    await screen.findByRole('link', { name: 'Back to documentation' });
+    const action = screen.queryByRole('link', { name: 'Request an organization' });
+    if (visible) expect(action).toHaveAttribute('href', '/cloud/onboarding?new=1');
+    else expect(action).not.toBeInTheDocument();
+    expect(apiClient.post).not.toHaveBeenCalled();
+  });
   it('keeps a documentation request across the identity-provider redirect without accepting external destinations', () => {
     const first = getDocumentationRequest(browserRequest); expect(first).not.toBeNull();
     expect(getDocumentationRequest('')).toEqual(first);
