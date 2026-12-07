@@ -2,7 +2,7 @@
 
 This project includes software developed by third parties. The following notices are provided for attribution purposes.
 
-Generated at: 2026-12-02T01:03:11.936Z
+Generated at: 2026-12-07T02:34:49.992Z
 
 Generated from:
 - third_party_licenses.json
@@ -27,7 +27,7 @@ Generated from:
 | BSD-2-Clause | 1 |
 | BSD-3-Clause | 1 |
 | ISC | 4 |
-| MIT | 60 |
+| MIT | 61 |
 | MIT-0 | 1 |
 | OFL-1.1 | 3 |
 | SEE LICENSE IN LICENSE | 2 |
@@ -112,6 +112,7 @@ Generated from:
 | svg2pdf.js | 2.7.0 | MIT | git+https://github.com/yWorks/svg2pdf.js.git | packages/frontend-host |
 | swagger-ui-express | 5.0.1 | MIT | git@github.com:scottie1984/swagger-ui-express.git | backend, packages/backend-host |
 | tailwind-merge | 3.6.0 | MIT | https://github.com/dcastil/tailwind-merge.git | frontend, packages/frontend-host |
+| tldts | 7.4.10 | MIT | git+ssh://git@github.com/remusao/tldts.git | backend, packages/backend-host |
 | typeorm | 0.3.31 | MIT | https://github.com/typeorm/typeorm.git | backend, packages/backend-host |
 | typescript | 5.9.3 | Apache-2.0 | https://github.com/microsoft/TypeScript.git | packages/backend-host |
 | undici | 7.30.1 | MIT | git+https://github.com/nodejs/undici.git | backend, packages/backend-host |

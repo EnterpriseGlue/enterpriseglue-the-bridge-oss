@@ -58,6 +58,7 @@
     "reflect-metadata": "^0.2.2",
     "resend": "^6.12.2",
     "swagger-ui-express": "^5.0.1",
+    "tldts": "7.4.10",
     "typeorm": "^0.3.31",
     "typescript": "^5.8.3",
     "undici": "^7.30.1",

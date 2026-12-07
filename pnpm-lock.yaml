@@ -191,6 +191,9 @@ importers:
       swagger-ui-express:
         specifier: ^5.0.0
         version: 5.0.1(express@5.2.1)
+      tldts:
+        specifier: 7.4.10
+        version: 7.4.10
       typeorm:
         specifier: ^0.3.31
         version: 0.3.31(patch_hash=6fd97564822ac88a2a7b71c09f138a3fe264b0169af85eb5bf7fee473dcfbd4b)(@google-cloud/spanner@9.1.0)(babel-plugin-macros@3.1.0)(mssql@12.7.0)(mysql2@3.23.4(@types/node@25.9.5))(oracledb@6.10.0)(pg@8.23.0)(sql.js@1.14.2)
@@ -511,6 +514,9 @@ importers:
       swagger-ui-express:
         specifier: ^5.0.1
         version: 5.0.1(express@5.2.1)
+      tldts:
+        specifier: 7.4.10
+        version: 7.4.10
       typeorm:
         specifier: ^0.3.31
         version: 0.3.31(patch_hash=6fd97564822ac88a2a7b71c09f138a3fe264b0169af85eb5bf7fee473dcfbd4b)(@google-cloud/spanner@9.1.0)(babel-plugin-macros@3.1.0)(mssql@12.7.0)(mysql2@3.23.4(@types/node@25.9.5))(oracledb@6.10.0)(pg@8.23.0)(sql.js@1.14.2)
@@ -835,9 +841,6 @@ importers:
       '@enterpriseglue/plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk
-      tldts:
-        specifier: 7.4.10
-        version: 7.4.10
       zod:
         specifier: ^4.6.6
         version: 4.6.7
@@ -950,6 +953,9 @@ importers:
       resend:
         specifier: ^6.12.2
         version: 6.22.0
+      tldts:
+        specifier: 7.4.10
+        version: 7.4.10
       typeorm:
         specifier: ^0.3.31
         version: 0.3.31(patch_hash=6fd97564822ac88a2a7b71c09f138a3fe264b0169af85eb5bf7fee473dcfbd4b)(@google-cloud/spanner@9.1.0)(babel-plugin-macros@3.1.0)(mssql@12.7.0)(mysql2@3.23.4(@types/node@25.9.5))(oracledb@6.10.0)(pg@8.23.0)(sql.js@1.14.2)
