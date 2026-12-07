@@ -679,7 +679,7 @@ export function createProtectedChildRoutes(isRootLevel: boolean, cloudOrganizati
 /**
  * Public routes that don't require authentication
  */
-export function getPublicRoutes(): RouteObject[] {
+export function getPublicRoutes(onboardingPath?: string): RouteObject[] {
   const deferred = (Page: React.ComponentType) => (
     <React.Suspense fallback={<PublicAuthShell title="Loading"><SkeletonText paragraph lineCount={3} /></PublicAuthShell>}>
       <Page />
@@ -699,7 +699,7 @@ export function getPublicRoutes(): RouteObject[] {
     { path: '/t/:tenantSlug/verify-email', element: deferred(VerifyEmail) },
     { path: '/resend-verification', element: deferred(ResendVerification) },
     { path: '/t/:tenantSlug/resend-verification', element: deferred(ResendVerification) },
-    { path: '/documentation/access', element: deferred(DocumentationAccess) },
+    { path: '/documentation/access', element: deferred(() => <DocumentationAccess onboardingPath={onboardingPath} />) },
     { path: '/signup', element: deferred(Signup) },
     { path: '/signup/email', element: deferred(CloudEmailAuth) },
     { path: '/signup/email/continue', element: deferred(CloudEmailAuth) },
@@ -742,14 +742,18 @@ export function getPublicRoutes(): RouteObject[] {
 export const APP_ROOT_ROUTE_ID = 'host-root-layout'
 export const TENANT_LAYOUT_ROUTE_ID = 'host-tenant-layout'
 
-export function createRootLayoutRoute(enterpriseChildren: RouteObject[] = []): RouteObject {
+function findOnboardingPath(enterpriseChildren: RouteObject[]) {
   // Route ownership stays with the registered extension. Never send an account
   // without a tenant to an absent onboarding page or grant operator access.
   const onboardingRoute = (enterpriseChildren as EnterpriseExtensionRoute[]).find((route) =>
     route.element && typeof route.path === 'string'
     && /^\/?[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(route.path)
     && getExtensionRouteAuthz(route)?.actionId === 'platform.tenants.self_create')
-  const onboardingPath = onboardingRoute?.path ? `/${onboardingRoute.path.replace(/^\//, '')}` : undefined
+  return onboardingRoute?.path ? `/${onboardingRoute.path.replace(/^\//, '')}` : undefined
+}
+
+export function createRootLayoutRoute(enterpriseChildren: RouteObject[] = []): RouteObject {
+  const onboardingPath = findOnboardingPath(enterpriseChildren)
   const cloudOrganizations = enterpriseChildren.some((route) => route.path?.replace(/^\//, '') === 'cloud/organizations')
   return {
     id: APP_ROOT_ROUTE_ID,
@@ -825,14 +829,16 @@ export function createAppRoutes(
     ...(extensions?.tenantRoutes || []),
   ], { scope: 'tenant' });
 
+  const rootChildren = [...allRootChildren, ...nativePluginRootChildren]
+  const onboardingPath = findOnboardingPath(rootChildren)
   const routes = [
-    ...getPublicRoutes(),
+    ...getPublicRoutes(onboardingPath),
     // Native plugin routes have already passed signed manifest parity,
     // contribution availability, and activation validation. Keep them out of
     // the legacy extension-route FGA validator; their data operations are
     // authorized again by the plugin broker at invocation time.
-    createRootLayoutRoute([...allRootChildren, ...nativePluginRootChildren]),
+    createRootLayoutRoute(rootChildren),
     createTenantLayoutRoute([...allTenantChildren, ...nativePluginTenantChildren]),
   ]
-  return isMultiTenantEnabled() ? [{ element: <WorkspaceShell />, children: routes }] : routes
+  return isMultiTenantEnabled() ? [{ element: <WorkspaceShell onboardingPath={onboardingPath} />, children: routes }] : routes
 }

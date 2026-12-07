@@ -46,6 +46,7 @@ async function installAccount(page: Page, memberships: Array<typeof alpha & { la
     })
     if (path === '/.well-known/enterpriseglue/runtime-config.json') return json(route, {})
     if (path === '/api/auth/branding') return json(route, {})
+    if (path === '/api/auth/work-domain-organizations') return json(route, [])
     if (path === '/api/auth/cloud-signup/providers') return json(route, [{ id: 'google', displayName: 'Google', protocol: 'oidc' }])
     if (path === '/api/auth/cloud-signup/providers/google/start') {
       authenticated = true
@@ -112,6 +113,17 @@ const dashboard = (page: Page) => page.getByRole('heading', { name: 'Dashboard',
 const account = (page: Page) => header(page).getByRole('button', { name: 'Account menu' })
 
 test.describe('Cloud organization selection @organization-selection @identity-lifecycle', () => {
+  test('opens the self-hosted finder directly when Cloud account creation is unavailable', async ({ page }) => {
+    await installAccount(page, [alpha])
+    await page.route('**/api/auth/cloud-signup/providers', route => json(route, { error: 'Cloud signup unavailable' }, 404))
+    await page.goto('/login')
+    await expect(page.getByRole('heading', { name: 'Login', exact: true })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Email address' })).toBeFocused()
+    await page.getByRole('button', { name: 'Use an organization name instead' }).click()
+    await expect(page.getByLabel('Organization name')).toBeFocused()
+    await expect(page.getByRole('link', { name: 'Continue with email' })).toHaveCount(0)
+  })
+
   test('keeps visible sign-in text in the same typeface when Carbon fonts arrive late', async ({ page }) => {
     await installAccount(page, [alpha, bravo])
     const plexFont = /\/IBMPlexSans-[^/]+\.woff2(?:\?.*)?$/
@@ -122,7 +134,7 @@ test.describe('Cloud organization selection @organization-selection @identity-li
       await route.continue()
     })
 
-    const heading = page.getByRole('heading', { name: 'Login' })
+    const heading = page.getByRole('heading', { name: 'Continue to EnterpriseGlue' })
     const loadedPlexWeights = () => page.evaluate(() => Array.from(document.fonts)
       .filter((face) => face.family.replace(/["']/g, '') === 'IBM Plex Sans' && face.status === 'loaded')
       .map((face) => face.weight).sort())
@@ -169,7 +181,7 @@ test.describe('Cloud organization selection @organization-selection @identity-li
       await page.waitForFunction(() => Array.from(document.fonts).filter((face) =>
         face.family.replace(/["']/g, '') === 'IBM Plex Sans' && face.status === 'loaded').length >= 3)
       releaseTenancy()
-      const heading = page.getByRole('heading', { name: 'Login' })
+      const heading = page.getByRole('heading', { name: 'Continue to EnterpriseGlue' })
       await expect(heading).toBeVisible()
       await page.evaluate(async () => { await document.fonts.ready })
       const readyFaces = await page.evaluate(() => Array.from(document.fonts)
@@ -406,6 +418,8 @@ test.describe('Cloud organization selection @organization-selection @identity-li
     await expect(header(page).getByText(alpha.tenantName, { exact: true })).toHaveCount(0)
     await account(page).click()
     await expect(page.getByRole('region', { name: 'Account settings' }).getByText(alpha.tenantName, { exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'My organizations' })).toHaveAttribute('href', '/cloud/onboarding?view=organizations')
+    await expect(page.getByRole('link', { name: 'Request another organization' })).toHaveAttribute('href', '/cloud/onboarding?new=1')
     await expect(page.getByRole('button', { name: 'Switch organization' })).toHaveCount(0)
   })
 

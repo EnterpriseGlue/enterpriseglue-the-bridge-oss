@@ -645,8 +645,8 @@ async function runBoundedSchemaEpochOwnerMigration(
   const verifiedRunner = dataSource.createQueryRunner();
   try {
     const accepted = await verifyExecutedSchemaEpoch(dataSource, verifiedRunner, manifest);
-    if (accepted.id !== 'platform-group-ownership') {
-      throw new Error('Signed owner transition did not reach the exact 0135 platform group ownership ledger');
+    if (accepted.id !== 'domain-membership') {
+      throw new Error('Signed owner transition did not reach the exact 0136 domain membership ledger');
     }
     const cohortMetadata = dataSource.getMetadata('ReleaseEffectCohort');
     await assertReleaseEffectCohortTableShape(

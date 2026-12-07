@@ -513,6 +513,7 @@ test.describe('Native pooled tenancy with segregated SSO', () => {
         tenantScopedLoginRequired: true,
         databaseIsolation: 'postgres_rls',
         organizationDiscoveryEnabled: true,
+        documentationAccessEnabled: false,
       });
 
       const tenants: Record<string, JsonObject & { id: string; slug: string }> = {};
@@ -744,7 +745,7 @@ test.describe('Native pooled tenancy with segregated SSO', () => {
 
       await expectStatus(await post(admin, '/api/auth/switch-tenant', { tenantSlug: 'alpha' }), 200);
       await admin.goto('/t/alpha/admin/settings');
-      await expect(admin.getByRole('heading', { name: 'Tenant sign-in and identity' })).toBeVisible();
+      await expect(admin.getByRole('heading', { name: 'Organization sign-in and identity' })).toBeVisible();
       await expect(admin.getByText('alpha.example', { exact: true })).toBeVisible();
       await captureManualScreenshot(admin, '03-alpha-tenant-sign-in-settings.jpg');
       const alphaProviderLabel = admin.getByRole('cell', { name: 'Alpha OIDC', exact: true });
@@ -754,13 +755,13 @@ test.describe('Native pooled tenancy with segregated SSO', () => {
 
       await admin.setViewportSize({ width: 390, height: 844 });
       await assertNoHorizontalOverflow(admin);
-      await expect(admin.getByRole('heading', { name: 'Tenant sign-in and identity' })).toBeVisible();
+      await expect(admin.getByRole('heading', { name: 'Organization sign-in and identity' })).toBeVisible();
       await captureResponsiveScreenshot(admin, '02-alpha-tenant-settings-narrow.jpg');
 
       await admin.setViewportSize({ width: 1280, height: 900 });
       await admin.evaluate(() => { document.documentElement.style.zoom = '2'; });
       await assertNoHorizontalOverflow(admin);
-      await expect(admin.getByRole('heading', { name: 'Tenant sign-in and identity' })).toBeVisible();
+      await expect(admin.getByRole('heading', { name: 'Organization sign-in and identity' })).toBeVisible();
       await captureResponsiveScreenshot(admin, '03-alpha-tenant-settings-200-percent-zoom.jpg');
       await admin.evaluate(() => { document.documentElement.style.zoom = '1'; });
       await admin.setViewportSize({ width: 1440, height: 900 });

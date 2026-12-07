@@ -2,15 +2,15 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Button, InlineLoading, InlineNotification, Stack, TextInput } from '@carbon/react';
 import PublicAuthShell from '../shared/components/PublicAuthShell';
-import LoginProviderButton from '../shared/components/LoginProviderButton';
+import CloudAccountMethods from '../shared/components/CloudAccountMethods';
 import { apiClient } from '../shared/api/client';
 import { useAuth } from '../shared/hooks/useAuth';
 import { clearDocumentationRequest, configuredDocumentationOrigin, documentationAccountLink, getDocumentationRequest } from '../utils/documentationAccess';
 
 type Provider = { id: string; displayName: string; protocol: 'oidc' | 'saml' };
-export default function DocumentationAccess() {
+export default function DocumentationAccess({ onboardingPath }: { onboardingPath?: string } = {}) {
   const location = useLocation();
-  const { user, isAuthenticated, isLoading, refreshUser } = useAuth();
+  const { user, isAuthenticated, isLoading, refreshUser, hasPlatformPermission } = useAuth();
   const [accountView] = useState(() => {
     const query = new URLSearchParams(location.search);
     if (query.has('state') || query.has('challenge')) {
@@ -78,7 +78,7 @@ export default function DocumentationAccess() {
   const documentationLink = documentationOrigin && isAuthenticated && user?.isEmailVerified === true && !user.mustResetPassword
     ? documentationAccountLink(documentationOrigin)
     : documentationOrigin;
-  return <PublicAuthShell title={accountView ? 'Your EnterpriseGlue account' : 'Documentation access'} description="Use your EnterpriseGlue account to read documentation. No Cloud organization or workspace is required.">
+  return <PublicAuthShell title={isAuthenticated ? (accountView ? 'Your EnterpriseGlue account' : 'Documentation access') : 'Continue to EnterpriseGlue'} description="Use your email to log in or create an account. Documentation is free.">
     <Stack gap={5}>
       {error && <InlineNotification kind="error" lowContrast hideCloseButton title="Could not continue" subtitle={error} />}
       {!request && !accountView ? <><InlineNotification kind="info" lowContrast hideCloseButton title="Start from the documentation site" subtitle="Open the configured documentation site to begin a secure sign-in. Your account remains available without creating a Cloud organization." />{documentationLink && <Button as="a" href={documentationLink} kind="primary">Open documentation</Button>}</>
@@ -93,16 +93,13 @@ export default function DocumentationAccess() {
             {saved && <p role="status">Your profile has been updated.</p>}
             <Button type="submit" disabled={busy || (firstName === (user?.firstName || '') && lastName === (user?.lastName || ''))}>{busy ? 'Saving…' : 'Save profile'}</Button>
             {documentationLink && <Button as="a" href={documentationLink} kind="ghost">Back to documentation</Button>}
+            {onboardingPath && hasPlatformPermission?.('platform:tenants:self-create') && <Button as={Link} to={onboardingPath + '?new=1'} kind="tertiary">Request an organization</Button>}
           </Stack>
         </form>
-        : isAuthenticated ? <Button disabled={busy} onClick={() => void continueToDocumentation()}>{busy ? 'Opening documentation…' : 'Continue to documentation'}</Button>
+        : isAuthenticated ? <Button disabled={busy} onClick={() => void continueToDocumentation()}>{busy ? 'Opening documentation…' : 'Continue reading'}</Button>
         : <>
           {loadingProviders && <InlineLoading description="Loading sign-in methods…" />}
-          {providers.map((provider) => <LoginProviderButton key={provider.id}
-            provider={{ ...provider, key: provider.id, organization: null, loginMethod: 'redirect', preferred: false, loginDomains: [] }} primary={false} disabled={false}
-            onClick={() => window.location.assign(`/api/auth/cloud-signup/providers/${encodeURIComponent(provider.id)}/start?returnTo=${encodeURIComponent('/documentation/access')}`)} />)}
-          <Button as={Link} kind="secondary" to="/signup/email/signin?intent=documentation">Sign in with a passkey</Button>
-          <Button as={Link} kind="ghost" to="/signup?intent=documentation">Create free account</Button>
+          <CloudAccountMethods providers={providers} documentation />
         </>}
     </Stack>
   </PublicAuthShell>;

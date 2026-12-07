@@ -19,6 +19,8 @@ import {
 } from '@carbon/react'
 import { UserAvatar, FolderOpen, Chip, Activity, Checkmark, Time, WarningAlt } from '@carbon/icons-react'
 import { useDashboardFilterStore } from '../stores/dashboardFilterStore'
+import { apiClient } from '../shared/api/client'
+import { configuredDocumentationOrigin } from '../utils/documentationAccess'
 import { fetchList } from '../shared/api/fetchList';
 import { EngineSelector, useEngineSelection } from '../components/EngineSelector'
 import { useAuth } from '../shared/hooks/useAuth'
@@ -274,6 +276,15 @@ export default function Dashboard() {
   const needsEngine = !isResolving && !enginesFailed && connectedEngines === 0
   const canCreateProject = evaluateActionSnapshot(permissions, 'project.projects.create', { type: 'platform' }).allowed ||
     hasPlatformPermission(PlatformPermission.PROJECT_CREATE)
+  const firstProjectGuide = useQuery({
+    queryKey: ['documentation', 'first-project-guide'],
+    enabled: Boolean(tenantSlug && needsProject && canCreateProject && getTenancyCapabilities().documentationAccessEnabled),
+    retry: false,
+    queryFn: async () => {
+      const configuration = await apiClient.get<{ documentationOrigin: string }>('/api/auth/documentation/configuration')
+      return new URL('/docs/first-project', configuredDocumentationOrigin(configuration.documentationOrigin)).href
+    },
+  })
   const canManageTenantSettings = evaluateActionSnapshot(permissions, 'tenant.settings.manage', {
     type: 'tenant', id: user?.session?.tenant.id || null,
   }).allowed
@@ -423,6 +434,11 @@ export default function Dashboard() {
                       onClick={() => safeNavigate(toTenantPath('/starbase'), { state: { openCreateProject: true } })}
                     >
                       Create project
+                    </Button>
+                  )}
+                  {needsProject && canCreateProject && firstProjectGuide.data && (
+                    <Button as="a" href={firstProjectGuide.data} target="_blank" rel="noopener noreferrer" kind="ghost" size="sm">
+                      Read the first-project guide
                     </Button>
                   )}
                   {needsEngine && canAddEngine && (

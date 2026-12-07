@@ -21,16 +21,19 @@ vi.mock('@enterpriseglue/shared/db/postgres-runtime-grants.js', () => ({
 }));
 
 const tableColumns: Record<string, string[]> = {
+  tenant_domain_memberships: ['id', 'tenant_id', 'user_id', 'state', 'updated_at'],
   cloud_email_signups: ['id', 'email', 'email_hash', 'token_hash', 'expires_at', 'challenge', 'challenge_expires_at', 'created_at', 'updated_at'],
   cloud_passkeys: ['id', 'user_id', 'credential_id', 'credential_id_hash', 'public_key', 'counter', 'transports_json', 'created_at', 'last_used_at', 'revoked_at'],
   cloud_passkey_challenges: ['id', 'token_hash', 'challenge', 'expires_at', 'created_at'],
 };
 const grants: Record<string, string[]> = {
+  tenant_domain_memberships: ['INSERT', 'SELECT', 'UPDATE'],
   cloud_email_signups: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
   cloud_passkeys: ['INSERT', 'SELECT', 'UPDATE'],
   cloud_passkey_challenges: ['DELETE', 'INSERT', 'SELECT'],
 };
 const appliedGrants: Record<string, string[]> = {
+  tenant_domain_memberships: ['SELECT', 'INSERT', 'UPDATE'],
   cloud_email_signups: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'],
   cloud_passkeys: ['SELECT', 'INSERT', 'UPDATE'],
   cloud_passkey_challenges: ['SELECT', 'INSERT', 'DELETE'],
@@ -41,6 +44,7 @@ function fixture() {
     options: { schema: 'public' },
     getMetadata: vi.fn((entityName: string) => {
       const tableName = ({
+        TenantDomainMembership: 'tenant_domain_memberships',
         CloudEmailSignup: 'cloud_email_signups',
         CloudPasskey: 'cloud_passkeys',
         CloudPasskeyChallenge: 'cloud_passkey_challenges',
@@ -79,13 +83,13 @@ describe('signed Cloud passkey runtime grants', () => {
   it('grants and verifies only the table-specific DML', async () => {
     const { dataSource, runner } = fixture();
     await grantSchemaEpochCloudPasskeyRuntimePrivileges(dataSource, runner, 'eg_runtime');
-    expect(applySchemaEpochRuntimeTablePrivileges).toHaveBeenCalledTimes(3);
+    expect(applySchemaEpochRuntimeTablePrivileges).toHaveBeenCalledTimes(4);
     for (const [tableName, privileges] of Object.entries(appliedGrants)) {
       expect(applySchemaEpochRuntimeTablePrivileges).toHaveBeenCalledWith(
         runner, 'public', tableName, 'eg_runtime', privileges,
       );
     }
-    expect(readSchemaEpochRuntimeEffectiveTablePrivileges).toHaveBeenCalledTimes(3);
+    expect(readSchemaEpochRuntimeEffectiveTablePrivileges).toHaveBeenCalledTimes(4);
   });
 
   it.each([
@@ -115,7 +119,7 @@ describe('signed Cloud passkey runtime grants', () => {
     } else {
       vi.mocked(readSchemaEpochRuntimeEffectiveTablePrivileges).mockImplementation(async (_runner, _role, _schema, table) => [{
         select_ok: true, insert_ok: true, update_ok: table !== 'cloud_passkey_challenges',
-        delete_ok: table !== 'cloud_passkeys', truncate_ok: kind === 'TRUNCATE',
+        delete_ok: grants[table].includes('DELETE'), truncate_ok: kind === 'TRUNCATE',
         references_ok: false, trigger_ok: false, public_grant: kind === 'PUBLIC', column_grant: false,
       }]);
     }

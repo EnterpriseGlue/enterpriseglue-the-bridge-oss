@@ -169,16 +169,24 @@ export async function refreshPostgresRuntimeGrants(runner: QueryRunner, runtimeR
     if (relations.some((relation) => !relation.owned)) throw new Error('Migration identity must own every managed table and sequence');
     await quarantinedPostgresSQL(runner, `REVOKE ALL ON SCHEMA ${schemaRef} FROM ${role}`);
     await quarantinedPostgresSQL(runner, `GRANT USAGE ON SCHEMA ${schemaRef} TO ${role}`);
+    const protectedTables: Record<string, { allowed: string; denied: string }> = {
+      tenant_domain_memberships: { allowed: 'SELECT, INSERT, UPDATE', denied: 'DELETE' },
+      cloud_passkeys: { allowed: 'SELECT, INSERT, UPDATE', denied: 'DELETE' },
+      cloud_passkey_challenges: { allowed: 'SELECT, INSERT, DELETE', denied: 'UPDATE' },
+    };
     for (const relation of relations) {
       const target = `${schemaRef}.${identifier(relation.name)}`;
       const sequence = relation.kind === 'S';
       await quarantinedPostgresSQL(runner, `REVOKE ALL ON ${sequence ? 'SEQUENCE' : 'TABLE'} ${target} FROM ${role}`);
-      await quarantinedPostgresSQL(runner, `GRANT ${sequence ? relation.ledger_sequence ? 'SELECT' : 'USAGE, SELECT' : relation.name === ledger ? 'SELECT' : 'SELECT, INSERT, UPDATE, DELETE'} ON ${sequence ? 'SEQUENCE' : 'TABLE'} ${target} TO ${role}`);
+      const tablePolicy = relation.name === ledger ? { allowed: 'SELECT', denied: 'INSERT,UPDATE,DELETE' } : Object.prototype.hasOwnProperty.call(protectedTables, relation.name) ? protectedTables[relation.name] : undefined;
+      const privileges = sequence ? (relation.ledger_sequence ? 'SELECT' : 'USAGE, SELECT') : (tablePolicy?.allowed ?? 'SELECT, INSERT, UPDATE, DELETE');
+      const denied = [tablePolicy?.denied, 'TRUNCATE,REFERENCES,TRIGGER'].filter(Boolean).join(',');
+      await quarantinedPostgresSQL(runner, `GRANT ${privileges} ON ${sequence ? 'SEQUENCE' : 'TABLE'} ${target} TO ${role}`);
       const effective = await quarantinedPostgresSQL<Array<{ unsafe: boolean }>>(runner,
         sequence
           ? `SELECT has_sequence_privilege($1, $2, '${relation.ledger_sequence ? 'USAGE,UPDATE' : 'UPDATE'}') AS unsafe`
-          : `SELECT has_table_privilege($1, $2, '${relation.name === ledger ? 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER' : 'TRUNCATE,REFERENCES,TRIGGER'}')
-              OR has_any_column_privilege($1, $2, '${relation.name === ledger ? 'INSERT,UPDATE,REFERENCES' : 'REFERENCES'}') AS unsafe`,
+          : `SELECT has_table_privilege($1, $2, '${denied}')
+              OR has_any_column_privilege($1, $2, '${relation.name === ledger ? 'INSERT,UPDATE,REFERENCES' : relation.name === 'cloud_passkey_challenges' ? 'UPDATE,REFERENCES' : 'REFERENCES'}') AS unsafe`,
         [runtimeRole, target]);
       if (effective[0]?.unsafe) throw new Error('Runtime role inherits unsafe privileges through PUBLIC');
     }

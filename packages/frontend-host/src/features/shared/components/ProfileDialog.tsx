@@ -39,7 +39,8 @@ export function ProfileDialog({ open, onClose, isMultiTenant, tenantSlug }: {
       const { documentationOrigin } = await apiClient.get<{ documentationOrigin: string }>('/api/auth/documentation/configuration')
       return documentationAccountLink(configuredDocumentationOrigin(documentationOrigin))
     },
-    enabled: open && isMultiTenant && user?.isEmailVerified === true && !user.mustResetPassword,
+    enabled: open && isMultiTenant && user?.isEmailVerified === true && !user.mustResetPassword &&
+      getTenancyCapabilities().documentationAccessEnabled !== false,
     retry: false,
   })
 

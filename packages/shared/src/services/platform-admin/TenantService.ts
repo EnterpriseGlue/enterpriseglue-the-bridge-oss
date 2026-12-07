@@ -1,8 +1,14 @@
+import { AuditLog } from '../../infrastructure/persistence/entities/AuditLog.js';
+import { Invitation } from '../../infrastructure/persistence/entities/Invitation.js';
+import { getDomain } from 'tldts';
+import { isDisposableEmailDomain, matchesDomainOrParent } from '../../utils/email-domain.js';
+import { TenantDomainMembership } from '../../infrastructure/persistence/entities/TenantDomainMembership.js';
+import { runWithPlatformDatabaseCapability } from '../platform-database-context.js';
 import { TenantLoginPolicy } from '../../infrastructure/persistence/entities/TenantLoginPolicy.js';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { seedCloudGitHubProvider } from '../../db/seed/gitProviders.js';
 import { resolveTxt } from 'node:dns/promises';
-import { In, IsNull, MoreThan, type EntityManager } from 'typeorm';
+import { In, IsNull, Like, MoreThan, type EntityManager } from 'typeorm';
 import { config } from '@enterpriseglue/shared/config/index.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { OSS_DEFAULT_TENANT_ID, OSS_DEFAULT_TENANT_SLUG } from '@enterpriseglue/shared/authz/tenant-scope.js';
@@ -32,7 +38,10 @@ const TENANT_ROLE_IDS = [
 const BLOCKED_TENANT_DISCOVERY_DOMAINS = new Set([
   'aol.com', 'gmail.com', 'googlemail.com', 'gmx.com', 'hotmail.com', 'icloud.com',
   'live.com', 'mac.com', 'mail.com', 'me.com', 'msn.com', 'outlook.com',
-  'proton.me', 'protonmail.com', 'yahoo.com', 'ymail.com',
+  'proton.me', 'protonmail.com', 'yahoo.com', 'ymail.com', 'fastmail.com', 'gmx.net', 'web.de',
+  'hotmail.co.uk', 'hotmail.fr', 'hotmail.de', 'live.co.uk', 'outlook.de', 'outlook.fr',
+  'yahoo.co.uk', 'yahoo.co.jp', 'yahoo.ca', 'yahoo.fr', 'yahoo.de', 'yahoo.in',
+  'qq.com', '163.com', '126.com', 'mail.ru', 'yandex.ru', 'yandex.com',
 ]);
 
 export interface TenantPlacementClaim {
@@ -64,11 +73,11 @@ function normalizeHostname(value: string): string {
 }
 
 function normalizeDiscoveryDomain(value: string): string {
-  const domain = normalizeHostname(value);
+  const domain = value.trim().toLowerCase().replace(/\.$/, '');
   if (!/^(?=.{3,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain)) {
     throw Errors.validation('A valid work-email DNS domain is required');
   }
-  if (BLOCKED_TENANT_DISCOVERY_DOMAINS.has(domain)) {
+  if (!getDomain(domain, { allowPrivateDomains: true }) || isDisposableEmailDomain(domain) || matchesDomainOrParent(domain, BLOCKED_TENANT_DISCOVERY_DOMAINS)) {
     throw Errors.validation('Public consumer-email domains cannot be used for organization discovery');
   }
   return domain;
@@ -518,6 +527,7 @@ export class TenantService {
       tenantId,
       domain,
       status: 'pending',
+      autoAcceptMembers: false,
       verificationTokenHash,
       verifiedAt: null,
       createdAt: existing?.createdAt || now,
@@ -535,24 +545,168 @@ export class TenantService {
       || !timingSafeEqual(Buffer.from(actualHash), Buffer.from(domain.verificationTokenHash))) {
       throw Errors.unauthorized('Invalid organization discovery verification token');
     }
-    let records: string[][];
-    try { records = await this.resolveTxtRecords(`_enterpriseglue-discovery.${domain.domain}`); }
-    catch { throw Errors.conflict('Organization discovery DNS verification record was not found'); }
-    if (!records.map((parts) => parts.join('')).includes(`enterpriseglue-discovery-verification=${verificationToken}`)) {
-      throw Errors.conflict('Organization discovery DNS verification record does not match');
-    }
-    await repo.update({ id: domain.id, tenantId }, {
-      status: 'verified', verifiedAt: Date.now(), verificationTokenHash: null, updatedAt: Date.now(),
+    if (!await this.hasCurrentDiscoveryProof(domain)) throw Errors.conflict('Organization discovery DNS verification record does not match');
+    const changed = await repo.update({ id: domain.id, tenantId, status: domain.status, verificationTokenHash: actualHash }, {
+      status: 'verified', verifiedAt: Date.now(), updatedAt: Date.now(),
     });
+    if (changed.affected !== 1) throw Errors.conflict('Domain verification changed. Refresh and try again.');
     return repo.findOneByOrFail({ id: domain.id });
   }
 
   async disableDiscoveryDomain(tenantId: string, domainId: string): Promise<void> {
     const repo = (await getDataSource()).getRepository(TenantDiscoveryDomain);
     const result = await repo.update({ id: domainId, tenantId }, {
-      status: 'disabled', verificationTokenHash: null, updatedAt: Date.now(),
+      autoAcceptMembers: false, status: 'disabled', verificationTokenHash: null, updatedAt: Date.now(),
     });
     if (result.affected !== 1) throw Errors.notFound('Organization discovery domain');
+  }
+
+  private async hasCurrentDiscoveryProof(mapping: TenantDiscoveryDomain): Promise<boolean> {
+    if (!mapping.verificationTokenHash) return false;
+    const prefix = 'enterpriseglue-discovery-verification=';
+    try {
+      const records = await this.resolveTxtRecords(`_enterpriseglue-discovery.${mapping.domain}`);
+      return records.some(parts => {
+        const value = parts.join('');
+        return value.startsWith(prefix) && createHash('sha256').update(value.slice(prefix.length)).digest('hex') === mapping.verificationTokenHash;
+      });
+    } catch { return false; }
+  }
+
+  async setDomainMembershipPolicy(tenantId: string, id: string, autoAcceptMembers: boolean) {
+    const repo = (await getDataSource()).getRepository(TenantDiscoveryDomain);
+    const mapping = await repo.findOneBy({ tenantId, id, status: 'verified' });
+    if (!mapping || (autoAcceptMembers && !await this.hasCurrentDiscoveryProof(mapping))) {
+      throw Errors.conflict('Restart domain verification and keep the DNS TXT record published to enable automatic membership.');
+    }
+    const saved = await repo.update({ tenantId, id, status: 'verified', verificationTokenHash: mapping.verificationTokenHash ?? IsNull() }, { autoAcceptMembers, updatedAt: Date.now() });
+    if (saved.affected !== 1) throw Errors.conflict('Verify the work-email domain before changing membership.');
+  }
+
+  private async verifiedAccountDomain(manager: EntityManager, userId: string) {
+    if (config.tenancyMode !== 'pooled' || !config.tenancyCloudRequired || !config.cloudAccountIdentityEnabled) return null;
+    const user = await runWithPlatformDatabaseCapability({ kind: 'authenticated-account', userId }, () =>
+      manager.getRepository(User).findOneBy({ id: userId, isActive: true, isEmailVerified: true }));
+    if (!user || !user.email.includes('@') || user.mustResetPassword) return null;
+    try { return normalizeDiscoveryDomain(user.email.slice(user.email.lastIndexOf('@') + 1)); } catch { return null; }
+  }
+
+  // Read legacy removals recorded before domain membership decisions existed.
+  // Audit rows are tenant-scoped. The indexed tenant/action match narrows the lookup
+  // and the structured comparison identifies this principal and tenant role exactly.
+  private async wasMembershipRemoved(manager: EntityManager, tenantId: string, userId: string) {
+    const rows = await manager.getRepository(AuditLog).find({ where: {
+      tenantId, action: 'authz.role_assignment.delete', resourceType: 'role_assignment',
+      details: Like('%' + JSON.stringify(userId) + '%'),
+    }, select: { details: true } });
+    return rows.some(row => {
+      if (!row.details) return false;
+      const event = JSON.parse(row.details);
+      return event.assignedUserId === userId && event.resourceType === 'tenant' && event.resourceId === tenantId &&
+        TENANT_ROLE_IDS.some(role => role === event.roleId);
+    });
+  }
+
+  async domainMembershipOptions(userId: string) {
+    const source = await getDataSource();
+    const domain = await this.verifiedAccountDomain(source.manager, userId);
+    if (!domain) return [];
+    const domains = await source.getRepository(TenantDiscoveryDomain).findBy({ domain, status: 'verified' });
+    if (!domains.length) return [];
+    const ids = domains.map(row => row.tenantId);
+    const [tenants, decisions, memberships] = await Promise.all([
+      source.getRepository(Tenant).findBy({ id: In(ids), status: 'active' }),
+      source.getRepository(TenantDomainMembership).findBy({ tenantId: In(ids), userId }),
+      this.listForUser(userId),
+    ]);
+    const options = await Promise.all(tenants.map(async tenant => {
+      const decision = decisions.find(item => item.tenantId === tenant.id);
+      if (memberships.some(item => item.tenantId === tenant.id) || (decision && decision.state !== 'pending')) return [];
+      const removed = await runWithTenantDatabaseContext({ tenantId: tenant.id, tenantSlug: tenant.slug },
+        () => this.wasMembershipRemoved(source.manager, tenant.id, userId));
+      if (removed) return [];
+      return [{ tenantSlug: tenant.slug, name: tenant.name, pending: decision?.state === 'pending',
+        autoAcceptMembers: domains.find(item => item.tenantId === tenant.id)?.autoAcceptMembers === true }];
+    }));
+    return options.flat().sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async joinByWorkDomain(userId: string, slug: string, reviewerId?: string, automatic = false) {
+    const source = await getDataSource();
+    const tenant = await source.getRepository(Tenant).findOneBy({ slug, status: 'active' });
+    if (!tenant) throw Errors.notFound('Organization');
+    const tenantId = tenant.id;
+    const accountDomain = await this.verifiedAccountDomain(source.manager, userId);
+    const discovered = accountDomain && await source.getRepository(TenantDiscoveryDomain).findOneBy({ tenantId, domain: accountDomain, status: 'verified' });
+    const checkedProof = discovered && await this.hasCurrentDiscoveryProof(discovered) ? discovered.verificationTokenHash : null;
+    const apply = () => runWithTenantDatabaseContext({ tenantId, tenantSlug: slug }, () => source.transaction('SERIALIZABLE', async manager => {
+      const domain = await this.verifiedAccountDomain(manager, userId);
+      const mapping = domain && await manager.getRepository(TenantDiscoveryDomain).findOneBy({ tenantId, domain, status: 'verified' });
+      if (!mapping || !await manager.getRepository(Tenant).existsBy({ id: tenantId, status: 'active' })) throw Errors.forbidden('Work-email membership is unavailable.');
+      if (automatic) {
+        const matches = await manager.getRepository(TenantDiscoveryDomain).findBy({ domain: mapping.domain, status: 'verified' });
+        const activeCount = await manager.getRepository(Tenant).countBy({ id: In(matches.map(row => row.tenantId)), status: 'active' });
+        if (activeCount !== 1 || !mapping.autoAcceptMembers) throw Errors.conflict('Choose the organization you want to join.');
+      }
+      const decisions = manager.getRepository(TenantDomainMembership);
+      const existing = await decisions.findOneBy({ tenantId, userId });
+      if (reviewerId && existing?.state !== 'pending') throw Errors.conflict('The membership request is no longer pending.');
+      if (existing && existing.state !== 'pending') {
+        if (existing.state === 'accepted' && await manager.getRepository(RbacRoleAssignment).existsBy({
+          tenantId, principalType: 'user', principalId: userId, roleId: NATIVE_TENANT_ROLE_IDS.VIEWER,
+          scopeType: 'tenant', scopeId: tenantId, source: 'manual', sourceRef: 'email-domain:' + mapping.id, expiresAt: IsNull(),
+        })) return { state: 'accepted' as const };
+        throw Errors.forbidden('Ask an organization administrator about your membership.');
+      }
+      const activeRole = { tenantId, principalType: 'user' as const, principalId: userId, scopeType: 'tenant' as const, scopeId: tenantId, roleId: In([...TENANT_ROLE_IDS]) };
+      if (await manager.getRepository(RbacRoleAssignment).exists({ where: [
+        { ...activeRole, expiresAt: IsNull() }, { ...activeRole, expiresAt: MoreThan(Date.now()) },
+      ] })) {
+        if (reviewerId && existing) await decisions.update({ id: existing.id, state: 'pending' }, { state: 'accepted', updatedAt: Date.now() });
+        return { state: 'accepted' as const };
+      }
+      if (await this.wasMembershipRemoved(manager, tenantId, userId)) throw Errors.forbidden('Ask an organization administrator about your membership.');
+      if (await manager.getRepository(Invitation).existsBy({ tenantId, userId, status: In(['pending','otp_verified']), expiresAt: MoreThan(Date.now()) })) {
+        throw Errors.conflict('Accept your existing invitation to join this organization.');
+      }
+      const accepted = Boolean(reviewerId || mapping.autoAcceptMembers);
+      if (accepted && (!checkedProof || mapping.verificationTokenHash !== checkedProof)) {
+        throw Errors.conflict('Ask an organization administrator to verify the work-email domain again.');
+      }
+      const policy = await manager.getRepository(TenantLoginPolicy).findOneBy({ tenantId });
+      if (accepted && !reviewerId && policy?.localPasswordMode === 'disabled') {
+        throw Errors.withCode('TENANT_COMPANY_SSO_REQUIRED', 'Sign in through your organization’s SSO provider', 403);
+      }
+      const state = accepted ? 'accepted' as const : 'pending' as const;
+      await decisions.save({ id: existing?.id || generateId(), tenantId, userId, state, updatedAt: Date.now() });
+      if (accepted) await permissionService.assignRole({ tenantId, principalType: 'user', principalId: userId,
+        roleId: NATIVE_TENANT_ROLE_IDS.VIEWER, scopeType: 'tenant', scopeId: tenantId, source: 'manual',
+        sourceRef: 'email-domain:' + mapping.id, createdById: reviewerId || userId }, manager);
+      return { state };
+    }));
+    try { return await apply(); }
+    catch (error) {
+      // Concurrent sign-ins may commit the same decision first. Re-read all eligibility
+      // and the existing grant in a fresh transaction before returning its outcome.
+      if (!['40001', '23505'].includes(String((error as { code?: string }).code))) throw error;
+      return apply();
+    }
+  }
+
+  async pendingDomainMemberships(tenantId: string) {
+    const manager = (await getDataSource()).manager;
+    const rows = await manager.getRepository(TenantDomainMembership).find({ where: { tenantId, state: 'pending' }, order: { updatedAt: 'ASC' } });
+    if (!rows.length) return [];
+    const users = await Promise.all(rows.map(row =>
+      runWithPlatformDatabaseCapability({ kind: 'authenticated-account', userId: row.userId }, () =>
+        manager.getRepository(User).findOneBy({ id: row.userId, isActive: true, isEmailVerified: true }))));
+    return users.filter((user): user is User => Boolean(user)).map(user => ({ userId: user.id, email: user.email }));
+  }
+
+  async declineDomainMembership(tenantId: string, userId: string) {
+    const result = await (await getDataSource()).getRepository(TenantDomainMembership).update(
+      { tenantId, userId, state: 'pending' }, { state: 'declined', updatedAt: Date.now() });
+    if (result.affected !== 1) throw Errors.conflict('The membership request is no longer pending.');
   }
 
   async findByDiscoveryDomain(domainValue: string): Promise<Tenant[]> {
@@ -588,6 +742,10 @@ export class TenantService {
       });
       if (administratorCount <= 1) throw Errors.conflict('A tenant must retain at least one administrator');
     }
+    // Persist the exclusion before removing access so a later domain sign-in cannot restore it.
+    const decisions = dataSource.getRepository(TenantDomainMembership);
+    const priorDecision = await decisions.findOneBy({ tenantId, userId });
+    await decisions.save({ id: priorDecision?.id || generateId(), tenantId, userId, state: 'removed', updatedAt: Date.now() });
     for (const assignment of assignments) {
       await permissionService.removeRoleAssignment(assignment.id, actorId, { allowSso: true });
     }

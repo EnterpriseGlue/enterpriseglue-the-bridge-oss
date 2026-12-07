@@ -2,9 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SendMailOptions, TransportOptions } from 'nodemailer';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { EmailSendConfig } from '@enterpriseglue/shared/infrastructure/persistence/entities/EmailSendConfig.js';
+import { Tenant } from '@enterpriseglue/shared/infrastructure/persistence/entities/Tenant.js';
 import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
 import { sendVerificationEmail } from '@enterpriseglue/shared/services/email/auth.js';
-import { sendCloudOrganizationNotification } from '@enterpriseglue/shared/services/email/cloud-organization.js';
+import { sendCloudOrganizationNotification, sendMembershipDecisionEmail } from '@enterpriseglue/shared/services/email/cloud-organization.js';
 import { sendInvitationEmail } from '@enterpriseglue/shared/services/email/invitation.js';
 import { encrypt } from '@enterpriseglue/shared/utils/crypto.js';
 
@@ -67,7 +68,7 @@ describe('transactional emails over SMTP', () => {
     };
     vi.mocked(getDataSource).mockResolvedValue({
       getRepository: (entity: unknown) => ({
-        findOneBy: async () => entity === EmailSendConfig ? config : entity === User ? { email: inbox } : null,
+        findOneBy: async () => entity === EmailSendConfig ? config : entity === User ? { email: inbox } : entity === Tenant ? { name: organizationName, slug: 'research' } : null,
       }),
     } as never);
   });
@@ -89,9 +90,9 @@ describe('transactional emails over SMTP', () => {
   });
 
   it.each([
-    ['received', 'View your request', '/cloud/onboarding'],
-    ['approved', 'Check setup status', '/cloud/onboarding'],
-    ['ready', 'Sign in to your organization', '/t/research/login'],
+    ['received', 'View request for Research &amp; &lt;Training&gt;', '/cloud/onboarding?request=51e4c1fd-08a0-4b13-b944-c7a8db607ef1'],
+    ['approved', 'View request for Research &amp; &lt;Training&gt;', '/cloud/onboarding?request=51e4c1fd-08a0-4b13-b944-c7a8db607ef1'],
+    ['ready', 'Open Research &amp; &lt;Training&gt;', '/t/research/login'],
   ] as const)('renders the organization %s email with a usable link', async (kind, action, path) => {
     await sendCloudOrganizationNotification({
       kind, schemaName: 'cloud-organization-notification', schemaVersion: 1,
@@ -107,6 +108,17 @@ describe('transactional emails over SMTP', () => {
     expect(plain).toContain(organizationName);
     expect(plain).toContain(link);
     expect(plain).not.toContain('<p>');
+  });
+
+  it.each([
+    ['approve', '/t/research/', 'approved'],
+    ['decline', '/cloud/onboarding?view=organizations', 'declined'],
+  ] as const)('sends the %s membership decision with an account-scoped link', async (decision, path, outcome) => {
+    await expect(sendMembershipDecisionEmail('research-id', 'reader', decision)).resolves.toBe(true);
+    expect(messages).toHaveLength(1);
+    expect(messageBody(messages[0]!, 'text/plain')).toContain(outcome);
+    expect(messageBody(messages[0]!, 'text/plain')).toContain('https://app.example.test' + path);
+    expect(messageBody(messages[0]!, 'text/html')).toContain('Research &amp; &lt;Training&gt;');
   });
 
   it('renders the invitation button and keeps punctuation in the subject', async () => {

@@ -3380,6 +3380,37 @@ registry.registerPath({
   responses: { 204: { description: 'Organization discovery disabled for this domain' } },
 });
 registry.registerPath({
+  method: 'get', path: '/api/auth/work-domain-organizations',
+  ...authzExemption('GET', '/api/auth/work-domain-organizations'),
+  responses: { 200: { description: 'Organizations discoverable through the authenticated account’s verified work email', content: { 'application/json': { schema: z.array(z.object({
+    tenantSlug: z.string(), name: z.string(), pending: z.boolean(), autoAcceptMembers: z.boolean(),
+  })) } } } },
+});
+registry.registerPath({
+  method: 'post', path: '/api/auth/work-domain-organizations',
+  ...authzExemption('POST', '/api/auth/work-domain-organizations'),
+  request: { body: { content: { 'application/json': { schema: z.object({ tenantSlug: z.string().min(1).max(63), automatic: z.boolean().optional() }).strict() } } } },
+  responses: { 200: { description: 'Membership outcome', content: { 'application/json': { schema: z.object({ state: z.enum(['pending', 'accepted']) }) } } }, 403: { description: 'Membership unavailable or company SSO required' } },
+});
+registry.registerPath({
+  method: 'put', path: '/api/t/{tenantSlug}/tenant/discovery-domains/{domainId}/membership',
+  ...authzExtension('tenant.members.manage', 'PUT', '/api/t/{tenantSlug}/tenant/discovery-domains/{domainId}/membership'),
+  request: { params: TenantDiscoveryDomainPathSchema, body: { content: { 'application/json': { schema: z.object({ autoAcceptMembers: z.boolean() }).strict() } } } },
+  responses: { 204: { description: 'Membership policy updated for a verified domain' } },
+});
+registry.registerPath({
+  method: 'get', path: '/api/t/{tenantSlug}/tenant/membership-requests',
+  ...authzExtension('tenant.members.manage', 'GET', '/api/t/{tenantSlug}/tenant/membership-requests'),
+  request: { params: TenantPathSchema },
+  responses: { 200: { description: 'Pending membership requests', content: { 'application/json': { schema: z.array(z.object({ userId: z.string(), email: z.email() })) } } } },
+});
+registry.registerPath({
+  method: 'post', path: '/api/t/{tenantSlug}/tenant/membership-requests/{userId}',
+  ...authzExtension('tenant.members.manage', 'POST', '/api/t/{tenantSlug}/tenant/membership-requests/{userId}'),
+  request: { params: TenantPathSchema.extend({ userId: z.string().min(1) }), body: { content: { 'application/json': { schema: z.object({ decision: z.enum(['approve', 'decline']) }).strict() } } } },
+  responses: { 200: { description: 'Membership decision recorded and email submission result', content: { 'application/json': { schema: z.object({ notification: z.enum(['submitted', 'unconfirmed']) }) } } } },
+});
+registry.registerPath({
   method: 'get', path: '/api/t/{tenantSlug}/tenant/members',
   ...authzExtension('tenant.members.manage', 'GET', '/api/t/{tenantSlug}/tenant/members'),
   request: { params: TenantPathSchema }, responses: { 200: { description: 'Current tenant members', content: { 'application/json': { schema: z.array(TenantMemberSchema) } } } },

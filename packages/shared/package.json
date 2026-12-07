@@ -1,6 +1,6 @@
 {
   "name": "@enterpriseglue/shared",
-  "version": "0.30.8",
+  "version": "0.31.0",
   "description": "Shared utilities, contracts, and services for EnterpriseGlue",
   "license": "Apache-2.0",
   "repository": {
@@ -70,6 +70,7 @@
     "pg": "^8.11.3",
     "reflect-metadata": "^0.2.2",
     "resend": "^6.12.2",
+    "tldts": "7.4.10",
     "typeorm": "^0.3.31",
     "typescript": "^5.8.3",
     "undici": "^7.30.1",
@@ -147,6 +148,7 @@
     "pg": "^8.11.3",
     "reflect-metadata": "^0.2.2",
     "resend": "^6.12.2",
+    "tldts": "7.4.10",
     "typeorm": "^0.3.31",
     "undici": "^7.30.1",
     "uuid": "^14.0.0"
@@ -222,6 +224,9 @@
       "optional": true
     },
     "resend": {
+      "optional": true
+    },
+    "tldts": {
       "optional": true
     },
     "typeorm": {

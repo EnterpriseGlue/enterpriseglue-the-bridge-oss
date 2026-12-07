@@ -247,11 +247,11 @@ describe('runMigrations bootstrap behavior', () => {
       showMigrations: vi.fn().mockResolvedValue(true),
       runMigrations: vi.fn().mockImplementation(async () => {
         const last = dataSource.migrations[dataSource.migrations.length - 1]?.name;
-        expect(last).toBe(dataSource.runMigrations.mock.calls.length === 1
-          ? 'EnforceExplicitPostgresContext1700000000132'
-          : dataSource.runMigrations.mock.calls.length === 2 ? 'AddCloudEmailPasskeys1700000000133'
-          : dataSource.runMigrations.mock.calls.length === 3 ? 'AddSsoConnections1700000000134'
-          : 'RestorePlatformGroupOwnership1700000000135');
+        expect(last).toBe([
+          'EnforceExplicitPostgresContext1700000000132', 'AddCloudEmailPasskeys1700000000133',
+          'AddSsoConnections1700000000134', 'RestorePlatformGroupOwnership1700000000135',
+          'AddDomainMembership1700000000136',
+        ][dataSource.runMigrations.mock.calls.length - 1]);
       }),
       transaction: vi.fn(),
     };
@@ -269,13 +269,14 @@ describe('runMigrations bootstrap behavior', () => {
         postgresPolicyProfile: 'explicit-context/v1',
       })
       .mockResolvedValueOnce({ ...loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[3] })
-      .mockResolvedValue({ ...loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[4] });
+      .mockResolvedValueOnce({ ...loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[4] })
+      .mockResolvedValue({ ...loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[5] });
 
     try {
       await runSchemaEpochOwnerMigrations();
-      expect(dataSource.runMigrations).toHaveBeenCalledTimes(4);
+      expect(dataSource.runMigrations).toHaveBeenCalledTimes(5);
       expect(verifyOwnerMigrationStartingEpoch).toHaveBeenCalledOnce();
-      expect(dataSource.migrations[dataSource.migrations.length - 1]?.name).toBe('RestorePlatformGroupOwnership1700000000135');
+      expect(dataSource.migrations[dataSource.migrations.length - 1]?.name).toBe('AddDomainMembership1700000000136');
       expect(dataSource.migrations.some((migration: { name?: string }) =>
         migration.name === 'EnforceExplicitPostgresContext1700000000132')).toBe(true);
       expect(dataSource.synchronize).not.toHaveBeenCalled();
@@ -376,11 +377,12 @@ describe('runMigrations bootstrap behavior', () => {
       sha256: 'fda1b411123ad655519308b8842178ce96d4e997bb8a7bd5f52648cf16875e9d',
       postgresPolicyProfile: 'explicit-context/v1',
     }).mockResolvedValueOnce(loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[3])
-      .mockResolvedValue(loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[4]);
+      .mockResolvedValueOnce(loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[4])
+      .mockResolvedValue(loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[5]);
     try {
       await runSchemaEpochOwnerMigrations();
-      expect(dataSource.runMigrations).toHaveBeenCalledTimes(3);
-      expect(dataSource.migrations[dataSource.migrations.length - 1]?.name).toBe('RestorePlatformGroupOwnership1700000000135');
+      expect(dataSource.runMigrations).toHaveBeenCalledTimes(4);
+      expect(dataSource.migrations[dataSource.migrations.length - 1]?.name).toBe('AddDomainMembership1700000000136');
       expect(verifyPostgresTenantRlsForPolicyProfile).toHaveBeenNthCalledWith(1, runner, 'explicit-context/v1');
       expect(verifyPostgresTenantRlsForPolicyProfile).toHaveBeenNthCalledWith(2, runner, 'explicit-context/v1');
       expect(dataSource.synchronize).not.toHaveBeenCalled();

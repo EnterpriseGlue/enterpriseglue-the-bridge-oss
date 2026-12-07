@@ -20,14 +20,20 @@ export function getDocumentationRequest(search: string): DocumentationRequest | 
     return valid(saved) ? saved : null;
   } catch { return null; }
 }
+// The gateway retains the PKCE verifier in its own HttpOnly cookie. This copy
+// contains only the public challenge and navigation state for a new mail tab.
+export function restoreDocumentationRequest(value: unknown) {
+  if (valid(value)) sessionStorage.setItem(storageKey, JSON.stringify(value));
+}
+
 export function clearDocumentationRequest(): void {
   try { sessionStorage.removeItem(storageKey); } catch { /* No authority is stored in browser storage. */ }
 }
 export function isDocumentationIntent(search: string): boolean {
   return new URLSearchParams(search).get('intent') === 'documentation';
 }
-export function accountDestination(documentation: boolean, registration = false): string {
-  return documentation ? '/documentation/access' : registration ? '/cloud/onboarding' : '/login';
+export function accountDestination(documentation: boolean): string {
+  return documentation ? '/documentation/access' : '/login';
 }
 
 export function configuredDocumentationOrigin(value: string): string {

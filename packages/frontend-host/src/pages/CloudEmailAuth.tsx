@@ -7,6 +7,7 @@ import { Button, InlineLoading, InlineNotification, Link as CarbonLink, Stack, T
 import PublicAuthShell from '../shared/components/PublicAuthShell';
 import EmailSignupTurnstile from '../shared/components/EmailSignupTurnstile';
 import { apiClient } from '../shared/api/client';
+import { restoreEmailContinuation, saveEmailContinuation } from '../utils/emailContinuation';
 import { parseApiError } from '../shared/api/apiErrorUtils';
 
 type Mode = 'request' | 'register' | 'signin' | 'continue';
@@ -22,12 +23,13 @@ export default function CloudEmailAuth() {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [emailSignedIn, setEmailSignedIn] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(new URLSearchParams(location.search).get('expired') === '1' ? 'Your email link has expired. Enter your email to receive a new link.' : null);
   const [options, setOptions] = useState<PublicKeyCredentialCreationOptionsJSON | PublicKeyCredentialRequestOptionsJSON | null>(null);
   const [siteKey, setSiteKey] = useState<string | null | undefined>();
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [challengeAttempt, setChallengeAttempt] = useState(0);
   const supported = browserSupportsWebAuthn();
+  useEffect(() => { restoreEmailContinuation(new URLSearchParams(location.search).get('flow'), documentation); }, [location.search, documentation]);
   const challengeUnavailable = useCallback(() => setError('Verification could not load. Reload this page or choose another sign-up method.'), []);
 
   useEffect(() => {
@@ -63,7 +65,9 @@ export default function CloudEmailAuth() {
     setBusy(true);
     setError(null);
     try {
+      const flow = saveEmailContinuation(documentation);
       await apiClient.post('/api/auth/cloud-signup/email/request', {
+        ...(flow ? { flow } : {}),
         email: email.trim().toLowerCase(),
         ...(documentation ? { intent: 'documentation' } : {}),
         ...(challengeToken ? { turnstileToken: challengeToken } : {}),
@@ -87,7 +91,7 @@ export default function CloudEmailAuth() {
       if (mode === 'register') {
         const result = await startRegistration({ optionsJSON: options as PublicKeyCredentialCreationOptionsJSON });
         await apiClient.post('/api/auth/cloud-signup/email/passkey/complete', result);
-        window.location.assign(accountDestination(documentation, true));
+        window.location.assign(accountDestination(documentation));
       } else {
         const result = await startAuthentication({ optionsJSON: options as PublicKeyCredentialRequestOptionsJSON });
         await apiClient.post('/api/auth/cloud-passkey/complete', result);
@@ -105,7 +109,7 @@ export default function CloudEmailAuth() {
     try {
       await apiClient.post('/api/auth/cloud-signup/email/complete', {});
       if (supported) setEmailSignedIn(true);
-      else window.location.assign(accountDestination(documentation, true));
+      else window.location.assign(accountDestination(documentation));
     } catch {
       setError('Your email link is invalid or has expired. Request a new link.');
     } finally { setBusy(false); }
@@ -118,13 +122,13 @@ export default function CloudEmailAuth() {
       const optionsJSON = await apiClient.post<PublicKeyCredentialCreationOptionsJSON>('/api/auth/cloud-passkey/register/options', {});
       const result = await startRegistration({ optionsJSON });
       await apiClient.post('/api/auth/cloud-passkey/register/complete', result);
-      window.location.assign(accountDestination(documentation, true));
+      window.location.assign(accountDestination(documentation));
     } catch {
       setError('We could not add a passkey. You can try again or continue to your account.');
     } finally { setBusy(false); }
   }
 
-  const title = mode === 'request' ? (documentation ? 'Sign up with email' : 'Continue with email')
+  const title = mode === 'request' ? 'Continue with email'
     : mode === 'register' ? 'Create your passkey' : mode === 'signin' ? 'Sign in with a passkey'
       : emailSignedIn ? 'Add a passkey' : 'Sign in with your email link';
   const description = mode === 'request'
@@ -139,7 +143,11 @@ export default function CloudEmailAuth() {
     <Stack gap={5}>
       {error && <InlineNotification kind="error" lowContrast hideCloseButton title="Could not continue" subtitle={error} />}
       {mode === 'request' ? sent
-        ? <InlineNotification kind="success" lowContrast hideCloseButton title="Check your email" subtitle="If this address can be used, we sent the next step. The link expires in 15 minutes." />
+        ? <Stack gap={4}>
+            <InlineNotification kind="success" lowContrast hideCloseButton title="Check your email" subtitle={`Check ${email.trim()} for your next step. Links expire in 15 minutes.`} />
+            <Button kind="secondary" onClick={() => setSent(false)}>Send a new link</Button>
+            <Button kind="ghost" onClick={() => { setEmail(''); setSent(false); }}>Use another email</Button>
+          </Stack>
         : <form onSubmit={(event) => void requestEmail(event)}>
             <Stack gap={5}>
               <TextInput id="cloud-signup-email" labelText="Email address" type="email" autoComplete="email" required
@@ -147,13 +155,13 @@ export default function CloudEmailAuth() {
               {siteKey && <EmailSignupTurnstile key={challengeAttempt} siteKey={siteKey}
                 onToken={setChallengeToken} onError={challengeUnavailable} />}
               <Button type="submit" disabled={busy || siteKey === undefined || (!!siteKey && !challengeToken)}>
-                {busy ? 'Sending…' : 'Email me a verification link'}
+                {busy ? 'Sending…' : 'Continue with email'}
               </Button>
             </Stack>
           </form>
         : mode === 'continue' ? emailSignedIn ? <>
             <Button disabled={busy} onClick={() => void enrollPasskey()}>Add a passkey</Button>
-            <Button kind="ghost" disabled={busy} onClick={() => window.location.assign(accountDestination(documentation, true))}>Continue to your account</Button>
+            <Button kind="ghost" disabled={busy} onClick={() => window.location.assign(accountDestination(documentation))}>Continue to your account</Button>
           </> : <>
             <Button disabled={busy} onClick={() => void finishEmailLink()}>Sign in with email</Button>
             {error && <Button as={Link} kind="ghost" to={`/signup/email${intentQuery}`}>Request a new link</Button>}
@@ -168,10 +176,10 @@ export default function CloudEmailAuth() {
               {!options && <Button kind="ghost" onClick={() => void loadOptions()}>Try again</Button>}
               {mode === 'register' && !options && error && <CarbonLink as={Link} to={`/signup/email${intentQuery}`}>Request a new email link</CarbonLink>}
             </>}
-      {!emailSignedIn && <Button as={Link} kind="ghost" to={documentation && mode === 'signin' ? '/documentation/access' : `${mode === 'signin' || mode === 'continue' ? '/login' : '/signup'}${intentQuery}`}>
-        {mode === 'signin' ? 'Other sign-in methods' : 'Other sign-up methods'}
+      {!emailSignedIn && <Button as={Link} kind="ghost" to={accountDestination(documentation)}>
+        Other login methods
       </Button>}
-      {mode === 'request' && <Button as={Link} kind="ghost" to={`/signup/email/signin${intentQuery}`}>Already have an email account? Sign in with a passkey</Button>}
+      {mode === 'request' && <Button as={Link} kind="ghost" to={`/signup/email/signin${intentQuery}`}>Log in with a passkey</Button>}
     </Stack>
   </PublicAuthShell>;
 }

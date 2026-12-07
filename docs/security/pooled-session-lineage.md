@@ -235,3 +235,11 @@ The existing protected pooled-tenancy CI job runs this gate before the separate
 OIDC/SAML/LDAP browser-emulator lane. Classifier regressions ensure session,
 identity-provisioning, and relevant persistence edits select that job. Hosted CI
 must still verify the exact proposed revision after the integrated local gate.
+
+## Work-domain membership
+
+The Cloud account and tenant-authenticated entry points resolve an active, verified mailbox to an exact organization discovery domain. Starting with ledger entry 1700000000136, a verified domain can have an explicit automatic membership policy. Existing mappings default to manual review. An administrator renewing an older proof must retain the DNS TXT record. The grant path validates the stored SHA-256 digest against live DNS and checks the same mapping at commit.
+
+Membership decisions are scoped to the organization and user. A grant uses the native Member role. Active assignments, outstanding invitations, previous removals and tenant login policy are checked before issuing a new grant. The PostgreSQL runtime can update a decision to record removal. It cannot delete the decision. A rollback must retain both the migration ledger and the membership history. Verify compatibility with schema epoch v6 before replacing a host image.
+
+Operator mail opens a named review route. A GET request can select the organization and propose an action. Applying the decision requires a separately authenticated operator mutation. Tenant-neutral Cloud sessions carry only their approved account-level permissions.

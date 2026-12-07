@@ -41,6 +41,8 @@ describe('Cloud administrator recovery contract', () => {
       const schema = paths[path].get.responses['200'].content['application/json'].schema;
       expect(schema.properties.cloudPlatformAdminMfaRequired).toEqual({ type: 'boolean' });
       expect(schema.required).not.toContain('cloudPlatformAdminMfaRequired');
+      expect(schema.properties.documentationAccessEnabled).toEqual({ type: 'boolean' });
+      expect(schema.required).not.toContain('documentationAccessEnabled');
     }
     expect(components.schemas.TenancyCapabilities.properties.cloudPlatformAdminMfaRequired).toEqual({ type: 'boolean' });
   });

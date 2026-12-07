@@ -6,9 +6,8 @@ import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { CloudPasskeyChallenge } from '@enterpriseglue/shared/infrastructure/persistence/entities/CloudPasskeyChallenge.js';
 import { Errors } from '@enterpriseglue/shared/middleware/errorHandler.js';
 import { generateId } from '@enterpriseglue/shared/utils/id.js';
-import blocklist from './disposable-email-domains.json' with { type: 'json' };
+import { isDisposableEmailDomain } from '@enterpriseglue/shared/utils/email-domain.js';
 
-const disposableDomains = new Set(blocklist.domains);
 const siteVerifyUrl = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const turnstileAction = 'cloud_email_signup';
 const validation = z.object({ success: z.literal(true), hostname: z.string(), action: z.string(), challenge_ts: z.string() });
@@ -16,11 +15,7 @@ const lifetimeMs = 5 * 60_000;
 const errorMessage = 'Complete the verification and try again.';
 
 export async function verifyCloudEmailSignup(email: string, token?: string): Promise<void> {
-  let domain = email.slice(email.lastIndexOf('@') + 1);
-  while (domain.includes('.')) {
-    if (disposableDomains.has(domain)) throw Errors.validation('Use a permanent email address.');
-    domain = domain.slice(domain.indexOf('.') + 1);
-  }
+  if (isDisposableEmailDomain(email.slice(email.lastIndexOf('@') + 1))) throw Errors.validation('Use a permanent email address.');
   const secret = config.cloudEmailTurnstileSecret;
   if (!secret) return;
   if (!token) throw Errors.validation(errorMessage);

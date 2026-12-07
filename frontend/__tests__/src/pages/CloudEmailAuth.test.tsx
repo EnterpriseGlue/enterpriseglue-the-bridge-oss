@@ -24,7 +24,7 @@ describe('Cloud email-and-passkey account page', () => {
     vi.stubGlobal('turnstile', widget);
     const user = userEvent.setup();
     render(<MemoryRouter initialEntries={['/signup/email']}><CloudEmailAuth /></MemoryRouter>);
-    const submit = screen.getByRole('button', { name: 'Email me a verification link' });
+    const submit = screen.getByRole('button', { name: 'Continue with email' });
     await user.type(screen.getByRole('textbox', { name: 'Email address' }), 'new@example.com');
     await waitFor(() => expect(widget.render).toHaveBeenCalled());
     expect(submit).toBeDisabled();
@@ -44,11 +44,11 @@ describe('Cloud email-and-passkey account page', () => {
     expect(screen.getByRole('heading', { name: 'Continue with email' })).toBeInTheDocument();
     expect(document.querySelector('.eg-login-shell--process')).toBeInTheDocument();
     expect(screen.getByText(/one-time sign-in link/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Other sign-up methods' })).toHaveAttribute('href', '/signup');
+    expect(screen.getByRole('link', { name: 'Other login methods' })).toHaveAttribute('href', '/login');
     await user.type(screen.getByRole('textbox', { name: 'Email address' }), 'New@Example.com');
-    await user.click(screen.getByRole('button', { name: 'Email me a verification link' }));
+    await user.click(screen.getByRole('button', { name: 'Continue with email' }));
     expect(apiClient.post).toHaveBeenCalledWith('/api/auth/cloud-signup/email/request', { email: 'new@example.com' });
-    expect(await screen.findByText(/If this address can be used, we sent the next step/)).toBeInTheDocument();
+    expect(await screen.findByText(/Links expire in 15 minutes/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create passkey and account' })).not.toBeInTheDocument();
   });
 
@@ -58,7 +58,7 @@ describe('Cloud email-and-passkey account page', () => {
     expect(screen.getByRole('heading', { name: 'Sign in with a passkey' })).toBeInTheDocument();
     expect(document.querySelector('.eg-login-shell--process')).toBeInTheDocument();
     expect(await screen.findByText('Passkey sign-in is temporarily unavailable.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Other sign-in methods' })).toHaveAttribute('href', '/login');
+    expect(screen.getByRole('link', { name: 'Other login methods' })).toHaveAttribute('href', '/login');
   });
 
   it('redeems the verified email link on a browser without passkey support', async () => {
@@ -86,7 +86,7 @@ describe('Cloud email-and-passkey account page', () => {
     vi.mocked(apiClient.post).mockResolvedValue({ challenge: 'synthetic-challenge' });
     render(<MemoryRouter initialEntries={['/signup/email/passkey']}><CloudEmailAuth /></MemoryRouter>);
     expect(await screen.findByText('Passkeys unavailable')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Other sign-up methods' })).toHaveAttribute('href', '/signup');
+    expect(screen.getByRole('link', { name: 'Other login methods' })).toHaveAttribute('href', '/login');
     expect(screen.queryByRole('button', { name: 'Create passkey and account' })).not.toBeInTheDocument();
     expect(webauthn.register).not.toHaveBeenCalled();
   });
@@ -116,4 +116,31 @@ describe('Cloud email-and-passkey account page', () => {
     expect(screen.queryByText(/Your email is verified/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Request a new email link' })).toHaveAttribute('href', '/signup/email');
   });
+});
+
+it('restores a guide or a named operator decision in the new email tab and consumes its navigation key', async () => {
+  const { getDocumentationRequest } = await import('@src/utils/documentationAccess');
+  const { rememberOrganizationDestination, readOrganizationDestination } = await import('@src/features/organizations/organizationPaths');
+  const { saveEmailContinuation, restoreEmailContinuation } = await import('@src/utils/emailContinuation');
+  sessionStorage.clear(); localStorage.clear();
+  const request = getDocumentationRequest('state=' + 'a'.repeat(43) + '&challenge=' + 'b'.repeat(43));
+  const guideKey = saveEmailContinuation(true);
+  expect(guideKey).toBeTruthy();
+  sessionStorage.clear();
+  restoreEmailContinuation(guideKey!, true);
+  expect(getDocumentationRequest('')).toEqual(request);
+  sessionStorage.clear();
+  restoreEmailContinuation(guideKey!, true);
+  expect(getDocumentationRequest('')).toBeNull();
+  const path = '/cloud/organizations/requests?request=12345678-1234-4abc-8def-123456789abc&decision=decline';
+  rememberOrganizationDestination(path);
+  const reviewKey = saveEmailContinuation(false);
+  sessionStorage.clear();
+  restoreEmailContinuation(reviewKey!, false);
+  expect(readOrganizationDestination(true)).toBe(path);
+  rememberOrganizationDestination('/cloud/onboarding?view=organizations');
+  const overviewKey = saveEmailContinuation(false);
+  sessionStorage.clear();
+  restoreEmailContinuation(overviewKey!, false);
+  expect(readOrganizationDestination(true)).toBe('/cloud/onboarding?view=organizations');
 });

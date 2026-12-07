@@ -22,7 +22,8 @@ describe('Signup', () => {
     ]);
     render(<MemoryRouter><Signup /></MemoryRouter>);
 
-    expect(await screen.findByRole('heading', { name: 'Create your Cloud account' })).toBeInTheDocument();
+    await screen.findByRole('button', { name: 'Continue with Google' });
+    expect(screen.getByRole('heading', { name: 'Continue to EnterpriseGlue' })).toBeInTheDocument();
     expect(document.querySelector('.eg-login-shell--process')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in with Microsoft' })).toBeInTheDocument();
@@ -34,8 +35,8 @@ describe('Signup', () => {
     expect(email).toHaveAttribute('href', '/signup/email');
     expect(email).toHaveClass('eg-login-provider-button', 'eg-login-provider-button--email');
     expect(email).toHaveAccessibleDescription('We’ll send you a one-time sign-in link. You can add a passkey after signing in.');
-    expect(screen.getByText('Create an account to request an EnterpriseGlue organization.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Already have an account/i })).toHaveAttribute('href', '/login');
+    expect(screen.getByText('Use your email to log in or create an account.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Log in with a passkey' })).toHaveAttribute('href', '/signup/email/signin');
   });
 
   it('offers email signup when no other providers are enabled', async () => {

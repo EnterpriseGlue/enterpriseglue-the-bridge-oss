@@ -1,0 +1,80 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "shared-cloud-account-entry",
+  "type": "feature",
+  "scope": "cloud-onboarding",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "operators",
+    "security"
+  ],
+  "summary": "Use a shared managed account entry for free documentation and Cloud, and open organization approval messages at their named request.",
+  "userImpact": [
+    "New and returning users can choose email, a configured provider or a passkey on the account screen.",
+    "Organization approval notifications identify the request and its destination.",
+    "Organization administrators can review membership requests or automatically admit verified company email addresses as Members."
+  ],
+  "upgrade": {
+    "required": true,
+    "instructions": [
+      "Run the protected owner migration through 1700000000136 before serving onboarding."
+    ]
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "Verified work-email organization lookup, membership requests, and administrator review and domain policy endpoints.",
+      "Tenancy capabilities advertise whether the optional documentation gateway is configured."
+    ]
+  },
+  "database": {
+    "migrations": [
+      "1700000000136-add-domain-membership"
+    ],
+    "rollbackSupported": false,
+    "notes": [
+      "Domain admission is disabled on existing domains. Retain membership decisions when rolling back application code."
+    ]
+  },
+  "security": [
+    "Organization access and provider authentication still require the existing authorization checks."
+  ],
+  "documentation": ["Domain verification, membership decision grants and upgrade requirements in docs/security/pooled-session-lineage.md."],
+  "knownLimitations": [],
+  "rollback": [
+    "Keep the signed migration ledger intact. Only install a build verified compatible with schema epoch v6."
+  ],
+  "validation": [
+    "Verify the account entry, documentation handoff, named approval links, domain ownership and membership removal before opening tenant ingress."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.25.12",
+      "newVersion": "0.26.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.21.19",
+      "newVersion": "0.22.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.30.8",
+      "newVersion": "0.31.0",
+      "impact": "minor"
+    }
+  ],
+  "customerDocumentation": {
+    "impact": "required",
+    "owner": "documentation-maintainers",
+    "pages": [
+      "cloud-email-sign-in", "organization-membership"
+    ]
+  }
+}
