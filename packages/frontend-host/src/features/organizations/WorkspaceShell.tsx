@@ -100,12 +100,10 @@ function WorkspaceHeader({ onboardingPath }: { onboardingPath?: string }) {
                     <p className="cds--type-heading-compact-01">{active.tenantName}</p>
                     <p className="eg-organization-slug">{active.tenantSlug}</p>
                   </div>}
-                  {onboardingPath && hasPlatformPermission?.('platform:tenants:self-create') &&
-                    <Button as="a" kind="ghost" size="sm" href={onboardingPath + '?view=organizations'}>My organizations</Button>}
-                  {onboardingPath && hasPlatformPermission?.('platform:tenants:self-create') && <Button kind="ghost" size="sm" onClick={() => {
-                    closePanel()
-                    navigate(onboardingPath + '?new=1')
-                  }}>Request another organization</Button>}
+                  {onboardingPath && hasPlatformPermission?.('platform:tenants:self-create') && <>
+                    <Button as="a" kind="ghost" size="sm" href={onboardingPath + '?view=organizations'}>My organizations</Button>
+                    <Button as="a" kind="ghost" size="sm" href={onboardingPath + '?new=1'}>Request another organization</Button>
+                  </>}
                   {options.length >= 2 && <Button kind="ghost" size="sm" onClick={() => {
                     if (options.length > 7) {
                       closePanel()

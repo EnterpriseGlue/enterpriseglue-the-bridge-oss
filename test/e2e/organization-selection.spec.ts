@@ -408,6 +408,7 @@ test.describe('Cloud organization selection @organization-selection @identity-li
     await account(page).click()
     await expect(page.getByRole('region', { name: 'Account settings' }).getByText(alpha.tenantName, { exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'My organizations' })).toHaveAttribute('href', '/cloud/onboarding?view=organizations')
+    await expect(page.getByRole('link', { name: 'Request another organization' })).toHaveAttribute('href', '/cloud/onboarding?new=1')
     await expect(page.getByRole('button', { name: 'Switch organization' })).toHaveCount(0)
   })
 
