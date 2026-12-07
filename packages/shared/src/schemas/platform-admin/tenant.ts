@@ -345,6 +345,7 @@ export const TenancyCapabilitiesSchema = z.object({
   databaseIsolation: z.enum(['application', 'postgres_rls']),
   customDomainsEnabled: z.boolean(),
   organizationDiscoveryEnabled: z.boolean().default(false),
+  documentationAccessEnabled: z.boolean().optional(),
   cloudPlatformAdminMfaRequired: z.boolean().optional(),
   signedPlacementAssertionsEnabled: z.boolean(),
   placementAssertionVersions: z.array(z.enum(['v1', 'v2', 'v3'])).default([]),

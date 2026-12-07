@@ -26,7 +26,8 @@
   "api": {
     "compatibility": "additive",
     "changes": [
-      "Verified work-email organization lookup, membership requests, and administrator review and domain policy endpoints."
+      "Verified work-email organization lookup, membership requests, and administrator review and domain policy endpoints.",
+      "Tenancy capabilities advertise whether the optional documentation gateway is configured."
     ]
   },
   "database": {

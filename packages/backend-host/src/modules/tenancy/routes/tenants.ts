@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { In } from 'typeorm';
 import { config } from '@enterpriseglue/shared/config/index.js';
 import { shouldUseSecureCookies } from '@enterpriseglue/shared/config/index.js';
+import { isDocumentationAccessEnabled } from '@enterpriseglue/shared/utils/documentation-identity.js';
 import { requireAuth, requireCloudAccountOrTenantAuth, requireAdmin } from '@enterpriseglue/shared/middleware/auth.js';
 import { requireServiceAccountScope } from '@enterpriseglue/shared/middleware/apiClientAuth.js';
 import { asyncHandler, Errors } from '@enterpriseglue/shared/middleware/errorHandler.js';
@@ -123,6 +124,7 @@ function tenancyCapabilities(includeShardIdentity: boolean) {
     databaseIsolation: config.tenancyMode === 'pooled' ? 'postgres_rls' : 'application',
     customDomainsEnabled: config.tenancyMode === 'pooled',
     organizationDiscoveryEnabled: config.tenancyMode === 'pooled',
+    documentationAccessEnabled: isDocumentationAccessEnabled(),
     cloudPlatformAdminMfaRequired: config.cloudPlatformAdminMfaRequired,
     signedPlacementAssertionsEnabled: placementAssertionVersions.length > 0,
     placementAssertionVersions,

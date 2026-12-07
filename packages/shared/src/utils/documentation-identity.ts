@@ -36,6 +36,16 @@ export function documentationConfiguration() {
   return { origin: origin.origin, issuer: new URL(config.frontendUrl).origin, secret: config.documentationGatewaySecret };
 }
 
+/** Advertise optional documentation links only when the account gateway can serve them. */
+export function isDocumentationAccessEnabled(): boolean {
+  try {
+    documentationConfiguration();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function signingKey(type: DocumentationIdentity['type']): Buffer {
   return createHmac('sha256', documentationConfiguration().secret).update(`enterpriseglue:${type}:v1`).digest();
 }

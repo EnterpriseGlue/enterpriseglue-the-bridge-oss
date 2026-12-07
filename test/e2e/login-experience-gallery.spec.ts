@@ -133,12 +133,13 @@ test.describe('Login experience screenshot gallery', () => {
     await expect(page.getByRole('button', { name: 'Continue with Apple' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sign in with Microsoft' })).toBeVisible();
-    await expect(page.getByLabel('Email address')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Create an account' })).toHaveAttribute('href', '/signup');
+    await expect(page.getByRole('link', { name: 'Continue with email' })).toHaveAttribute('href', '/signup/email');
+    await page.getByRole('button', { name: 'Find an existing organization' }).click();
+    await expect(page.getByLabel('Email address')).toBeFocused();
     await expectDarkSignIn(page);
     await expect(page.locator('.eg-login-landscape')).toBeVisible();
-    const main = page.getByRole('main', { name: 'Login' });
-    await expect(page).toHaveTitle('Login | EnterpriseGlue');
+    const main = page.getByRole('main', { name: 'Continue to EnterpriseGlue' });
+    await expect(page).toHaveTitle('Continue to EnterpriseGlue | EnterpriseGlue');
     for (const { width, columns, inlineInset, topInset, headerGap, formWidth } of [
       { width: 1440, columns: 16, inlineInset: 32, topInset: 32, headerGap: 64, formWidth: loginAndResetFormWidths.desktop },
       { width: 1056, columns: 16, inlineInset: 32, topInset: 32, headerGap: 64, formWidth: loginAndResetFormWidths.desktop },
@@ -192,7 +193,8 @@ test.describe('Login experience screenshot gallery', () => {
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth)).toBe(true);
     await page.evaluate(() => { document.documentElement.style.zoom = '1'; });
     await page.setViewportSize({ width: 1440, height: 900 });
-    const passkeyLink = page.getByRole('link', { name: 'Sign in with a passkey' });
+    await page.getByRole('button', { name: 'Other login methods' }).click();
+    const passkeyLink = page.getByRole('link', { name: 'Log in with a passkey' });
     await expect(passkeyLink).toBeVisible();
     const passkeyBounds = await passkeyLink.boundingBox();
     expect(passkeyBounds).not.toBeNull();
@@ -208,10 +210,12 @@ test.describe('Login experience screenshot gallery', () => {
     await expect(page.getByRole('heading', { name: 'Sign in with a passkey' })).toBeVisible();
     await expectDarkSignIn(page);
     await page.goto('/login');
+    await page.getByRole('button', { name: 'Find an existing organization' }).click();
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(page.getByText('Email address is required')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Sign in with a passkey' })).toBeInViewport({ ratio: 1 });
     await captureManualScreenshot(page, '98-cloud-login-email-required.jpg');
+    await page.getByRole('button', { name: 'Other login methods' }).click();
+    await expect(passkeyLink).toBeInViewport({ ratio: 1 });
     await page.getByRole('button', { name: 'Sign in with Microsoft' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Choose an organization' })).toBeVisible();
     await expectDarkSignIn(page);
@@ -315,7 +319,7 @@ test.describe('Login experience screenshot gallery', () => {
     for (const [path, title] of [
       ['/login', 'Log in'],
       ['/t/default/login', 'Log in'],
-      ['/signup', 'Create your Cloud account'],
+      ['/signup', 'Continue to EnterpriseGlue'],
       ['/signup/email', 'Continue with email'],
       ['/signup/email/continue', 'Sign in with your email link'],
       ['/signup/email/passkey', 'Create your passkey'],
@@ -328,7 +332,7 @@ test.describe('Login experience screenshot gallery', () => {
       ['/verify-email', 'Verification failed'],
       ['/resend-verification', 'Verify your email'],
       ['/t/default/invite/public-auth-fixture', 'Set up your account'],
-      ['/documentation/access', 'Documentation access'],
+      ['/documentation/access', 'Continue to EnterpriseGlue'],
     ]) {
       await test.step(path, async () => {
         await page.goto(path);
@@ -385,7 +389,7 @@ test.describe('Login experience screenshot gallery', () => {
     await page.route('**/api/auth/cloud-signup/providers', (route) => json(route, []));
 
     await page.goto('/signup');
-    await expect(page.getByRole('heading', { name: 'Create your Cloud account' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Continue to EnterpriseGlue' })).toBeVisible();
     const emailOption = page.getByRole('link', { name: 'Continue with email' });
     await expect(emailOption).toBeVisible();
     await expect(emailOption).toHaveAttribute('href', '/signup/email');

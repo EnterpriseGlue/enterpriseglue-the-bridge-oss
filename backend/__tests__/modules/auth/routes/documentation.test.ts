@@ -10,7 +10,7 @@ import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
 import { RefreshToken } from '@enterpriseglue/shared/infrastructure/persistence/entities/RefreshToken.js';
 import { generateAccessToken } from '@enterpriseglue/shared/utils/jwt.js';
-import { verifyDocumentationIdentity } from '@enterpriseglue/shared/utils/documentation-identity.js';
+import { isDocumentationAccessEnabled, verifyDocumentationIdentity } from '@enterpriseglue/shared/utils/documentation-identity.js';
 import meRoute from '../../../../../packages/backend-host/src/modules/auth/routes/me.js';
 import documentationRoute from '../../../../../packages/backend-host/src/modules/auth/routes/documentation.js';
 import { requireAuth } from '@enterpriseglue/shared/middleware/auth.js';
@@ -72,6 +72,7 @@ async function check(token: string) {
 }
 describe('documentation account boundary', () => {
   it('exposes only configured public origins for environment-correct entry and deployment preflight', async () => {
+    expect(isDocumentationAccessEnabled()).toBe(true);
     const result = await request(server).get('/api/auth/documentation/configuration');
     expect(result.status).toBe(200);
     expect(result.body).toEqual({ documentationOrigin: config.documentationOrigin, accountOrigin: config.frontendUrl, workspaceContract: 'customer-documentation/v2' });
@@ -158,6 +159,7 @@ describe('documentation account boundary', () => {
   it('rejects an arbitrary redirect and disables the integration without configuration', async () => {
     expect((await request(server).post('/api/auth/documentation/grant').set('Origin', config.frontendUrl).set('Authorization', `Bearer ${browserToken}`).send({ state, challenge, returnTo: 'https://other.test' })).status).toBe(400);
     config.documentationOrigin = undefined; expect((await grant()).status).toBe(404);
+    expect(isDocumentationAccessEnabled()).toBe(false);
   });
   it('expires grants and documentation tokens independently of the ordinary account credential', async () => {
     const first = new URL((await grant()).body.callbackUrl).searchParams.get('code')!;

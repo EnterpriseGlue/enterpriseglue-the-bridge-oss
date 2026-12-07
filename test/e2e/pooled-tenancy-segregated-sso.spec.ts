@@ -513,6 +513,7 @@ test.describe('Native pooled tenancy with segregated SSO', () => {
         tenantScopedLoginRequired: true,
         databaseIsolation: 'postgres_rls',
         organizationDiscoveryEnabled: true,
+        documentationAccessEnabled: false,
       });
 
       const tenants: Record<string, JsonObject & { id: string; slug: string }> = {};

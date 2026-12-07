@@ -278,7 +278,7 @@ export default function Dashboard() {
     hasPlatformPermission(PlatformPermission.PROJECT_CREATE)
   const firstProjectGuide = useQuery({
     queryKey: ['documentation', 'first-project-guide'],
-    enabled: Boolean(tenantSlug && needsProject && canCreateProject && getTenancyCapabilities().mode === 'pooled'),
+    enabled: Boolean(tenantSlug && needsProject && canCreateProject && getTenancyCapabilities().documentationAccessEnabled),
     retry: false,
     queryFn: async () => {
       const configuration = await apiClient.get<{ documentationOrigin: string }>('/api/auth/documentation/configuration')
