@@ -20,6 +20,12 @@ import { CloudEmailSignup } from '@enterpriseglue/shared/infrastructure/persiste
 import { CloudPasskey } from '@enterpriseglue/shared/infrastructure/persistence/entities/CloudPasskey.js';
 import { CloudPasskeyChallenge } from '@enterpriseglue/shared/infrastructure/persistence/entities/CloudPasskeyChallenge.js';
 
+import { TenantDiscoveryDomain } from '@enterpriseglue/shared/infrastructure/persistence/entities/TenantDiscoveryDomain.js';
+import { TenantDomainMembership } from '@enterpriseglue/shared/infrastructure/persistence/entities/TenantDomainMembership.js';
+import { AddDomainMembership1700000000136 } from '@enterpriseglue/shared/db/migrations/1700000000136-add-domain-membership.js';
+
+const accountEntities = [CloudEmailSignup, CloudPasskey, CloudPasskeyChallenge, TenantDiscoveryDomain, TenantDomainMembership];
+
 const env = (name: string, fallback: string) =>
   process.env[`MIGRATION_TEST_${name}`] || process.env[name] || fallback;
 const schema = `epoch_bridge_${Date.now()}`;
@@ -72,7 +78,7 @@ function preflightPolicyRunner() {
 
 describe('PostgreSQL schema-epoch bridge policy readiness', () => {
   beforeAll(async () => {
-    for (const entity of [CloudEmailSignup, CloudPasskey, CloudPasskeyChallenge]) {
+    for (const entity of accountEntities) {
       const table = getMetadataArgsStorage().tables.find((entry) => entry.target === entity);
       if (!table) throw new Error(`Missing signed metadata for ${entity.name}`);
       originalSchemas.push({ table, schema: table.schema });
@@ -133,7 +139,7 @@ describe('PostgreSQL schema-epoch bridge policy readiness', () => {
       database: env('POSTGRES_DATABASE', 'postgres'),
       schema,
       synchronize: false,
-      entities: [CloudEmailSignup, CloudPasskey, CloudPasskeyChallenge],
+      entities: accountEntities,
       ssl: env('POSTGRES_SSL', 'false') === 'true' ? { rejectUnauthorized: false } : false,
     };
     ownerDataSource = await new DataSource({
@@ -296,11 +302,13 @@ describe('PostgreSQL schema-epoch bridge policy readiness', () => {
     )).resolves.toEqual({ expected: 3, enforced: 3 });
   });
 
-  it('applies 0133 on PostgreSQL and grants only exact passkey DML to the restricted runtime role', async () => {
+  it('applies the signed account migrations and grants only the required account DML to the restricted runtime role', async () => {
     const ownerRunner = ownerDataSource.createQueryRunner();
     await ownerRunner.connect();
     try {
+      await ownerRunner.query(`CREATE TABLE ${quoteIdentifier(schema)}.tenant_discovery_domains (id text PRIMARY KEY, tenant_id text NOT NULL, domain text NOT NULL)`);
       await new AddCloudEmailPasskeys1700000000133().up(ownerRunner);
+      await new AddDomainMembership1700000000136().up(ownerRunner);
       await grantSchemaEpochCloudPasskeyRuntimePrivileges(ownerDataSource, ownerRunner, runtimeRole);
     } finally {
       await ownerRunner.release();
@@ -315,6 +323,7 @@ describe('PostgreSQL schema-epoch bridge policy readiness', () => {
       await preflightRunner.release();
     }
     for (const [table, expected] of [
+      ['tenant_domain_memberships', [true, true, true, false]],
       ['cloud_email_signups', [true, true, true, true]],
       ['cloud_passkeys', [true, true, true, false]],
       ['cloud_passkey_challenges', [true, true, false, true]],
