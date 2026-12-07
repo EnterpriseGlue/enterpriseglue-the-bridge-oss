@@ -1,4 +1,17 @@
 {{- include "enterpriseglue-host.releaseEffectCohortValidate" . }}
+{{- $docs := .Values.cloudDocumentation }}
+{{- if $docs.enabled }}
+{{- if not .Values.workers.enabled }}
+{{- fail "cloudDocumentation requires the split API runtime" }}
+{{- end }}
+{{- $shared := list .Values.database.applicationSecretName .Values.database.migrationSecretName .Values.database.preflightSecretName .Values.database.managedShardBootstrap.seedSecretName .Values.pluginManager.configurationSecret.name .Values.cloudEmailSignupProtection.secret.name .Values.apiConfigBundle.secret.name }}
+{{- range .Values.apiConfigBundle.secrets }}
+{{- $shared = append $shared .name }}
+{{- end }}
+{{- if has $docs.secretName $shared }}
+{{- fail "cloudDocumentation requires a dedicated API-only Secret" }}
+{{- end }}
+{{- end }}
 {{- $emailProtection := .Values.cloudEmailSignupProtection }}
 {{- if $emailProtection.enabled }}
 {{- if not .Values.workers.enabled }}
@@ -91,6 +104,16 @@ spec:
           env:
             {{- include "enterpriseglue-host.oracleNativeEnvironment" . | nindent 12 }}
             {{- include "enterpriseglue-host.releaseEffectCohortEnvironment" . | nindent 12 }}
+            {{- if $docs.enabled }}
+            - name: EG_DOCUMENTATION_ORIGIN
+              value: {{ $docs.origin | quote }}
+            - name: EG_DOCUMENTATION_GATEWAY_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $docs.secretName | quote }}
+                  key: gateway-secret
+                  optional: false
+            {{- end }}
             {{- if $emailProtection.enabled }}
             - name: EG_CLOUD_EMAIL_TURNSTILE_SITE_KEY
               value: {{ required "cloudEmailSignupProtection requires a site key" $emailProtection.siteKey | quote }}
