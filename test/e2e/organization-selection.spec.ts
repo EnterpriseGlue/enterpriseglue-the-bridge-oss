@@ -26,6 +26,9 @@ async function installAccount(page: Page, memberships: Array<typeof alpha & { la
           path: 'cloud/onboarding', authz: { actionId: 'platform.tenants.self_create' },
           element: h('h1', null, 'Create your organization'),
         }, {
+          path: 'cloud/organizations/requests', authz: { actionId: 'platform.tenants.manage' },
+          element: h('h1', null, 'Review organization request'),
+        }, {
           path: 'cloud/organizations', authz: { actionId: 'platform.tenants.read' },
           element: h('section', null, h('h1', null, 'Cloud organizations'), orgNames.map((name) => h('p', { key: name }, name))),
         }]
@@ -77,7 +80,8 @@ async function installAccount(page: Page, memberships: Array<typeof alpha & { la
     if (path === '/api/authz/me/permissions') return json(route, {
       userId: 'workspace-account', tenantId: selected?.tenantId ?? null,
       platform: ['platform:dashboard:view', 'platform:tenants:self-create', 'project:create',
-        ...(operator ? ['platform:tenants:view', 'platform:settings:manage'] : [])],
+        ...(operator ? ['platform:tenants:view', 'platform:settings:manage'] : []),
+        ...(operator && selected ? ['platform:tenants:manage'] : [])],
       projects: [], engines: [], tenant: null, authorizationVersion: 'browser-workspace-fixture', generatedAt: Date.now(),
     })
     if (path === '/api/auth/my-tenants') return authenticated
@@ -496,6 +500,19 @@ test.describe('Cloud organization selection @organization-selection @identity-li
     await expect(list.getByRole('option', { disabled: false })).toHaveCount(1)
     await expect(list.getByRole('option', { disabled: false })).toContainText(alpha.tenantName)
   })
+
+  for (const operator of [true, false]) {
+    test(`returns a signed-in ${operator ? 'operator' : 'member'} to the exact review link after workspace selection`, async ({ page }) => {
+      const session = await installAccount(page, [alpha, bravo], operator)
+      const review = '/cloud/organizations/requests?request=12345678-1234-4abc-8def-123456789abc&decision=decline'
+      await signIn(page, review)
+      await expect(picker(page)).toBeVisible()
+      await page.getByRole('option', { name: /Westmere/ }).click()
+      await expect(page).toHaveURL(url => url.pathname + url.search === review)
+      await expect(page.getByRole('heading', { name: operator ? 'Review organization request' : 'Not authorized' })).toBeVisible()
+      expect(session.switches).toEqual(['westmere'])
+    })
+  }
 
   test('keeps an operator’s tenant choices membership-only and preserves the Cloud organizations route', async ({ page }) => {
     await installAccount(page, [alpha], true)
