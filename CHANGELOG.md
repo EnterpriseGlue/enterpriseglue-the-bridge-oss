@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.41.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.41.0...v0.41.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **helm:** deliver documentation credentials to the split account API ([d877ba5](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/d877ba589af1206835cc5fe917fa261abc746a9b))
+* **helm:** deliver documentation credentials to the split account API ([8e6bdf4](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/8e6bdf49396be70d3de8af02b3992456c89c2d70))
+
 ## [0.41.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.15...v0.41.0) (2026-12-07)
 
 ### Changes
