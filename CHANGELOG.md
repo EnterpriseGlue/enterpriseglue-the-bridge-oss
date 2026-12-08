@@ -8,6 +8,7 @@ This project follows [Semantic Versioning](https://semver.org/) and uses [Releas
 
 ### Changes
 
+- **auth:** Stabilizes email-link confirmation when anonymous browser requests reach different proxies.
 - **engine-access:** Adds a per-engine People directory with task-based multi-role editing, role comparison and ownership management.
 - **frontend:** Returns operators to the named organization request after selecting a workspace from an approval email.
 
