@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.42.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.41.1...v0.42.0) (2026-12-08)
+
+### Changes
+
+- **engine-access:** Adds a per-engine People directory with task-based multi-role editing, role comparison and ownership management.
+- **frontend:** Returns operators to the named organization request after selecting a workspace from an approval email.
+
+Full upgrade, compatibility and verification details: [v0.42.0 release notes](docs/releases/v0.42.0.md).
+
 ## [0.41.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.41.0...v0.41.1) (2026-12-07)
 
 ### Changes
