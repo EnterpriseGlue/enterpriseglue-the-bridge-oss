@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import type { NativeTenantMembership } from '@enterpriseglue/shared/schemas/platform-admin/tenant.js'
 import { apiClient, ApiError } from '../../shared/api/client'
 import { useAuth } from '../../shared/hooks/useAuth'
-import { isOrganizationSelectionPath, rememberOrganizationDestination, takeOrganizationDestination, tenantSlugForPath } from './organizationPaths'
+import { isOrganizationReviewPath, isOrganizationSelectionPath, rememberOrganizationDestination, takeOrganizationDestination, tenantSlugForPath } from './organizationPaths'
 
 const lastOrganizationKey = (principal: string) => `eg.organization.last.${encodeURIComponent(principal)}`
 const membershipQueryKey = (principal: string | undefined, selection: boolean) =>
@@ -75,7 +75,7 @@ export function OrganizationSessionProvider({ children }: { children: ReactNode 
       rememberLastOrganization(principal, currentTenant.tenantId)
       if (pathname === `/t/${currentTenant.tenantSlug}/` || pathname === `/t/${currentTenant.tenantSlug}`) {
         const pending = takeOrganizationDestination()
-        if (pending && tenantSlugForPath(pending) === currentTenant.tenantSlug && pending !== pathname) {
+        if (pending && pending !== pathname && (tenantSlugForPath(pending) === currentTenant.tenantSlug || isOrganizationReviewPath(pending))) {
           navigate(pending, { replace: true })
         }
       }
@@ -85,7 +85,8 @@ export function OrganizationSessionProvider({ children }: { children: ReactNode 
   async function openOrganization(membership: OrganizationMembership, destination?: string) {
     if (!principal || inFlight.current || membership.tenantStatus !== 'active') return
     const home = `/t/${encodeURIComponent(membership.tenantSlug)}/`
-    const target = destination && tenantSlugForPath(destination) === membership.tenantSlug ? destination : home
+    const review = Boolean(destination && isOrganizationReviewPath(destination))
+    const target = destination && (review || tenantSlugForPath(destination) === membership.tenantSlug) ? destination : home
     const seedDestinationMemberships = () => {
       if (memberships.data) {
         queryClient.setQueryData(membershipQueryKey(principal, false), memberships.data, {
@@ -112,6 +113,7 @@ export function OrganizationSessionProvider({ children }: { children: ReactNode 
         throw new Error('The organization session did not match your choice')
       }
       await refreshUser(result)
+      if (review) setPendingTenantSlug(null)
       seedDestinationMemberships()
       rememberLastOrganization(principal, membership.tenantId)
       await navigate(target, { replace: true })

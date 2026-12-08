@@ -1,0 +1,56 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "operator-review-workspace-return",
+  "type": "fix",
+  "scope": "frontend",
+  "breaking": false,
+  "audiences": [
+    "operators"
+  ],
+  "summary": "Returns operators to the named organization request after selecting a workspace from an approval email.",
+  "userImpact": [
+    "An operator who signs in from an approval email can select an existing workspace and continue to the requested approval or decline confirmation."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "The host validates the destination, verifies the selected active membership, and evaluates the review permission in the refreshed session."
+  ],
+  "documentation": [
+    "The existing operator confirmation flow accepts previously issued review links."
+  ],
+  "knownLimitations": [],
+  "rollback": [
+    "Redeploy the prior compatible frontend."
+  ],
+  "validation": [
+    "Chromium exercises an operator and a member opening the same named review destination through workspace selection."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.22.0",
+      "newVersion": "0.22.1",
+      "impact": "patch"
+    }
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "documentation-maintainers",
+    "pages": [],
+    "reason": "The fix restores the existing operator email instructions and preserves their confirmation step."
+  }
+}

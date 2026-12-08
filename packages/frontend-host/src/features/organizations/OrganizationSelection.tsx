@@ -86,7 +86,7 @@ export function OrganizationSelection({ onboardingPath }: { onboardingPath?: str
 
   function choose(organization: OrganizationMembership) {
     setError('')
-    void openOrganization(organization).catch(() =>
+    void openOrganization(organization, destination).catch(() =>
       setError('Could not open this organization. Try again or choose another organization.'),
     )
   }
