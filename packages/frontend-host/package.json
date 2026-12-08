@@ -1,6 +1,6 @@
 {
   "name": "@enterpriseglue/frontend-host",
-  "version": "0.23.1",
+  "version": "0.23.2",
   "description": "OSS frontend host for EnterpriseGlue — routes, enterprise loader, extension registry, and feature components",
   "license": "Apache-2.0",
   "repository": {
@@ -80,8 +80,8 @@
     "react-is": "19.2.6",
     "react-loading-skeleton": "^3.5.0",
     "react-pro-sidebar": "^1.1.0",
-    "react-router": "7.18.3",
-    "react-router-dom": "7.18.3",
+    "react-router": "7.18.5",
+    "react-router-dom": "7.18.5",
     "react-split-pane": "^3.2.0",
     "svg2pdf.js": "^2.7.0",
     "tailwind-merge": "^3.4.0",

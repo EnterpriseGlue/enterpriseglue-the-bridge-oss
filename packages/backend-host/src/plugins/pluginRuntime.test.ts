@@ -349,7 +349,7 @@ describe('PluginHostRuntimeV1', () => {
       hostVersion: '0.16.0',
       sdkVersion: '0.3.1',
       sharedFrontend: {
-        router: '7.18.3',
+        router: '7.18.5',
         pluginSdk: '0.3.1',
       },
       supportWindow: {

@@ -403,14 +403,19 @@ describe('resolvePluginSetV1', () => {
     expect(runtime.issues[0]?.code).toBe('incompatible_shared_runtime');
   });
 
-  it('accepts a plugin built against 7.18.2 on the patched 7.18.3 router host', () => {
+  it.each([
+    ['7.18.2', '7.18.3'],
+    ['7.18.2', '7.18.5'],
+    ['7.18.3', '7.18.5'],
+    ['7.18.5', '7.18.5'],
+  ])('accepts a plugin built against %s on a compatible %s router host', (pluginRouter, hostRouter) => {
     const plugin = manifest('io.enterpriseglue.router-compatibility');
     const shared = plugin.deployment.frontend!.shared;
     const patchedHost = host({
-      sharedFrontend: { ...host().sharedFrontend, router: '7.18.3' },
+      sharedFrontend: { ...host().sharedFrontend, router: hostRouter },
     });
 
-    shared.router = '7.18.2';
+    shared.router = pluginRouter;
     expect(resolvePluginSetV1([plugin], patchedHost).compatible).toBe(true);
 
     shared.router = '7.18.1';
@@ -418,7 +423,7 @@ describe('resolvePluginSetV1', () => {
       'incompatible_shared_runtime',
     );
 
-    shared.router = '7.18.3';
+    shared.router = hostRouter;
     const oldHost = host({
       sharedFrontend: { ...patchedHost.sharedFrontend, router: '7.18.2' },
     });

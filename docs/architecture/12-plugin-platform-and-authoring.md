@@ -222,8 +222,8 @@ The host exposes a safe, no-store capability projection to deployment administra
 supported protocol and SDK lines, exact shared frontend runtime, named permissions, slots, events,
 egress-policy identifiers, and trusted publishers. It does not expose credentials, destinations,
 tenant/resource identifiers, customer content, or plugin payloads.
-The host with React Router 7.18.3 also accepts plugins declaring 7.18.2 for the shared router.
-Both use the host's patched router at runtime.
+The host with React Router 7.18.5 accepts plugins declaring 7.18.2, 7.18.3, or 7.18.5 for the shared router.
+These plugins use the host's patched router at runtime.
 
 ### Fine-grained authorization contract
 
