@@ -2,7 +2,7 @@ import { ReactNode, useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { InlineLoading, SkeletonText } from '@carbon/react';
 import { useOptionalOrganizationSession } from '../../features/organizations/OrganizationSession';
-import { isOrganizationSelectionPath, ORGANIZATION_SELECTION_PATH } from '../../features/organizations/organizationPaths';
+import { isOrganizationReviewPath, isOrganizationSelectionPath, ORGANIZATION_SELECTION_PATH } from '../../features/organizations/organizationPaths';
 import { useAuth } from '../hooks/useAuth';
 import { apiClient } from '../../shared/api/client';
 import { isMultiTenantEnabled } from '../../enterprise/extensionRegistry';
@@ -111,8 +111,10 @@ export function ProtectedRoute({ children, requireAdmin = false, requiredPlatfor
     return <Navigate to={loginPath} replace state={{ from: location }} />;
   }
 
-  if (organization && tenantSlug && !organizationMatch) {
-    const destination = `${location.pathname}${location.search}${location.hash}`;
+  const destination = `${location.pathname}${location.search}${location.hash}`;
+  const reviewNeedsWorkspace = sessionTenant?.id === null && isOrganizationReviewPath(destination)
+    && !hasPlatformPermission(permissions, 'platform:tenants:manage');
+  if (organization && ((tenantSlug && !organizationMatch) || reviewNeedsWorkspace)) {
     return <Navigate to={ORGANIZATION_SELECTION_PATH} state={{ destination }} replace />;
   }
 

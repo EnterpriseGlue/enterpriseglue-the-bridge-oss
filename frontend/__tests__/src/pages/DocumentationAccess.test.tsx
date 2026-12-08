@@ -12,8 +12,13 @@ vi.mock('@src/shared/api/client', () => ({ apiClient: { get: vi.fn(), post: vi.f
 vi.mock('@src/shared/hooks/useAuth', () => ({ useAuth: vi.fn() }));
 vi.mock('@src/shared/components/PublicAuthShell', () => ({ default: ({ title, description, children }: { title: string; description: string; children: React.ReactNode }) => <><h1>{title}</h1><p>{description}</p>{children}</> }));
 vi.mock('@src/enterprise/extensionRegistry', () => ({ isMultiTenantEnabled: () => false }));
+const reader = {
+  id: 'reader', email: 'reader@example.test', platformRole: 'user' as const,
+  isActive: true, isEmailVerified: true, mustResetPassword: false, createdAt: 1,
+};
+const auth = vi.mocked(useAuth, { partial: true });
 const browserRequest = `?state=${'s'.repeat(43)}&challenge=${'c'.repeat(43)}`;
-beforeEach(() => { vi.clearAllMocks(); sessionStorage.clear(); vi.mocked(apiClient.get).mockResolvedValue([{ id: 'google', displayName: 'Google', protocol: 'oidc' }]); vi.mocked(apiClient.post).mockResolvedValue({}); vi.mocked(useAuth).mockReturnValue({ isAuthenticated: false, isLoading: false } as ReturnType<typeof useAuth>); });
+beforeEach(() => { vi.clearAllMocks(); sessionStorage.clear(); vi.mocked(apiClient.get).mockResolvedValue([{ id: 'google', displayName: 'Google', protocol: 'oidc' }]); vi.mocked(apiClient.post).mockResolvedValue({}); auth.mockReturnValue({ isAuthenticated: false, isLoading: false }); });
 describe('documentation-only account entry', () => {
   it('offers existing account methods without requesting organization provisioning', async () => {
     render(<MemoryRouter initialEntries={[`/documentation/access${browserRequest}`]}><DocumentationAccess /></MemoryRouter>);
@@ -33,9 +38,7 @@ describe('documentation-only account entry', () => {
   });
   it('starts the subscriber handoff from the configured origin for a verified signed-in reader', async () => {
     vi.mocked(apiClient.get).mockResolvedValue({ documentationOrigin: 'https://docs.staging.enterpriseglue.ai' });
-    vi.mocked(useAuth).mockReturnValue({ isAuthenticated: true, isLoading: false,
-      user: { isEmailVerified: true, mustResetPassword: false },
-    } as ReturnType<typeof useAuth>);
+    auth.mockReturnValue({ isAuthenticated: true, isLoading: false, user: reader });
     render(<MemoryRouter initialEntries={['/documentation/access']}><DocumentationAccess /></MemoryRouter>);
     expect(await screen.findByRole('link', { name: 'Open documentation' })).toHaveAttribute('href',
       'https://docs.staging.enterpriseglue.ai/?account=1');
@@ -46,10 +49,7 @@ describe('documentation-only account entry', () => {
     { path: '/cloud/onboarding', allowed: false, visible: false },
   ])('shows a separate organization action only for a registered, authorized route ($visible)', async ({ path, allowed, visible }) => {
     vi.mocked(apiClient.get).mockResolvedValue({ documentationOrigin: 'https://docs.staging.enterpriseglue.ai' });
-    vi.mocked(useAuth, { partial: true, deep: true }).mockReturnValue({ isAuthenticated: true, isLoading: false,
-      user: { isEmailVerified: true, email: 'reader@example.test' },
-      hasPlatformPermission: () => allowed,
-    });
+    auth.mockReturnValue({ isAuthenticated: true, isLoading: false, user: reader, hasPlatformPermission: () => allowed });
     render(<MemoryRouter initialEntries={['/documentation/access?view=account']}><DocumentationAccess onboardingPath={path} /></MemoryRouter>);
     await screen.findByRole('link', { name: 'Back to documentation' });
     const action = screen.queryByRole('link', { name: 'Request an organization' });

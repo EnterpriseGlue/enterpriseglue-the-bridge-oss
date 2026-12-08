@@ -20,6 +20,10 @@ export function isOrganizationRequestPath(path: string) {
   return Boolean(match && (match[1] === 'organizations/requests' || !match[3]))
 }
 
+export function isOrganizationReviewPath(path: string) {
+  return path.startsWith('/cloud/organizations/requests?') && isOrganizationRequestPath(path)
+}
+
 export function safeOrganizationDestination(path: unknown) {
   if (typeof path !== 'string') return undefined
   const safe = toSafeInternalPath(path, '/')
