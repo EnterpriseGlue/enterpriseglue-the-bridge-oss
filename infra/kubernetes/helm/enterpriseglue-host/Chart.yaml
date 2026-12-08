@@ -2,8 +2,8 @@ apiVersion: v2
 name: enterpriseglue-host
 description: Cloud-neutral production topology for the EnterpriseGlue OSS host
 type: application
-version: 0.1.100
-appVersion: "0.42.0"
+version: 0.1.101
+appVersion: "0.42.1"
 kubeVersion: ">=1.29.0-0"
 annotations:
   enterpriseglue.io/api-config-bundle-contract: v2
