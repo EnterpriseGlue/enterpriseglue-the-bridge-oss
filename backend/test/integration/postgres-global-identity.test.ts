@@ -131,6 +131,7 @@ describe('verified global OIDC callback and renewable sessions under forced Post
     runtime=build(runtimeName);await runtime.initialize();assertPostgresContextBoundary(runtime);database.current=runtime;
     vi.stubGlobal('fetch',protocol.fetch.bind(protocol));
     app = express();
+    app.set('trust proxy', 'loopback');
     app.use(express.json(), express.urlencoded({ extended: false }));
     installBrowserRequestProtection(app);
     app.use(identityRoutes);app.use(refreshRoutes);app.use(tenantRoutes);app.use(cloudEmailRoutes);app.use(loginRoutes);
@@ -811,9 +812,14 @@ describe('verified global OIDC callback and renewable sessions under forced Post
     const sent = await browser.post('/api/auth/cloud-signup/email/request').send({ email });
     expect(sent.status, sent.body.error).toBe(202);
     const url = new URL(vi.mocked(sendEmailWithConfig).mock.lastCall![4]!.split('\n')[1]!);
-    expect((await browser.get(`${url.pathname}${url.search}`)).status).toBe(302);
+    const redirect = await browser.get(`${url.pathname}${url.search}`)
+      .set('X-Forwarded-For', '192.0.2.10').expect(302);
+    const browserToken = redirect.get(XSRF_HEADER_NAME)!;
+    const bootstrap = await browser.get('/api/csrf-token').set('X-Forwarded-For', '192.0.2.11').expect(200);
+    expect(bootstrap.body.csrfToken).toBe(browserToken);
     expect((await browser.post('/api/auth/cloud-signup/email/complete').send({})).status).toBe(403);
-    const signedIn = await browserPost(browser, '/api/auth/cloud-signup/email/complete');
+    const signedIn = await browser.post('/api/auth/cloud-signup/email/complete')
+      .set('X-Forwarded-For', '192.0.2.12').set(XSRF_HEADER_NAME, browserToken).send({});
     expect(signedIn.status, signedIn.body.error).toBe(201);
     const probe = await browser.get('/cloud-probe');
     expect(probe.status, probe.body.error).toBe(200);
