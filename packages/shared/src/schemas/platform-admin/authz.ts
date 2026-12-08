@@ -460,6 +460,32 @@ export const RoleAssignmentSchema = z.object({
   updatedAt: z.number(),
 });
 
+const EngineAccessPersonSchema = z.object({
+  id: z.string(), name: z.string(), email: z.string().nullable(),
+});
+
+export const EngineAccessDirectorySchema = z.object({
+  owner: EngineAccessPersonSchema.nullable(),
+  delegate: EngineAccessPersonSchema.nullable(),
+  canEdit: z.boolean(),
+  canViewDirectory: z.boolean(),
+  manualAccessReason: z.string().nullable(),
+  roles: z.array(RoleDetailSchema.extend({ grantable: z.boolean(), machineEligible: z.boolean() })),
+  assignments: z.array(RoleAssignmentSchema.extend({ userId: z.string().nullable(), editable: z.boolean() })),
+  groupMembers: z.array(EngineAccessPersonSchema.extend({ groupId: z.string() })),
+  activity: z.array(z.object({ id: z.string(), action: z.string(), at: z.number(), actor: z.string().nullable() })).nullable(),
+});
+
+export const EngineDirectRolesSchema = z.object({
+  principalType: AuthzPrincipalTypeSchema,
+  principalId: z.string().trim().min(1),
+  expected: z.array(z.object({ id: z.string().min(1), updatedAt: z.number() })).max(1000),
+  roleIds: z.array(z.string().min(1)).max(1000),
+}).strict();
+
+export type EngineAccessDirectory = z.infer<typeof EngineAccessDirectorySchema>;
+export type EngineDirectRoles = z.infer<typeof EngineDirectRolesSchema>;
+
 export const RoleAssignmentCreateSchema = z.object({
   principalType: AuthzPrincipalTypeSchema,
   principalId: z.string().min(1),

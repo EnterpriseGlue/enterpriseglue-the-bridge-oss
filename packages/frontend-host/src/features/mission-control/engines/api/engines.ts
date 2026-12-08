@@ -294,10 +294,10 @@ export async function updateEngineMemberRole(
   )
 }
 
-export async function assignEngineDelegate(engineId: string, email: string | null): Promise<void> {
+export async function assignEngineDelegate(engineId: string, email: string | null, reason?: string, expected?: {ownerId:string|null; delegateId:string|null}): Promise<void> {
   await apiClient.post<void>(
     `/engines-api/engines/${encodeURIComponent(engineId)}/delegate`,
-    { email },
+    { email, ...(reason ? { reason } : {}), ...(expected ? { expected } : {}) },
     { credentials: 'include' },
   )
 }

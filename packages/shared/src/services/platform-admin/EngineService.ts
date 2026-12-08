@@ -289,49 +289,51 @@ export class EngineService {
   /**
    * Assign a delegate to an engine (owner only)
    */
-  async assignDelegate(engineId: string, delegateId: string | null): Promise<void> {
-    const dataSource = await getDataSource();
-    const engineRepo = dataSource.getRepository(Engine);
-    const engine = await engineRepo.findOne({
-      where: { id: engineId },
-      select: ['id', 'ownerId', 'delegateId', 'tenantId', 'createdAt', 'updatedAt'],
-    });
-    if (!engine) {
-      throw new Error('Engine not found');
-    }
-
-    await engineRepo.update({ id: engineId }, { delegateId, updatedAt: Date.now() });
-    await this.syncManagedEngineGovernanceAssignments(dataSource, {
-      ...engine,
-      delegateId,
-      updatedAt: Date.now(),
-    });
+  async assignDelegate(
+    engineId: string,
+    delegateId: string | null,
+    tenantId?: string,
+    expected?: { ownerId: string | null; delegateId: string | null },
+  ): Promise<void> {
+    await this.changeGovernance(engineId, 'delegate', delegateId, tenantId, expected);
   }
 
-  /**
-   * Transfer engine ownership (owner only)
-   */
-  async transferOwnership(engineId: string, newOwnerId: string): Promise<void> {
-    const dataSource = await getDataSource();
-    const engineRepo = dataSource.getRepository(Engine);
-    const engine = await engineRepo.findOne({
-      where: { id: engineId },
-      select: ['id', 'ownerId', 'delegateId', 'tenantId', 'createdAt', 'updatedAt'],
-    });
-    if (!engine) {
-      throw new Error('Engine not found');
-    }
+  async transferOwnership(
+    engineId: string,
+    newOwnerId: string,
+    tenantId?: string,
+    expected?: { ownerId: string | null; delegateId: string | null },
+  ): Promise<void> {
+    await this.changeGovernance(engineId, 'owner', newOwnerId, tenantId, expected);
+  }
 
-    await engineRepo.update({ id: engineId }, { 
-      ownerId: newOwnerId, 
-      delegateId: null,
-      updatedAt: Date.now() 
-    });
-    await this.syncManagedEngineGovernanceAssignments(dataSource, {
-      ...engine,
-      ownerId: newOwnerId,
-      delegateId: null,
-      updatedAt: Date.now(),
+  private async changeGovernance(
+    engineId: string,
+    slot: 'owner' | 'delegate',
+    userId: string | null,
+    tenantId?: string,
+    expected?: { ownerId: string | null; delegateId: string | null },
+  ): Promise<void> {
+    const db = await getDataSource();
+    await db.transaction('SERIALIZABLE', async (manager) => {
+      const repo = manager.getRepository(Engine);
+      const engine = await repo.findOne({
+        where: tenantId ? engineTenancyVisibilityWhere({ id: engineId }, tenantId) : { id: engineId },
+        select: ['id', 'ownerId', 'delegateId', 'tenantId', 'createdAt', 'updatedAt'],
+      });
+      if (!engine) throw Errors.notFound('Engine');
+      if (expected && (expected.ownerId !== engine.ownerId || expected.delegateId !== engine.delegateId)) {
+        throw Errors.conflict('Ownership changed. Reopen this engine to review the current appointments.');
+      }
+      if (userId && !(await manager.getRepository(User).findOne({ where: { id: userId }, select: ['id'] })))
+        throw Errors.notFound('User');
+      if (slot === 'delegate' && userId && userId === engine.ownerId)
+        throw Errors.badRequest('Choose a delegate other than the accountable owner.');
+      if ((slot === 'owner' ? engine.ownerId : engine.delegateId) === userId) return;
+      const update = slot === 'owner' ? { ownerId: userId, delegateId: null } : { delegateId: userId };
+      const updatedAt = Date.now();
+      await repo.update({ id: engine.id }, { ...update, updatedAt });
+      await this.syncManagedEngineGovernanceAssignments(manager, { ...engine, ...update, updatedAt });
     });
   }
 

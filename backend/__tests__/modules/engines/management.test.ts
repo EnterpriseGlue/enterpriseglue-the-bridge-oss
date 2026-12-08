@@ -609,7 +609,7 @@ describe('engines management routes', () => {
       resourceType: 'engine',
       resourceId: 'e1',
     }));
-    expect(engineService.assignDelegate).toHaveBeenCalledWith('e1', 'delegate-1');
+    expect(engineService.assignDelegate).toHaveBeenCalledWith('e1', 'delegate-1', 'tenant-default', undefined);
   });
 
   it('transfers ownership through scoped ownership-transfer permission without legacy owner role', async () => {
@@ -638,7 +638,7 @@ describe('engines management routes', () => {
       resourceType: 'engine',
       resourceId: 'e1',
     }));
-    expect(engineService.transferOwnership).toHaveBeenCalledWith('e1', 'new-owner-1');
+    expect(engineService.transferOwnership).toHaveBeenCalledWith('e1', 'new-owner-1', 'tenant-default', undefined);
   });
 
   it('creates an invitation for a non-existent engine user', async () => {

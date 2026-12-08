@@ -163,11 +163,17 @@ export const UpdateEngineMemberRoleRequest = z.object({
   role: z.enum(['operator', 'deployer']),
 });
 
+export const ExpectedEngineGovernance = z.object({ ownerId: z.string().nullable(), delegateId: z.string().nullable() });
+
 export const AssignDelegateRequest = z.object({
+  reason: z.string().trim().min(1).optional(),
+  expected: ExpectedEngineGovernance.optional(),
   email: z.string().email().nullable(),
 });
 
 export const TransferEngineOwnershipRequest = z.object({
+  reason: z.string().trim().min(1).optional(),
+  expected: ExpectedEngineGovernance.optional(),
   newOwnerEmail: z.string().email(),
 });
 

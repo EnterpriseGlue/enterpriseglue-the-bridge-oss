@@ -22,7 +22,7 @@ vi.mock('@enterpriseglue/shared/db/data-source.js', () => ({ getDataSource: vi.f
 vi.mock('@enterpriseglue/shared/middleware/auth.js', () => ({
   requireAuth: (req: express.Request, _res: express.Response, next: express.NextFunction) => {
     const userId = req.get('x-fixture-actor') === 'owner' ? 'owner' : 'member';
-    req.user = { userId, type: 'access', platformRole: 'user' };
+    req.user = { userId, principalType: 'user', principalId: userId, email: `${userId}@example.test`, type: 'access', platformRole: 'user' };
     req.tenant = { tenantId: 'alpha', tenantSlug: 'alpha' };
     runWithTenantDatabaseContext({ tenantId: 'alpha', tenantSlug: 'alpha' }, next);
   },
@@ -36,7 +36,7 @@ const disposable = process.env.SESSION_RACE_DISPOSABLE_POSTGRES === 'true' && Bo
 const env = (name: string) => process.env[`MIGRATION_TEST_POSTGRES_${name}`] || process.env[`POSTGRES_${name}`];
 const connection = { type: 'postgres' as const, host: env('HOST'), port: Number(env('PORT')) };
 const credentials = { username: env('USER'), password: env('PASSWORD') };
-const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
+const suffix = randomUUID().replace(/-/g, '').slice(0, 12);
 const database = `dashboard_${suffix}`;
 const role = `runtime_${suffix}`;
 const entities = [AuthzGroup, AuthzGroupMembership, File, PermissionGrant, Project, RbacRoleAssignment, User];

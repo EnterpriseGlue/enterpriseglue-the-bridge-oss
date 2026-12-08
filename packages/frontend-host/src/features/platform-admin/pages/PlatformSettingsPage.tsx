@@ -759,7 +759,10 @@ export default function PlatformSettingsPage({ section }: PlatformSettingsPagePr
     updateSettings.mutate({ inviteAllowedDomains: next } as any);
   };
 
-  if (isLoading) {
+  // The bundle editor owns its queries. Refreshing authority after an apply can
+  // reload general settings while the editor is displaying the reviewed result.
+  const requiresGeneralSettings = selectedSectionTab?.id !== 'configuration';
+  if (requiresGeneralSettings && isLoading) {
     return (
       <PageLayout
         style={{
@@ -795,7 +798,7 @@ export default function PlatformSettingsPage({ section }: PlatformSettingsPagePr
     );
   }
 
-  if (error) {
+  if (requiresGeneralSettings && error) {
     return (
       <PageLayout>
         <InlineNotification

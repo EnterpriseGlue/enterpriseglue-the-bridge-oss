@@ -1,6 +1,6 @@
 import { isMultiTenantEnabled } from '../../../enterprise/extensionRegistry'
 import React from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { safeRelativePath } from '../../../shared/utils/sanitize'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -37,7 +37,8 @@ import { getUiErrorMessage } from '../../../shared/api/apiErrorUtils'
 import { EngineAccessError, isEngineAccessError } from '../shared/components/EngineAccessError'
 import { apiClient } from '../../../shared/api/client'
 import { fetchList } from '../../../shared/api/fetchList';
-import EngineMembersModal from './components/EngineMembersModal'
+import { platformAdminApi } from '../../../api/platform-admin/admin'
+import { EngineAccessPage } from './components/EngineAccessPage'
 import EngineTenancyPanel from './components/EngineTenancyPanel'
 import CamundaNativeGrantMigrationPanel from './components/CamundaNativeGrantMigrationPanel'
 import EngineBackstopPanel from './components/EngineBackstopPanel'
@@ -416,7 +417,7 @@ export function getEngineActionPermissions(
   }
 }
 
-type EngineActionPermissions = ReturnType<typeof getEngineActionPermissions>
+export type EngineActionPermissions = ReturnType<typeof getEngineActionPermissions>
 type EngineInventory = AccessibleEngineSummary
 type EngineInventoryPresentation = {
   registrationSource?: string | null
@@ -1576,7 +1577,8 @@ export function buildEngineMutationPayload(
 }
 
 
-export default function Engines() {
+export default function Engines({ view = 'inventory' }: { view?: 'inventory' | 'access' }) {
+  const { engineId } = useParams<{ engineId: string }>()
   const location = useLocation() as any
   const navigate = useNavigate()
   const cloudWorkspace = isMultiTenantEnabled() && /^\/t\/[^/]+\//.test(location.pathname)
@@ -1584,6 +1586,8 @@ export default function Engines() {
   const { user, refreshUser, hasEnginePermission, permissions } = useAuth()
   const createEngineDecision = useActionDecision('engine.inventory.create', { type: 'platform' })
   const runtimeResourcesReadDecision = useActionDecision('platform.engine-sets.read', { type: 'platform' })
+  const platformAssignmentWrite = useActionDecision('platform.authz.assignments.create', {type:'platform'})
+  const governanceAccess = useActionDecision('platform.governance.engine-access.manage', {type:'platform'})
   const assignmentReadDecision = useActionDecision('platform.authz.assignments.read', { type: 'platform' })
   const platformSettingsQ = useQuery({
     queryKey: ['platform', 'sync-settings'],
@@ -1630,8 +1634,7 @@ export default function Engines() {
   const [metadataFilterId, setMetadataFilterId] = React.useState('')
 
   // Engine members panel state
-  const [membersOpen, setMembersOpen] = React.useState(false)
-  const [selectedEngine, setSelectedEngine] = React.useState<EngineInventory | null>(null)
+
 
   const dockerLoopbackSuggestion = React.useMemo(() => getDockerLoopbackSuggestion(String(form.baseUrl || '').trim()), [form.baseUrl])
 
@@ -1755,9 +1758,17 @@ export default function Engines() {
     const useServerActionAvailability = Boolean(
       engine?.id && permissions?.engines.find((item) => item.resourceId === engine.id)?.actionAvailability,
     )
-    return getEngineActionPermissions(engine, hasEnginePermission, hasEngineAction, useServerActionAvailability)
+    const actions = getEngineActionPermissions(engine, hasEnginePermission, hasEngineAction, useServerActionAvailability)
+    return { ...actions, canOpenMembers: actions.canOpenMembers || assignmentReadDecision.allowed || governanceAccess.allowed }
   }
 
+  const accessCatalog = useQuery({
+    queryKey: ['engines', 'access-catalog', engineSelectionScope(location.pathname, user)],
+    queryFn: () => platformAdminApi.getEnginesForGovernance({accessDirectory:'true'}),
+    enabled: governanceAccess.allowed,
+  })
+  const inventoryIds = new Set(rows.map(engine => engine.id))
+  const governanceEngines = (accessCatalog.data || []).filter(engine => !inventoryIds.has(engine.id) && engine.lifecycleStatus !== 'decommissioned')
   const editingActions = editing ? getActionsForEngine(editing) : null
   const isManagedCloudEngine = editing?.registrationSource === 'managed_workload'
   const isConfigLocked = Boolean(editing && isConfigLockedEngine(editing))
@@ -1862,11 +1873,10 @@ export default function Engines() {
     openEngineDetails(row)
   }
 
-  function openMembersPanel(engine: EngineInventory) {
+  function openMembersPanel(engine: Pick<EngineInventory,'id'>) {
     const permissions = getActionsForEngine(engine)
     if (!permissions.canOpenMembers) return
-    setSelectedEngine(engine)
-    setMembersOpen(true)
+    navigate({ pathname: `${encodeURIComponent(engine.id)}/access`, search: location.search })
   }
 
   function testEngine(engine: EngineInventory | null | undefined) {
@@ -1880,8 +1890,7 @@ export default function Engines() {
   }
 
   function closeMembersPanel() {
-    setMembersOpen(false)
-    setSelectedEngine(null)
+    navigate({ pathname: '../..', search: location.search }, { relative: 'path' })
   }
 
   const tableHeaders = React.useMemo(
@@ -1924,6 +1933,27 @@ export default function Engines() {
     permissions?.platform?.includes('platform:engine:create'),
   )
 
+  if (view === 'access') {
+    const engine = rows.find(row => row.id === engineId) || governanceEngines.find(row => row.id === engineId)
+    if (listQ.isLoading || (!engine && accessCatalog.isLoading)) {
+      return <PageLayout><InlineLoading description="Loading engine" /></PageLayout>
+    }
+    const actions = engine && getActionsForEngine(engine)
+    if (!engine || !actions?.canOpenMembers) {
+      return (
+        <PageLayout>
+          <Button kind="ghost" onClick={closeMembersPanel}>Engines</Button>
+          <p role="alert">This engine is unavailable or you do not have access.</p>
+        </PageLayout>
+      )
+    }
+    const scope = JSON.stringify(engineSelectionScope(location.pathname, user))
+    return (
+      <EngineAccessPage key={scope + engine.id} engine={engine} scope={scope} caps={actions}
+        manual={engineAccessAuthority !== 'sso_managed'} onBack={closeMembersPanel} />
+    )
+  }
+
   return (
     <PageLayout style={{ display: 'flex', flexDirection: 'column', gap: 'var(--spacing-5)', background: 'var(--color-bg-primary)', minHeight: '100vh' }}>
       <PageHeader
@@ -1933,6 +1963,13 @@ export default function Engines() {
         gradient={PAGE_GRADIENTS.blue}
       />
 
+      {governanceEngines.length > 0 && <section aria-label="Engine access administration" className="eg-access-directory">
+        <h2>Engine access administration</h2>
+        <p>You can manage access to these engines through platform governance.</p>
+        <table className="eg-access-people"><thead><tr><th>Engine</th><th>Actions</th></tr></thead><tbody>
+          {governanceEngines.map(engine => <tr key={engine.id}><td>{engine.name}</td><td><button className="eg-access-link" onClick={()=>openMembersPanel(engine)}>Manage access</button></td></tr>)}
+        </tbody></table>
+      </section>}
       {/* Access Error State */}
       {listQ.isError && (() => {
         const accessErr = isEngineAccessError(listQ.error)
@@ -1992,7 +2029,7 @@ export default function Engines() {
       )}
 
       {/* Empty State */}
-      {listQ.isSuccess && rows.length === 0 && (
+      {listQ.isSuccess && rows.length === 0 && governanceEngines.length === 0 && (
         <div style={{
           background: 'var(--color-bg-secondary)',
           border: '2px dashed var(--color-border-primary)',
@@ -2269,7 +2306,7 @@ export default function Engines() {
                                         <GuardedOverflowMenuItem
                                           itemText={engineAccessAuthority === 'sso_managed'
                                             ? 'View access'
-                                            : actions.canManageMembers || actions.canAddMembers || actions.canInviteMembers || actions.canUpdateMemberRoles || actions.canRemoveMembers || actions.canManageDelegate
+                                            : governanceAccess.allowed || platformAssignmentWrite.allowed || actions.canManageMembers || actions.canAddMembers || actions.canInviteMembers || actions.canUpdateMemberRoles || actions.canRemoveMembers || actions.canManageDelegate
                                               ? 'Manage access'
                                               : 'View access'}
                                           unavailableReason={membersUnavailableReason}
@@ -2308,25 +2345,6 @@ export default function Engines() {
           </DataTable>
         </TableContainer>
       )}
-
-      {/* Engine Members Panel - Using extracted component */}
-      <EngineMembersModal
-        open={membersOpen}
-        engine={selectedEngine}
-        canManage={selectedEngine ? getActionsForEngine(selectedEngine).canManageMembers : false}
-        engineAccessAuthority={engineAccessAuthority}
-        canViewMembers={selectedEngine ? getActionsForEngine(selectedEngine).canViewMembers : false}
-        canLookupMembers={selectedEngine ? getActionsForEngine(selectedEngine).canLookupMembers : false}
-        canInviteMembers={selectedEngine ? getActionsForEngine(selectedEngine).canInviteMembers : false}
-        canAddMembers={selectedEngine ? getActionsForEngine(selectedEngine).canAddMembers : false}
-        canUpdateMemberRoles={selectedEngine ? getActionsForEngine(selectedEngine).canUpdateMemberRoles : false}
-        canRemoveMembers={selectedEngine ? getActionsForEngine(selectedEngine).canRemoveMembers : false}
-        canManageDelegate={selectedEngine ? getActionsForEngine(selectedEngine).canManageDelegate : false}
-        canViewProjectAccess={selectedEngine ? getActionsForEngine(selectedEngine).canViewProjectAccess : false}
-        canApproveProjectAccess={selectedEngine ? getActionsForEngine(selectedEngine).canApproveProjectAccess : false}
-        canDenyProjectAccess={selectedEngine ? getActionsForEngine(selectedEngine).canDenyProjectAccess : false}
-        onClose={closeMembersPanel}
-      />
 
       <FormModal
         open={engineModal.isOpen}
@@ -2381,6 +2399,7 @@ export default function Engines() {
         {editing?.type === 'camunda7' && <CamundaNativeGrantMigrationPanel engineId={editing.id} />}
         {editing && isEngineBackstopNativeAuthorizationEngineType(editing.type) && editing.lifecycleStatus === 'active' && <EngineBackstopPanel engineId={editing.id} connectionMode={editing.connectionMode || 'direct'} />}
         {editing && engineDetailSections.includes('access') && (
+          <><Button kind="tertiary" size="sm" onClick={()=>{ engineModal.closeModal(); openMembersPanel(editing) }}>Open engine access</Button>
           <EngineAccessSection
             assignments={accessAssignmentsQ.data || []}
             assignmentsError={accessAssignmentsQ.error}
@@ -2400,7 +2419,7 @@ export default function Engines() {
             runtimeAssignmentsError={runtimeAssignmentsQ.error}
             runtimeAssignmentsLoading={runtimeAssignmentsQ.isLoading}
             canViewRuntimeAssignments={assignmentReadDecision.allowed}
-          />
+          /></>
         )}
         {editing && engineDetailSections.includes('deployment') && (
           <EngineDeploymentSection
