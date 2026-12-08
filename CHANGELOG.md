@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.42.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.41.1...v0.42.0) (2026-12-08)
+
+
+### Features
+
+* **engine-access:** manage engine access by person and task ([40ce182](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/40ce182ca42a90cc7c2879a2b5fbae185d185d44))
+* **engine-access:** manage per-engine people, roles and ownership ([dbbb5c2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/dbbb5c2b0451a962a1aaa83f9da96cc10059a342))
+
+
+### Bug Fixes
+
+* **engine-access:** open people through a guarded engine route ([2e9e28c](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/2e9e28c1237039d2ab420be3521ae08e89ce3378))
+* **frontend:** return operators to the named review after workspace selection ([ac80ac3](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/ac80ac392592a7f66370e72db11f3eb81983c905))
+* **frontend:** return operators to the named review after workspace selection ([890c754](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/890c7544eca3b6df9e9a48223c71f6c6228ca120))
+* **governance:** retain apply confirmations and align mobile dashboard access ([860d77c](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/860d77cd3844822503ed3a48190766c4bc3485bf))
+
 ## [0.41.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.41.0...v0.41.1) (2026-12-07)
 
 ### Changes
