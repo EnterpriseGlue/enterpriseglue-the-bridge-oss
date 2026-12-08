@@ -1,9 +1,13 @@
+import { randomBytes } from 'node:crypto';
 import type express from 'express';
 import { doubleCsrf } from 'csrf-csrf';
 import { config, shouldUseSecureCookies } from '@enterpriseglue/shared/config/index.js';
 import { XSRF_COOKIE_NAME, XSRF_HEADER_NAME } from '@enterpriseglue/shared/utils/xsrf.js';
 
 export function installBrowserRequestProtection(app: express.Express): void {
+  const secure = shouldUseSecureCookies();
+  const emailBrowserCookie = secure ? '__Host-eg-email-browser' : 'eg-email-browser';
+
   app.use((req, res, next) => {
     const cookieHeader = req.headers.cookie;
     const cookies = new Map<string, string>();
@@ -26,6 +30,20 @@ export function installBrowserRequestProtection(app: express.Express): void {
 
     req.cookies = Object.setPrototypeOf(Object.fromEntries(cookies), null);
     res.locals.duplicateXsrfCookie = duplicateXsrfCookie;
+
+    // The verification redirect and confirmation POST can reach different proxies.
+    // Bind anonymous requests to this browser until an authenticated session takes over.
+    if (!req.cookies.refreshToken && !req.cookies.accessToken) {
+      const existing = req.cookies[emailBrowserCookie];
+      let browserId = /^[a-f0-9]{64}$/.test(existing ?? '') ? existing : undefined;
+      if (req.method === 'GET' && /^\/api\/auth\/cloud-signup\/email\/verify\/?$/i.test(req.path)) {
+        browserId ??= randomBytes(32).toString('hex');
+        res.cookie(emailBrowserCookie, browserId, {
+          httpOnly: true, secure, sameSite: 'lax', path: '/', maxAge: 15 * 60 * 1000,
+        });
+      }
+      if (browserId) res.locals.xsrfSessionIdentifier = 'email-browser:' + browserId;
+    }
     next();
   });
 
@@ -36,7 +54,7 @@ export function installBrowserRequestProtection(app: express.Express): void {
     cookieOptions: {
       httpOnly: false, // Only this signed token cookie is readable by the frontend.
       domain: config.xsrfCookieDomain,
-      secure: shouldUseSecureCookies(),
+      secure,
       sameSite: 'lax',
       path: '/',
     },

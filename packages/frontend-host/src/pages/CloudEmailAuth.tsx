@@ -110,8 +110,15 @@ export default function CloudEmailAuth() {
       await apiClient.post('/api/auth/cloud-signup/email/complete', {});
       if (supported) setEmailSignedIn(true);
       else window.location.assign(accountDestination(documentation));
-    } catch {
-      setError('Your email link is invalid or has expired. Request a new link.');
+    } catch (failure) {
+      const { status, message } = parseApiError(failure);
+      if (status === 401) {
+        setError('Your email link is invalid or has expired. Request a new link.');
+      } else if (status === 403 && message === 'Invalid CSRF token') {
+        setError('We could not verify this browser. Reopen the link from your email and try again.');
+      } else {
+        setError('We could not finish signing you in. Please try again.');
+      }
     } finally { setBusy(false); }
   }
 

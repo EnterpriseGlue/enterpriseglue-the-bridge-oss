@@ -3,9 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CloudEmailAuth from '@src/pages/CloudEmailAuth';
-import { apiClient } from '@src/shared/api/client';
+import { ApiError, apiClient } from '@src/shared/api/client';
 
-vi.mock('@src/shared/api/client', () => ({ apiClient: { get: vi.fn().mockResolvedValue({ siteKey: null }), post: vi.fn() } }));
+vi.mock('@src/shared/api/client', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@src/shared/api/client')>(),
+  apiClient: { get: vi.fn().mockResolvedValue({ siteKey: null }), post: vi.fn() },
+}));
 const webauthn = vi.hoisted(() => ({ supported: true, register: vi.fn(), authenticate: vi.fn() }));
 vi.mock('@src/shared/auth/cloudWebAuthn', () => ({
   browserSupportsWebAuthn: () => webauthn.supported,
@@ -69,6 +72,18 @@ describe('Cloud email-and-passkey account page', () => {
     await user.click(screen.getByRole('button', { name: 'Sign in with email' }));
     expect(apiClient.post).toHaveBeenCalledExactlyOnceWith('/api/auth/cloud-signup/email/complete', {});
     expect(webauthn.register).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [401, 'Invalid proof', 'Your email link is invalid or has expired. Request a new link.'],
+    [403, 'Invalid CSRF token', 'We could not verify this browser. Reopen the link from your email and try again.'],
+    [503, 'Unavailable', 'We could not finish signing you in. Please try again.'],
+  ] as const)('explains a %i email confirmation failure', async (status, error, expected) => {
+    vi.mocked(apiClient.post).mockRejectedValueOnce(new ApiError(status, 'Error', JSON.stringify({ error })));
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={['/signup/email/continue']}><CloudEmailAuth /></MemoryRouter>);
+    await user.click(screen.getByRole('button', { name: 'Sign in with email' }));
+    expect(await screen.findByText(expected)).toBeInTheDocument();
   });
 
   it('offers a passkey after email sign-in and allows continuing without enrollment', async () => {
