@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.42.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.42.0...v0.42.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **deps:** patch router, sanitization and process tooling advisories ([b8bbed6](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/b8bbed66188654b7e009a1db8e2c75100ffddfc0))
+* **deps:** patch router, sanitization and process tooling advisories ([78e0606](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/78e0606a7311c0aee5610bfa5dab5a24943f80f9))
+
 ## [0.42.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.41.1...v0.42.0) (2026-12-08)
 
 ### Changes
