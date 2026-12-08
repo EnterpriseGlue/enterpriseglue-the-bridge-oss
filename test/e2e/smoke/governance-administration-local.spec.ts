@@ -1,6 +1,6 @@
 import { expect, request as playwrightRequest, test, type APIResponse, type Locator, type Page } from '@playwright/test';
 import { captureManualScreenshot } from '../utils/manualScreenshots';
-import { getE2ECredentials, hasE2ECredentials } from '../utils/credentials';
+import { getE2ECredentials, getE2EFineGrainedFixture, hasE2ECredentials } from '../utils/credentials';
 
 const shouldSkip = !hasE2ECredentials();
 const apiBaseUrl = process.env.E2E_API_BASE_URL || 'http://localhost:8787';
@@ -11,9 +11,8 @@ async function responseJson<T>(response: APIResponse, operation: string): Promis
   return body as T;
 }
 
-async function loginAsSeededAdministrator(page: Page) {
+async function loginWithCredentials(page: Page, { email, password }: ReturnType<typeof getE2ECredentials>) {
   page.setDefaultTimeout(15_000);
-  const { email, password } = getE2ECredentials();
   if (!email || !password) throw new Error('Missing E2E credentials');
   await page.goto('/login?local=1');
   await page.getByLabel(/email/i).fill(email);
@@ -21,6 +20,10 @@ async function loginAsSeededAdministrator(page: Page) {
   await page.getByRole('button', { name: 'Log in', exact: true }).click();
   await expect(page.getByRole('heading', { name: /dashboard/i })).toBeVisible();
   return { email };
+}
+
+function loginAsSeededAdministrator(page: Page) {
+  return loginWithCredentials(page, getE2ECredentials());
 }
 
 async function csrfToken(page: Page) {
@@ -302,6 +305,8 @@ test.describe.serial('Governance administration with the real local API', () => 
     await page.getByRole('button', { name: 'Preview changes' }).click();
     await expect(page.getByText('Preview valid')).toBeVisible();
     await page.getByRole('button', { name: 'Apply exact preview' }).click();
+    await expect(page.getByLabel('Configuration bundle JSON')).toHaveValue(JSON.stringify(bundle, null, 2));
+    await expect(page.getByRole('strong').filter({ hasText: bundleKey })).toBeVisible();
     await expect(page.getByText('Configuration applied')).toBeVisible();
     await captureManualScreenshot(page, '258-platform-configuration-applied-real-desktop.jpg');
 
@@ -346,16 +351,13 @@ test.describe.serial('Governance administration with the real local API', () => 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(() => window.scrollTo(0, 0));
     const mobileControls = await page.locator('.eg-dashboard-controls').boundingBox();
-    const mobileRuntimeNotice = await page.locator('.cds--inline-notification').filter({ hasText: 'Showing the processes you can access' }).boundingBox();
+    await expect(page.getByText('Showing the processes you can access', { exact: true })).toHaveCount(0);
     const mobileKpiTiles = page.locator('.eg-dashboard-tile');
     const firstMobileKpi = await mobileKpiTiles.nth(0).boundingBox();
     const secondMobileKpi = await mobileKpiTiles.nth(1).boundingBox();
     expect(mobileControls).not.toBeNull();
-    expect(mobileRuntimeNotice).not.toBeNull();
     expect(firstMobileKpi).not.toBeNull();
     expect(secondMobileKpi).not.toBeNull();
-    expect(Math.abs(mobileRuntimeNotice!.x - mobileControls!.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(mobileRuntimeNotice!.width - mobileControls!.width)).toBeLessThanOrEqual(1);
     expect(Math.abs(firstMobileKpi!.x - mobileControls!.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(firstMobileKpi!.width - mobileControls!.width)).toBeLessThanOrEqual(1);
     expect(secondMobileKpi!.y).toBeGreaterThanOrEqual(firstMobileKpi!.y + firstMobileKpi!.height);
@@ -382,5 +384,27 @@ test.describe.serial('Governance administration with the real local API', () => 
 
     const removed = await page.request.delete(`/starbase-api/projects/${project.id}`, mutationOptions(token));
     expect(removed.status()).toBe(204);
+  });
+
+  test('aligns the mobile dashboard notice for a person with scoped process access @governance-admin-e2e', async ({ page }) => {
+    const fixture = getE2EFineGrainedFixture();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await loginWithCredentials(page, {
+      email: fixture.runtimeScopedEmail,
+      password: fixture.runtimeScopedPassword,
+    });
+    const context = await responseJson<{ runtimeScopedEngineIds: string[] }>(
+      await page.request.get('/api/dashboard/context'), 'read scoped dashboard context',
+    );
+    expect(context.runtimeScopedEngineIds).toContain(fixture.runtimeScopedEngineId);
+
+    const notice = page.locator('.cds--inline-notification').filter({ hasText: 'Showing the processes you can access' });
+    const controls = page.getByRole('group', { name: 'Process activity filters' });
+    await expect(notice).toBeVisible();
+    await expect(controls).toBeVisible();
+    const [noticeBox, controlsBox] = await Promise.all([notice.boundingBox(), controls.boundingBox()]);
+    expect(Math.abs(noticeBox!.x - controlsBox!.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(noticeBox!.width - controlsBox!.width)).toBeLessThanOrEqual(1);
+    await captureManualScreenshot(page, 'dashboard-scoped-process-access-mobile.jpg', { stabilize: false });
   });
 });

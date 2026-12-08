@@ -46,10 +46,10 @@ describe('documentation-only account entry', () => {
     { path: '/cloud/onboarding', allowed: false, visible: false },
   ])('shows a separate organization action only for a registered, authorized route ($visible)', async ({ path, allowed, visible }) => {
     vi.mocked(apiClient.get).mockResolvedValue({ documentationOrigin: 'https://docs.staging.enterpriseglue.ai' });
-    vi.mocked(useAuth).mockReturnValue({ isAuthenticated: true, isLoading: false,
+    vi.mocked(useAuth, { partial: true, deep: true }).mockReturnValue({ isAuthenticated: true, isLoading: false,
       user: { isEmailVerified: true, email: 'reader@example.test' },
       hasPlatformPermission: () => allowed,
-    } as ReturnType<typeof useAuth>);
+    });
     render(<MemoryRouter initialEntries={['/documentation/access?view=account']}><DocumentationAccess onboardingPath={path} /></MemoryRouter>);
     await screen.findByRole('link', { name: 'Back to documentation' });
     const action = screen.queryByRole('link', { name: 'Request an organization' });

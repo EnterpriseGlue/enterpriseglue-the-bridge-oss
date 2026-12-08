@@ -212,6 +212,7 @@ describe('custom role scope matrix (database)', () => {
       tenantId,
       source: 'sso',
       sourceRef: prefix,
+      createdById: adminUserId,
     });
     await change(input);
     const result = await roster();

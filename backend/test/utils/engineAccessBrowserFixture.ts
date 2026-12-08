@@ -36,6 +36,7 @@ try {
       scopeId: engine.id,
       source: 'sso',
       sourceRef: prefix,
+      createdById: person.id,
     });
     console.log(
       JSON.stringify({

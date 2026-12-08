@@ -2967,6 +2967,7 @@ registry.registerPath({
 registry.registerPath({
   method: 'get',
   path: '/api/admin/engines',
+  security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
   ...authzExtension('platform.governance.read', 'GET', '/api/admin/engines'),
   request: { query: z.object({ search: z.string().optional(), accessDirectory: z.literal('true').optional() }) },
   responses: { 200: { description: 'Non-secret engine candidates for governance, SSO mapping, and access-control administration', content: { 'application/json': { schema: z.array(GovernanceEngineSummarySchema) } } } },
@@ -2991,17 +2992,19 @@ registry.registerPath({
 registry.registerPath({
   method: 'post',
   path: '/api/admin/engines/{engineId}/assign-owner',
+  security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
   ...authzExtension('platform.governance.manage', 'POST', '/api/admin/engines/{engineId}/assign-owner'),
   request: { params: z.object({ engineId: z.string() }), body: { content: { 'application/json': { schema: AssignEngineOwnerRequest } } } },
-  responses: { 200: { description: 'Owner assigned', content: { 'application/json': { schema: SuccessResponseSchema } } }, 403: { description: 'Engine access is SSO-managed or the caller lacks permission' } },
+  responses: { 200: { description: 'Owner assigned', content: { 'application/json': { schema: SuccessResponseSchema } } }, 403: { description: 'Engine access is SSO-managed or the caller lacks permission' }, 404: { description: 'Engine or user is unavailable' }, 409: { description: 'Appointment changed since review' } },
 });
 
 registry.registerPath({
   method: 'post',
   path: '/api/admin/engines/{engineId}/assign-delegate',
+  security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
   ...authzExtension('platform.governance.manage', 'POST', '/api/admin/engines/{engineId}/assign-delegate'),
-  request: { params: z.object({ engineId: z.string() }), body: { content: { 'application/json': { schema: AssignEngineDelegateRequest } } } },
-  responses: { 200: { description: 'Delegate assigned', content: { 'application/json': { schema: z.object({ success: z.boolean(), engineId: z.string(), delegateId: z.string().nullable(), previousDelegateId: z.string().nullable() }) } } }, 403: { description: 'Engine access is SSO-managed or the caller lacks permission' } },
+  request: { params: z.object({ engineId: z.string().uuid() }), body: { content: { 'application/json': { schema: AssignEngineDelegateRequest } } } },
+  responses: { 200: { description: 'Delegate assigned', content: { 'application/json': { schema: z.object({ success: z.boolean(), engineId: z.string(), delegateId: z.string().nullable(), previousDelegateId: z.string().nullable() }) } } }, 403: { description: 'Engine access is SSO-managed or the caller lacks permission' }, 404: { description: 'Engine or user is unavailable' }, 409: { description: 'Appointment changed since review' } },
 });
 
 // Admin Users
@@ -3884,21 +3887,34 @@ registry.registerPath({
   responses: { 200: { description: 'Manual invitation reissued', content: { 'application/json': { schema: ReissuedManualEngineInvitationSchema } } }, 403: { description: 'Engine access is SSO-managed or the caller lacks permission' } },
 });
 
-registry.registerPath({
-  method: 'post',
-  path: '/engines-api/engines/{engineId}/delegate',
-  ...authzExtension('engine.delegate.manage', 'POST', '/engines-api/engines/{engineId}/delegate'),
-  request: { params: z.object({ engineId: z.string() }), body: { content: { 'application/json': { schema: AssignDelegateRequest } } } },
-  responses: { 200: { description: 'Delegate assigned', content: { 'application/json': { schema: z.object({ message: z.string() }) } } }, 403: { description: 'Engine access is SSO-managed or the caller lacks permission' } },
-});
-
-registry.registerPath({
-  method: 'post',
-  path: '/engines-api/engines/{engineId}/transfer-ownership',
-  ...authzExtension('engine.ownership.transfer', 'POST', '/engines-api/engines/{engineId}/transfer-ownership'),
-  request: { params: z.object({ engineId: z.string() }), body: { content: { 'application/json': { schema: TransferEngineOwnershipRequest } } } },
-  responses: { 200: { description: 'Ownership transferred', content: { 'application/json': { schema: z.object({ message: z.string() }) } } }, 403: { description: 'Engine access is SSO-managed or the caller lacks permission' } },
-});
+// Engine management mounts the same handlers on the tenant router and its compatibility root.
+for (const tenantScoped of [false, true]) {
+  const prefix = tenantScoped ? '/t/{tenantSlug}' : '';
+  const params = tenantScoped
+    ? z.object({ tenantSlug: TenantSlugSchema, engineId: z.string() })
+    : z.object({ engineId: z.string() });
+  for (const [command, action, schema, success] of [
+    ['delegate', 'engine.delegate.manage', AssignDelegateRequest, 'Delegate updated'],
+    ['transfer-ownership', 'engine.ownership.transfer', TransferEngineOwnershipRequest, 'Ownership transferred'],
+  ] as const) {
+    const route = `${prefix}/engines-api/engines/{engineId}/${command}`;
+    registry.registerPath({
+      method: 'post', path: route,
+      description: tenantScoped ? 'Change the appointment within the selected tenant.' : 'Compatibility route. In pooled deployments the host must resolve to a verified tenant.',
+      security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+      ...authzExtension(action, 'POST', route),
+      request: { params, body: { content: { 'application/json': { schema } } } },
+      responses: {
+        200: { description: success, content: { 'application/json': { schema: z.object({ message: z.string() }) } } },
+        400: { description: 'Invalid appointment' },
+        401: { description: 'Authentication required' },
+        403: { description: 'Engine access is SSO-managed or the caller lacks permission' },
+        404: { description: 'Engine or user unavailable in this scope' },
+        409: { description: 'The current appointments differ from the expected revision' },
+      },
+    });
+  }
+}
 
 registry.registerPath({
   method: 'post',
@@ -5240,12 +5256,14 @@ registry.registerPath({
 });
 registry.registerPath({
   method: 'get', path: '/api/authz/engines/{id}/access',
+  security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
   ...authzExtension('platform.authz.assignments.read', 'GET', '/api/authz/engines/{id}/access'),
   request: { params: z.object({ id: z.string().min(1) }) },
-  responses: { 200: { description: 'Engine people, grant sources and role capabilities visible to the caller.', content: { 'application/json': { schema: EngineAccessDirectorySchema } } }, 403: { description: 'Engine access visibility is required.' } },
+  responses: { 200: { description: 'Engine people, grant sources and role capabilities visible to the caller.', content: { 'application/json': { schema: EngineAccessDirectorySchema } } }, 403: { description: 'Engine access visibility is required.' }, 404: { description: 'Engine unavailable in the current tenant' } },
 });
 registry.registerPath({
   method: 'put', path: '/api/authz/engines/{id}/direct-roles',
+  security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
   ...authzExtension('platform.authz.assignments.create', 'PUT', '/api/authz/engines/{id}/direct-roles'),
   request: { params: z.object({ id: z.string().min(1) }), body: { content: { 'application/json': { schema: EngineDirectRolesSchema } } } },
   responses: { 200: { description: 'Direct roles updated together.', content: { 'application/json': { schema: AuthzMutationSuccessResponseSchema } } }, 403: { description: 'Changes are restricted.' }, 409: { description: 'The direct grants changed since the edit began.' } },

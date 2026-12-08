@@ -297,6 +297,11 @@ describe('authorization route inventory validation', () => {
         route: '/api/authz/role-assignments',
         resourceResolver: 'platform.self',
       }),
+      expect.objectContaining({
+        method: 'PUT',
+        route: '/api/authz/engines/:id/direct-roles',
+        resourceResolver: 'platform.self',
+      }),
     ]);
 
     expect(deleteAction).toMatchObject({
@@ -498,6 +503,11 @@ describe('authorization route inventory validation', () => {
         expect.objectContaining({
           method: 'POST',
           route: expected.route,
+          resourceResolver: 'engine.byId',
+        }),
+        expect.objectContaining({
+          method: 'POST',
+          route: `/t/{tenantSlug}${expected.route}`,
           resourceResolver: 'engine.byId',
         }),
       ]);

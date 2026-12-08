@@ -12,7 +12,9 @@
   "summary": "Adds a per-engine People directory with task-based multi-role editing, role comparison and ownership management.",
   "userImpact": [
     "Review people and grant sources for one engine, compare roles and save direct role changes together.",
-    "Review engine ownership and delegation, invitations, access requests and activity from the engine directory."
+    "Review engine ownership and delegation, invitations, access requests and activity from the engine directory.",
+    "The configuration editor keeps the submitted bundle and its apply confirmation when permissions refresh.",
+    "On phones, dashboard summary cards stack at full width. People with process-scoped access see a notice aligned with the filters."
   ],
   "upgrade": {
     "required": false,
@@ -22,7 +24,8 @@
   "api": {
     "compatibility": "additive",
     "changes": [
-      "Adds engine-scoped access directory and transactional direct-role update endpoints."
+      "Adds engine-scoped access directory and transactional direct-role update endpoints.",
+      "Documents the tenant-scoped and compatibility paths for ownership transfers and delegate updates."
     ]
   },
   "database": {
@@ -42,7 +45,8 @@
   ],
   "validation": [
     "PostgreSQL integration coverage for retained grants, inherited access, stale revisions and tenant isolation.",
-    "Local browser acceptance covers administrator sign-in, appointing the first owner, task-based selection, role comparison, editing and responsive alignment."
+    "Local browser acceptance covers administrator sign-in, appointing the first owner, task-based selection, role comparison, editing and responsive alignment.",
+    "Signed-in browser checks verify the apply confirmation and history, mobile dashboard layout, and notice visibility for full and process-scoped access."
   ],
   "packages": [
     {
