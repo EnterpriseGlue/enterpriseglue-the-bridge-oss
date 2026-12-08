@@ -1,6 +1,6 @@
 import React from 'react'
 import { SkeletonText } from '@carbon/react'
-import { Navigate, RouteObject, useLocation } from 'react-router-dom'
+import { Navigate, Outlet, RouteObject, useLocation } from 'react-router-dom'
 import { OrganizationSelection } from '../features/organizations/OrganizationSelection'
 import { WorkspaceShell } from '../features/organizations/WorkspaceShell'
 import { ORGANIZATION_SELECTION_PATH } from '../features/organizations/organizationPaths'
@@ -659,11 +659,19 @@ export function createProtectedChildRoutes(isRootLevel: boolean, cloudOrganizati
       path: `${pathPrefix}engines`, 
       element: (
         <FeatureFlagGuard flag="engines" fallback={<Navigate to={fallbackPath} replace />}>
-          <EnginesRouteGuard>
-            <ExtensionPage name="engines-page" fallback={<LazyRoute message="Loading engines..."><EnginesPage /></LazyRoute>} />
-          </EnginesRouteGuard>
+          <EnginesRouteGuard><Outlet /></EnginesRouteGuard>
         </FeatureFlagGuard>
-      )
+      ),
+      children: [
+        {
+          index: true,
+          element: <ExtensionPage name="engines-page" fallback={<LazyRoute message="Loading engines..."><EnginesPage /></LazyRoute>} />,
+        },
+        {
+          path: ':engineId/access',
+          element: <LazyRoute message="Loading engine access..."><EnginesPage view="access" /></LazyRoute>,
+        },
+      ],
     },
 
     // Settings

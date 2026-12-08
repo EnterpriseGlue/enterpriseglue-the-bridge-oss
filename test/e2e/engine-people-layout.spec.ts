@@ -47,6 +47,8 @@ test.describe('engine access through the real application', () => {
     await page.goto('/t/default/engines');
     const inventoryRow = page.getByRole('row').filter({ hasText: sample.name });
     await inventoryRow.getByRole('button', { name: 'Manage access' }).click();
+    await expect(page).toHaveURL(new URL(`/t/default/engines/${sample.engineId}/access`, page.url()).href);
+    await page.reload();
     await expect(page.getByRole('heading', { name: 'Engine access' })).toBeVisible();
     await expect(page.getByText('No owner assigned', { exact: true })).toBeVisible();
     await expect(page.getByText('No delegate assigned (optional)', { exact: true })).toBeVisible();

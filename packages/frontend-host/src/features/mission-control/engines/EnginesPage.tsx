@@ -1,6 +1,6 @@
 import { isMultiTenantEnabled } from '../../../enterprise/extensionRegistry'
 import React from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { safeRelativePath } from '../../../shared/utils/sanitize'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -1577,7 +1577,8 @@ export function buildEngineMutationPayload(
 }
 
 
-export default function Engines() {
+export default function Engines({ view = 'inventory' }: { view?: 'inventory' | 'access' }) {
+  const { engineId } = useParams<{ engineId: string }>()
   const location = useLocation() as any
   const navigate = useNavigate()
   const cloudWorkspace = isMultiTenantEnabled() && /^\/t\/[^/]+\//.test(location.pathname)
@@ -1875,9 +1876,7 @@ export default function Engines() {
   function openMembersPanel(engine: Pick<EngineInventory,'id'>) {
     const permissions = getActionsForEngine(engine)
     if (!permissions.canOpenMembers) return
-    const params = new URLSearchParams(location.search)
-    params.set('accessEngine', engine.id)
-    navigate({ pathname: location.pathname, search: params.toString() })
+    navigate({ pathname: `${encodeURIComponent(engine.id)}/access`, search: location.search })
   }
 
   function testEngine(engine: EngineInventory | null | undefined) {
@@ -1891,9 +1890,7 @@ export default function Engines() {
   }
 
   function closeMembersPanel() {
-    const params = new URLSearchParams(location.search)
-    params.delete('accessEngine')
-    navigate({ pathname: location.pathname, search: params.toString() })
+    navigate({ pathname: '../..', search: location.search }, { relative: 'path' })
   }
 
   const tableHeaders = React.useMemo(
@@ -1936,14 +1933,25 @@ export default function Engines() {
     permissions?.platform?.includes('platform:engine:create'),
   )
 
-  const accessEngineId = new URLSearchParams(location.search).get('accessEngine')
-  if (accessEngineId) {
-    const engine = rows.find(row => row.id === accessEngineId) || governanceEngines.find(row => row.id === accessEngineId)
-    if (listQ.isLoading || (!engine && accessCatalog.isLoading)) return <PageLayout><InlineLoading description="Loading engine"/></PageLayout>
-    if (!engine || !getActionsForEngine(engine).canOpenMembers) return <PageLayout><Button kind="ghost" onClick={closeMembersPanel}>Engines</Button><p role="alert">This engine is unavailable or you do not have access.</p></PageLayout>
-    const scope = JSON.stringify(engineSelectionScope(location.pathname,user))
-    return <EngineAccessPage key={scope + engine.id} engine={engine} scope={scope} caps={getActionsForEngine(engine)}
-      manual={engineAccessAuthority !== 'sso_managed'} onBack={closeMembersPanel} />
+  if (view === 'access') {
+    const engine = rows.find(row => row.id === engineId) || governanceEngines.find(row => row.id === engineId)
+    if (listQ.isLoading || (!engine && accessCatalog.isLoading)) {
+      return <PageLayout><InlineLoading description="Loading engine" /></PageLayout>
+    }
+    const actions = engine && getActionsForEngine(engine)
+    if (!engine || !actions?.canOpenMembers) {
+      return (
+        <PageLayout>
+          <Button kind="ghost" onClick={closeMembersPanel}>Engines</Button>
+          <p role="alert">This engine is unavailable or you do not have access.</p>
+        </PageLayout>
+      )
+    }
+    const scope = JSON.stringify(engineSelectionScope(location.pathname, user))
+    return (
+      <EngineAccessPage key={scope + engine.id} engine={engine} scope={scope} caps={actions}
+        manual={engineAccessAuthority !== 'sso_managed'} onBack={closeMembersPanel} />
+    )
   }
 
   return (

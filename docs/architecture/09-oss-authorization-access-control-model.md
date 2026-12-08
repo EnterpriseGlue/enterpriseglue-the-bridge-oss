@@ -20,6 +20,10 @@ and current operator procedures are linked at the end of this document.
 
 ## Per-engine access directory
 
+The tenant-scoped People page at `/t/{tenantSlug}/engines/{engineId}/access`
+resolves the engine from the caller’s inventory or governance catalogue and checks
+engine access permissions before loading the directory.
+
 `GET /api/authz/engines/{id}/access` resolves the engine in the current tenant.
 The directory projects engine-specific assignments, all-engine assignments, and
 assignments on matching engine sets. Group roster and audit visibility use
