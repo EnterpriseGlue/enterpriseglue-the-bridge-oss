@@ -91,10 +91,11 @@ function sharedRuntimeMatches(
   plugin: SharedFrontendRuntimeV1,
   host: SharedFrontendRuntimeV1,
 ): boolean {
-  // A 7.18.2 plugin imports the host's patched router through its shared runtime.
+  // Older compatible plugins import the host's patched shared router.
   const routerMatches =
     plugin.router === host.router ||
-    (plugin.router === '7.18.2' && host.router === '7.18.3');
+    (plugin.router === '7.18.2' && host.router === '7.18.3') ||
+    (host.router === '7.18.5' && (plugin.router === '7.18.2' || plugin.router === '7.18.3'));
   return (
     plugin.react === host.react &&
     plugin.reactDom === host.reactDom &&

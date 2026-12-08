@@ -1,0 +1,96 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "oss-dependency-findings-20261208",
+  "type": "security",
+  "scope": "deps",
+  "breaking": false,
+  "audiences": [
+    "operators",
+    "security",
+    "developers"
+  ],
+  "summary": "Update React Router, DOMPurify and cross-spawn to patched versions.",
+  "userImpact": [
+    "Plugins built for the 7.18.2 or 7.18.3 shared router continue to run on the patched host."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "Update React Router and React Router DOM to 7.18.5 to address GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj and GHSA-mjj8-rxh9-q8f5.",
+    "Update DOMPurify to 3.5.1 in the frontend dependency graph to address GHSA-hrxw-jjj6-2g2j and GHSA-qm7q-q8h9-jg8q.",
+    "Update cross-spawn to 7.1.2 in development tooling to address GHSA-w3gc-668g-rf8f, GHSA-m6qr-m48x-3xhh and GHSA-ghv9-86vm-4v8m."
+  ],
+  "documentation": [
+    "docs/architecture/12-plugin-platform-and-authoring.md"
+  ],
+  "knownLimitations": [],
+  "rollback": [
+    "Restore the previous compatible package and image set together."
+  ],
+  "validation": [
+    "Verify dependency security floors and test the current and previously supported plugin router declarations."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.27.1",
+      "newVersion": "0.27.2",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.23.1",
+      "newVersion": "0.23.2",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/plugin-installer",
+      "previousVersion": "0.2.18",
+      "newVersion": "0.2.19",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/plugin-manager",
+      "previousVersion": "0.1.18",
+      "newVersion": "0.1.19",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/plugin-runtime",
+      "previousVersion": "0.2.6",
+      "newVersion": "0.2.7",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/plugin-sdk",
+      "previousVersion": "0.6.2",
+      "newVersion": "0.6.3",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.32.0",
+      "newVersion": "0.32.1",
+      "impact": "patch"
+    }
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "runtime-maintainers",
+    "pages": [],
+    "reason": "The existing host and plugin upgrade procedures apply."
+  }
+}
