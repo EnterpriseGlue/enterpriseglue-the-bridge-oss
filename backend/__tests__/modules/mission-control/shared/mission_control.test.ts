@@ -8,6 +8,7 @@ import { Engine } from '@enterpriseglue/shared/infrastructure/persistence/entiti
 import { RuntimeResource } from '@enterpriseglue/shared/infrastructure/persistence/entities/RuntimeResource.js';
 import { permissionService } from '@enterpriseglue/shared/services/platform-admin/permissions.js';
 import { BpmnEngineOperationError, camundaGet } from '@enterpriseglue/shared/services/bpmn-engine-client.js';
+import { pageProcessInstances } from '../../../../../packages/backend-host/src/modules/mission-control/shared/process-instance-page.js'
 import {
   getActiveActivityCounts,
   getActivityCountsByState,
@@ -26,6 +27,10 @@ import {
   listHistoricVariableInstances,
   retryProcessInstanceFailures,
 } from '../../../../../packages/backend-host/src/modules/mission-control/shared/mission-control-service.js';
+
+vi.mock('../../../../../packages/backend-host/src/modules/mission-control/shared/process-instance-page.js', () => ({
+  pageProcessInstances: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+}));
 
 vi.mock('@enterpriseglue/shared/db/data-source.js', () => ({
   getDataSource: vi.fn(),
@@ -296,7 +301,17 @@ describe('mission-control shared mission_control routes', () => {
     expect(definitions.status).toBe(200);
     expect(instances.status).toBe(200);
     expect(listProcessDefinitions).toHaveBeenCalledWith('engine-77', expect.objectContaining({ maxResults: 25 }));
-    expect(listProcessInstancesDetailed).toHaveBeenCalledWith('engine-77', expect.objectContaining({ processDefinitionKey: 'payments', maxResults: 25 }));
+    expect(pageProcessInstances).toHaveBeenCalledWith('engine-77', expect.objectContaining({ maxResults: 25 }), ['payments'], expect.any(Array), expect.any(Function));
+    expect(instances.body).toEqual([]);
+  });
+
+  it('returns a page and the full count only when requested', async () => {
+    vi.mocked(pageProcessInstances).mockResolvedValueOnce({ items: [{ id: 'pi-51' }], total: 51 });
+    const response = await request(app).get('/mission-control-api/process-instances')
+      .query({ engineId: 'engine-77', active: 'true', completed: 'true', includeTotal: 'true', firstResult: 50, maxResults: 50 });
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ items: [{ id: 'pi-51' }], total: 51 });
+    expect(pageProcessInstances).toHaveBeenCalledWith('engine-77', expect.objectContaining({ firstResult: 50, maxResults: 50 }), null, undefined, expect.any(Function));
   });
 
   it('returns action decisions from the production compatibility process-instance route only when requested', async () => {

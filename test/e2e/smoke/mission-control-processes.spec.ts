@@ -59,7 +59,9 @@ test.describe('Smoke: Mission Control processes', () => {
     const [definitions, instances] = await Promise.all([definitionsPromise, instancesPromise]);
     if (requireMock) {
       expect(Array.isArray(definitions)).toBe(true);
-      expect(Array.isArray(instances)).toBe(true);
+      expect(Array.isArray(instances.items)).toBe(true);
+      expect(instances.items.length).toBeLessThanOrEqual(50);
+      expect(instances.total).toBeGreaterThanOrEqual(instances.items.length);
       expect(definitions.some((definition: any) => {
         return definition?.key === fixture?.listProcessDefinitionKey && definition?.name === fixture?.listProcessDefinitionName;
       })).toBe(true);

@@ -3,7 +3,7 @@ import { useLocation, useSearchParams } from 'react-router-dom'
 import { useTenantNavigate } from '../../../shared/hooks/useTenantNavigate'
 import { sanitizePathParam } from '../../../shared/utils/sanitize'
 import { Pause, Play, TrashCan, Renew, Migrate, Launch, Save } from '@carbon/icons-react'
-import { BreadcrumbItem, Button, Dropdown, InlineNotification, Modal, TextArea, TextInput } from '@carbon/react'
+import { BreadcrumbItem, Button, Dropdown, Pagination, InlineNotification, Modal, TextArea, TextInput } from '@carbon/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BreadcrumbBar } from '../../shared/components/BreadcrumbBar'
 import { TableSearchBar } from '../../../shared/components/ui/TableSearchBar'
@@ -37,7 +37,7 @@ import { evaluateActionSnapshot, summarizeBulkActionUnavailableReasons, WhyUnava
 import type { UiAuthzDecision } from '@enterpriseglue/shared/authz/permission-actions.js'
 import { AuthContext } from '../../../contexts/AuthContext'
 import { getUiErrorMessage } from '../../../shared/api/apiErrorUtils'
-import type { ProcessInstanceIncident } from '@enterpriseglue/shared/schemas/mission-control/process.js'
+import { PROCESS_INSTANCE_PAGE_SIZE, type ProcessInstanceIncident } from '@enterpriseglue/shared/schemas/mission-control/process.js'
 import type { ProcessEditTarget } from '@enterpriseglue/shared/schemas/mission-control/edit-target.js'
 import { withEngineContext } from '../shared/engineContext'
 import { hasRuntimeDefinitionLink, useRuntimeDefinitionLink } from '../shared/useRuntimeDefinitionLink'
@@ -315,7 +315,7 @@ export default function ProcessesOverviewPage() {
     engineId: string | null
     selectedMap: Record<string, boolean>
   }>({ engineId: selectedEngineId ?? null, selectedMap: {} })
-  const selectedMap = !definitionLinkPending && engineSelection.engineId === (selectedEngineId ?? null)
+  const engineSelectedMap = !definitionLinkPending && engineSelection.engineId === (selectedEngineId ?? null)
     ? engineSelection.selectedMap
     : {}
   const setSelectedMap = React.useCallback<React.Dispatch<React.SetStateAction<Record<string, boolean>>>>((update) => {
@@ -383,6 +383,8 @@ export default function ProcessesOverviewPage() {
     terminateModal.closeModal,
   ])
 
+  const [sortOrder, setSortOrder] = React.useState<'asc' | 'desc'>('desc')
+
   // Data fetching hooks
   const processesData = useProcessesData({
     selectedProcess,
@@ -403,12 +405,23 @@ export default function ProcessesOverviewPage() {
     varOp,
     varValue,
     advancedOpen,
+    search: searchValue.trim(),
+    sortOrder,
     // Both collection routes filter against live runtime-resource lineage.
     // Navigation snapshots intentionally omit that lineage.
     processDefinitionsEnabled: true,
     processInstancesEnabled: true,
     definitionLinkPending,
   })
+
+  const { page, setPage, total } = processesData
+  const pageScope = JSON.stringify([processesData.filterKey, page])
+  React.useEffect(() => {
+    setSelectedMap({})
+  }, [pageScope, setSelectedMap])
+  const selectedMap = React.useMemo(() => Object.fromEntries(
+    (processesData.instQ.data || []).filter(row => engineSelectedMap[row.id]).map(row => [row.id, true])
+  ), [engineSelectedMap, processesData.instQ.data])
 
   const modalData = useProcessesModalData({
     detailsModalInstanceId: detailsModal.data
@@ -1271,8 +1284,8 @@ export default function ProcessesOverviewPage() {
           }}>
             <div style={{ fontSize: 'var(--cds-body-compact-01-font-size, 0.875rem)', fontWeight: 400, whiteSpace: 'nowrap' }}>
               {hasSelection
-                ? `${selectedCount} of ${instQ.data?.length || 0} Process Instances selected`
-                : `${instQ.data?.length || 0} Process Instances`
+                ? `${selectedCount} of ${total ?? 0} Process Instances selected`
+                : `${total ?? 0} Process Instances`
               }
             </div>
             {firstBulkDiagnosticDecision ? (
@@ -1437,7 +1450,8 @@ export default function ProcessesOverviewPage() {
 
           {/* Data Table (scrollable) */}
           <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-            <ProcessesDataTable
+            {instQ.isError ? <InlineNotification kind="error" title="Could not load process instances" subtitle={getUiErrorMessage(instQ.error, 'Try again.')} hideCloseButton />
+              : instQ.isLoading ? <div role="status">Loading process instances…</div> : <ProcessesDataTable
               data={instQ.data || []}
               onTerminate={(id) => {
                 if (selectedEngineId) terminateModal.openModal({
@@ -1468,10 +1482,15 @@ export default function ProcessesOverviewPage() {
               hoveredRowId={hoveredRowId}
               setHoveredRowId={setHoveredRowId}
               processNameMap={processNameMap}
-              searchValue={searchValue}
+              sortOrder={sortOrder}
+              onSortChange={() => setSortOrder(order => order === 'desc' ? 'asc' : 'desc')}
               engineId={selectedEngineId}
-            />
+            />}
           </div>
+          {total !== undefined && total > PROCESS_INSTANCE_PAGE_SIZE && (
+            <Pagination size="sm" page={page} pageSize={PROCESS_INSTANCE_PAGE_SIZE} pageSizes={[PROCESS_INSTANCE_PAGE_SIZE]}
+              totalItems={total} onChange={({ page: next }) => setPage(next)} />
+          )}
         </div>
         </Pane>
       </SplitPane>

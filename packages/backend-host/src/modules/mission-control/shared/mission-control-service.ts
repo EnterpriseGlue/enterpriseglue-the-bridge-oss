@@ -3,6 +3,7 @@
  */
 
 import {
+  BpmnEngineOperationError,
   camundaDelete,
   camundaGet,
   camundaPost,
@@ -15,7 +16,8 @@ import {
   getHistoricDecisionInstances,
   getUserOperationLog,
 } from '@enterpriseglue/shared/services/bpmn-engine-client.js'
-import type { ActivityCountsByState, ActivityCountsByStateQueryParams } from '@enterpriseglue/shared/schemas/mission-control/process.js'
+import { MAX_RUNTIME_RESOURCE_PAGE_SIZE } from './runtime-resource-filter.js'
+import type { ProcessInstance, ActivityCountsByState, ActivityCountsByStateQueryParams } from '@enterpriseglue/shared/schemas/mission-control/process.js'
 import type { HistoricActivityInstance } from '@enterpriseglue/shared/types/bpmn-engine-api.js'
 import { readLiveProcessVariables } from './runtime-process-variables.js'
 
@@ -306,7 +308,45 @@ export async function previewProcessInstanceCount(engineId: string, body: any) {
   return { count: typeof data?.count === 'number' ? data.count : 0 }
 }
 
-export async function listProcessInstancesDetailed(engineId: string, query: any) {
+type EngineQuery = Record<string, unknown>
+type InstanceBatch = (rows: ProcessInstance[]) => Promise<void>
+
+// The legacy array response uses the caller's single engine request. For a merged
+// page, advance each source by its raw row count, even if every row is filtered out.
+async function* engineBatches(engineId: string, path: string, params: EngineQuery, scan: boolean, sortBy = 'instanceId') {
+  if (!scan) {
+    const rows = await camundaGet<any[]>(engineId, path, params)
+    for (let i = 0; i < rows.length; i += MAX_RUNTIME_RESOURCE_PAGE_SIZE) {
+      yield rows.slice(i, i + MAX_RUNTIME_RESOURCE_PAGE_SIZE)
+    }
+    return
+  }
+  let previousLastId: string | undefined
+  for (let firstResult = 0; ; firstResult += MAX_RUNTIME_RESOURCE_PAGE_SIZE) {
+    const rows = await camundaGet<any[]>(engineId, path, {
+      ...params, firstResult, maxResults: MAX_RUNTIME_RESOURCE_PAGE_SIZE, sortBy, sortOrder: 'asc',
+    })
+    if (!Array.isArray(rows) || rows.length > MAX_RUNTIME_RESOURCE_PAGE_SIZE ||
+        (rows.length && (!rows[rows.length - 1]?.id || rows[rows.length - 1].id === previousLastId))) {
+      throw new Error('Invalid engine collection page')
+    }
+    if (rows.length) yield rows
+    if (rows.length < MAX_RUNTIME_RESOURCE_PAGE_SIZE) return
+    previousLastId = rows[rows.length - 1].id
+  }
+}
+
+export function compareInstanceIds(a: string, b: string) {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+export function isHistoryReadForbidden(error: unknown) {
+  return error instanceof BpmnEngineOperationError && error.details?.engineStatus === 403 &&
+    error.details?.operationClass === 'engine.read'
+}
+
+export async function listProcessInstancesDetailed(engineId: string, query: any, onBatch?: InstanceBatch,
+  sources: { finishedHistory?: AsyncIterable<any[]>; liveHistory?: any[] } = {}) {
   const {
     processDefinitionKey,
     processDefinitionId,
@@ -345,132 +385,105 @@ export async function listProcessInstancesDetailed(engineId: string, query: any)
   const wantCompleted = completed === 'true' || completed === '1'
   const wantCanceled = canceled === 'true' || canceled === '1'
 
-  let out: Array<{
-    id: string
-    processDefinitionKey: string | undefined
-    version: number | undefined
-    superProcessInstanceId: string | null
-    rootProcessInstanceId: string | null
-    startTime: string | null
-    endTime: string | null
-    state: 'ACTIVE' | 'SUSPENDED' | 'COMPLETED' | 'CANCELED' | 'INCIDENT'
-    hasIncident?: boolean
-    tenantId?: string | null
-  }> = []
+  const out: ProcessInstance[] = []
+  const range = getProcessStartTimeRange({ startedAfter, startedBefore })
+  async function emit(rows: ProcessInstance[]) {
+    const matches = range ? rows.filter(row => startsWithinRange(row.startTime, range)) : rows
+    if (onBatch) await onBatch(matches)
+    else out.push(...matches)
+  }
   const seen = new Set<string>()
-  const definitionMetadata = new Map<string, Promise<{ key: string; version: number; tenantId: string | null }>>()
-  async function definitionIdentity(id: unknown, expectedKey: unknown, tenantId: unknown) {
+  const definitionMetadata = new Map<string, Promise<{ key: string; version: number; tenantId: string | null; name?: string }>>()
+  async function definitionIdentity(id: unknown, expectedKey: unknown, tenantId: unknown): Promise<{ key: string; version: number; name?: string }> {
     if (typeof id !== 'string' || !id) throw new Error('Process definition identity is unavailable')
     // Short definitions use key:version:id. Engines may use an opaque ID when
     // that compound value exceeds their identifier limit; it is not a key.
     const compound = /^(.+):([1-9][0-9]*):[^:]+$/.exec(id)
-    if (compound && Number.isSafeInteger(Number(compound[2]))) {
-      if (typeof expectedKey === 'string' && expectedKey !== compound[1]) throw new Error('Process definition identity mismatch')
-      return { key: compound[1]!, version: Number(compound[2]) }
-    }
+    const parsed = compound && Number.isSafeInteger(Number(compound[2]))
+      ? { key: compound[1]!, version: Number(compound[2]) } : null
+    if (parsed && typeof expectedKey === 'string' && expectedKey !== parsed.key) throw new Error('Process definition identity mismatch')
+    if (parsed && !query.search) return parsed
     let pending = definitionMetadata.get(id)
     if (!pending) {
       pending = getProcessDefinitionById(engineId, id).then(definition => {
         if (definition?.id !== id || typeof definition.key !== 'string' || !definition.key ||
           !Number.isSafeInteger(definition.version) || definition.version < 1 ||
           (definition.tenantId !== undefined && definition.tenantId !== null && typeof definition.tenantId !== 'string')) throw new Error('Process definition identity is unavailable')
-        return { key: definition.key as string, version: definition.version as number,
+        return { key: definition.key as string, version: definition.version as number, name: typeof definition.name === 'string' ? definition.name : undefined,
           tenantId: typeof definition.tenantId === 'string' ? definition.tenantId : null }
       })
       definitionMetadata.set(id, pending)
     }
-    const definition = await pending
+    // A definition name is optional for text search when the ID already
+    // provides the lineage and the engine withholds the definition metadata.
+    let definition
+    try {
+      definition = await pending
+    } catch (error) {
+      if (parsed && error instanceof BpmnEngineOperationError && [403, 404].includes(error.details?.engineStatus)) return parsed
+      throw error
+    }
     if ((typeof expectedKey === 'string' && expectedKey !== definition.key) ||
       (typeof tenantId === 'string' ? tenantId : null) !== (typeof definition.tenantId === 'string' ? definition.tenantId : null)) {
       throw new Error('Process definition identity mismatch')
     }
-    return { key: definition.key, version: definition.version }
+    return { key: definition.key, version: definition.version, name: definition.name }
   }
 
+  const liveIds = sources.liveHistory && new Set<string>(sources.liveHistory.map(row => row.id))
   async function pushRuntime(params: Record<string, any>) {
-    const runtime = await camundaGet<any[]>(engineId, '/process-instance', {
-      ...params,
-      tenantIdIn,
-      withoutTenantId,
-      maxResults,
-    })
-    for (const r of runtime) {
-      if (seen.has(r.id)) continue
-      seen.add(r.id)
-      const definition = await definitionIdentity(r.definitionId, processDefinitionKey, r.tenantId)
-      out.push({
-        id: r.id,
-        processDefinitionKey: definition.key,
-        version: definition.version,
-        superProcessInstanceId: r.superProcessInstanceId || null,
-        rootProcessInstanceId: r.rootProcessInstanceId || null,
-        startTime: null,
-        endTime: null,
-        state: r.suspended ? 'SUSPENDED' : 'ACTIVE',
-        tenantId: typeof r.tenantId === 'string' ? r.tenantId : null,
-      })
+    for await (const runtime of engineBatches(engineId, '/process-instance', {
+      ...params, tenantIdIn, withoutTenantId, maxResults: liveIds?.size ?? maxResults,
+      ...(liveIds && { processInstanceIds: [...liveIds].join(',') }),
+    }, !!onBatch && !liveIds)) {
+      const rows: ProcessInstance[] = []
+      for (const r of runtime) {
+        if (seen.has(r.id) || (liveIds && !liveIds.has(r.id))) continue
+        seen.add(r.id)
+        const definition = await definitionIdentity(r.definitionId, processDefinitionKey, r.tenantId)
+        rows.push({
+          id: r.id, processDefinitionKey: definition.key, version: definition.version,
+          ...(definition.name ? { processDefinitionName: definition.name } : {}),
+          businessKey: r.businessKey, superProcessInstanceId: r.superProcessInstanceId || null,
+          rootProcessInstanceId: r.rootProcessInstanceId || null, startTime: null, endTime: null,
+          state: r.suspended ? 'SUSPENDED' : 'ACTIVE', tenantId: r.tenantId ?? null,
+        })
+      }
+      if (!rows.length) continue
+      const ids = rows.map(row => row.id).join(',')
+      // Both Camunda collection endpoints accept processInstanceIds. Querying
+      // instances withIncident also bounds the result to one record per instance.
+      const lookup = { processInstanceIds: ids, tenantIdIn, withoutTenantId, maxResults: rows.length }
+      const [incidents, history] = await Promise.all([
+        camundaGet<any[]>(engineId, '/process-instance', { ...lookup, withIncident: true }),
+        sources.liveHistory ? Promise.resolve(sources.liveHistory) : camundaGet<any[]>(engineId, '/history/process-instance', lookup).catch(error => {
+          if (isHistoryReadForbidden(error)) return []
+          throw error
+        }),
+      ].map(request => onBatch ? request : request.catch(() => [])))
+      const incidentIds = new Set(incidents.map(item => item.id))
+      const historicById = new Map(history.map(item => [item.id, item]))
+      for (const row of rows) {
+        const historic = historicById.get(row.id)
+        if (historic && (historic.tenantId ?? null) === row.tenantId) {
+          row.startTime = historic.startTime ?? null
+          row.superProcessInstanceId ??= historic.superProcessInstanceId ?? null
+        }
+        if (params.withIncident || incidentIds.has(row.id)) row.hasIncident = true
+      }
+      await emit(wantIncidents ? rows : rows.filter(row => !row.hasIncident))
     }
   }
 
-  if (wantActive) {
-    const p: Record<string, any> = { active: true, suspended: false }
-    if (processDefinitionKey) p.processDefinitionKey = processDefinitionKey
-    if (processDefinitionId) p.processDefinitionId = processDefinitionId
-    if (superProcessInstanceId) p.superProcessInstanceId = superProcessInstanceId
-    if (activityId) p.activityIdIn = activityId
-    await pushRuntime(p)
+  const runtimeFilters = {
+    ...(processDefinitionKey && { processDefinitionKey }),
+    ...(processDefinitionId && { processDefinitionId }),
+    ...(superProcessInstanceId && { superProcessInstanceId }),
+    ...(activityId && { activityIdIn: activityId }),
   }
-  if (wantSuspended) {
-    const p: Record<string, any> = { suspended: true }
-    if (processDefinitionKey) p.processDefinitionKey = processDefinitionKey
-    if (processDefinitionId) p.processDefinitionId = processDefinitionId
-    if (superProcessInstanceId) p.superProcessInstanceId = superProcessInstanceId
-    if (activityId) p.activityIdIn = activityId
-    await pushRuntime(p)
-  }
-  if (wantIncidents) {
-    const p: Record<string, any> = { withIncident: true, suspended: false }
-    if (processDefinitionKey) p.processDefinitionKey = processDefinitionKey
-    if (processDefinitionId) p.processDefinitionId = processDefinitionId
-    if (superProcessInstanceId) p.superProcessInstanceId = superProcessInstanceId
-    if (activityId) p.activityIdIn = activityId
-    await pushRuntime(p)
-  }
-
-  const runtimeIds = out.filter(o => o.state === 'ACTIVE' || o.state === 'SUSPENDED').map(o => o.id)
-  if (runtimeIds.length > 0) {
-    try {
-      const incidents = await camundaGet<any[]>(engineId, '/incident', { processInstanceIdIn: runtimeIds.join(',') })
-      const set = new Set<string>((incidents || []).map((i: any) => i.processInstanceId))
-      for (const o of out) {
-        if (set.has(o.id)) o.hasIncident = true
-      }
-    } catch {}
-    try {
-      const hist = await camundaGet<any[]>(engineId, '/history/process-instance', { processInstanceIdIn: runtimeIds.join(',') })
-      const starts = new Map<string, string>()
-      const parents = new Map<string, string>()
-      for (const h of hist) {
-        if (h.id && h.startTime) starts.set(h.id, h.startTime)
-        if (h.id && h.superProcessInstanceId) parents.set(h.id, h.superProcessInstanceId)
-      }
-      for (const o of out) {
-        if (o.startTime == null && starts.has(o.id)) o.startTime = starts.get(o.id) || null
-        if (o.superProcessInstanceId == null && parents.has(o.id)) o.superProcessInstanceId = parents.get(o.id) || null
-      }
-    } catch {}
-  }
-
-  if (!wantIncidents) {
-    out = out.filter((o) => {
-      const state = o.state
-      const hasIncident = !!o.hasIncident
-      if (state === 'ACTIVE' || state === 'SUSPENDED') {
-        return !hasIncident
-      }
-      return true
-    })
-  }
+  if (wantActive) await pushRuntime({ ...runtimeFilters, active: true, suspended: false })
+  if (wantSuspended) await pushRuntime({ ...runtimeFilters, suspended: true })
+  if (wantIncidents && !wantActive) await pushRuntime({ ...runtimeFilters, withIncident: true, active: true })
 
   if (wantCompleted || wantCanceled) {
     const histParams: Record<string, any> = {
@@ -492,26 +505,16 @@ export async function listProcessInstancesDetailed(engineId: string, query: any)
           const activityParams: Record<string, any> = { activityId, finished: true }
           if (processDefinitionKey) activityParams.processDefinitionKey = processDefinitionKey
           if (processDefinitionId) activityParams.processDefinitionId = processDefinitionId
-          const histActs = await camundaGet<any[]>(engineId, '/history/activity-instance', activityParams)
-
-          const isEndEvent = (histActs || []).some((a: any) => {
-            const t = String(a?.activityType || '').toLowerCase()
-            return t.includes('endevent')
-          })
-
-          if (isEndEvent) {
-            endEventEndTimesByProcId = new Map<string, number>()
-            for (const a of histActs || []) {
-              const pid = a?.processInstanceId
-              const endTime = a?.endTime
-              if (!pid || !endTime) continue
-              const ts = new Date(endTime).getTime()
-              const prev = endEventEndTimesByProcId.get(pid)
-              if (prev == null || ts > prev) endEventEndTimesByProcId.set(pid, ts)
+          endEventEndTimesByProcId = new Map()
+          for await (const activities of engineBatches(engineId, '/history/activity-instance', { ...activityParams, tenantIdIn, withoutTenantId }, !!onBatch, 'activityInstanceId')) {
+            for (const a of activities) {
+              if (!String(a.activityType).toLowerCase().includes('endevent') || !a.endTime) continue
+              const latest = endEventEndTimesByProcId.get(a.processInstanceId) ?? -Infinity
+              endEventEndTimesByProcId.set(a.processInstanceId, Math.max(latest, Date.parse(a.endTime)))
             }
           }
-        } catch {
-          // ignore
+        } catch (error) {
+          if (onBatch) throw error
         }
       }
 
@@ -520,64 +523,60 @@ export async function listProcessInstancesDetailed(engineId: string, query: any)
           const activityParams: Record<string, any> = { activityId, canceled: true }
           if (processDefinitionKey) activityParams.processDefinitionKey = processDefinitionKey
           if (processDefinitionId) activityParams.processDefinitionId = processDefinitionId
-          const canceledActs = await camundaGet<any[]>(engineId, '/history/activity-instance', activityParams)
-          canceledAtNodeProcIds = new Set<string>((canceledActs || []).map((a: any) => a?.processInstanceId).filter(Boolean))
-        } catch {
-          // ignore
+          canceledAtNodeProcIds = new Set()
+          for await (const activities of engineBatches(engineId, '/history/activity-instance', { ...activityParams, tenantIdIn, withoutTenantId }, !!onBatch, 'activityInstanceId')) {
+            for (const a of activities) canceledAtNodeProcIds.add(a.processInstanceId)
+          }
+        } catch (error) {
+          if (onBatch) throw error
         }
       }
     }
 
-    const hist = await camundaGet<any[]>(engineId, '/history/process-instance', histParams)
-    for (const h of hist) {
-      const isCanceled = isCanceledProcessInstance(h)
+    for await (const hist of sources.finishedHistory ?? engineBatches(engineId, '/history/process-instance', histParams, !!onBatch)) {
+      const rows: ProcessInstance[] = []
+      for (const h of hist) {
+        const isCanceled = isCanceledProcessInstance(h)
 
-      if (activityId) {
-        if (isCanceled) {
-          if (!wantCanceled) continue
-          if (canceledAtNodeProcIds && !canceledAtNodeProcIds.has(h.id)) continue
-          if (!canceledAtNodeProcIds) continue
-        } else {
-          if (!wantCompleted) continue
-          if (!endEventEndTimesByProcId) continue
-          const actEnd = endEventEndTimesByProcId.get(h.id)
-          if (!actEnd || !h.endTime) continue
-          const procEnd = new Date(h.endTime).getTime()
-          if (Math.abs(actEnd - procEnd) > 1000) continue
+        if (activityId) {
+          if (isCanceled) {
+            if (!wantCanceled) continue
+            if (canceledAtNodeProcIds && !canceledAtNodeProcIds.has(h.id)) continue
+            if (!canceledAtNodeProcIds) continue
+          } else {
+            if (!wantCompleted) continue
+            if (!endEventEndTimesByProcId) continue
+            const actEnd = endEventEndTimesByProcId.get(h.id)
+            if (!actEnd || !h.endTime) continue
+            const procEnd = new Date(h.endTime).getTime()
+            if (Math.abs(actEnd - procEnd) > 1000) continue
+          }
+        }
+
+        if ((wantCanceled && isCanceled) || (wantCompleted && !isCanceled)) {
+          if (seen.has(h.id)) continue
+          seen.add(h.id)
+          const definition = await definitionIdentity(h.processDefinitionId, h.processDefinitionKey, h.tenantId)
+          rows.push({
+            id: h.id,
+            processDefinitionKey: definition.key,
+            version: definition.version,
+            businessKey: h.businessKey,
+            ...(definition.name ? { processDefinitionName: definition.name } : {}),
+            superProcessInstanceId: h.superProcessInstanceId || null,
+            rootProcessInstanceId: h.rootProcessInstanceId || null,
+            startTime: h.startTime || null,
+            endTime: h.endTime || null,
+            state: isCanceled ? 'CANCELED' : 'COMPLETED',
+            tenantId: typeof h.tenantId === 'string' ? h.tenantId : null,
+          })
         }
       }
-
-      if ((wantCanceled && isCanceled) || (wantCompleted && !isCanceled)) {
-        if (seen.has(h.id)) continue
-        seen.add(h.id)
-        const definition = await definitionIdentity(h.processDefinitionId, h.processDefinitionKey, h.tenantId)
-        out.push({
-          id: h.id,
-          processDefinitionKey: definition.key,
-          version: definition.version,
-          superProcessInstanceId: h.superProcessInstanceId || null,
-          rootProcessInstanceId: h.rootProcessInstanceId || null,
-          startTime: h.startTime || null,
-          endTime: h.endTime || null,
-          state: isCanceled ? 'CANCELED' : 'COMPLETED',
-          tenantId: typeof h.tenantId === 'string' ? h.tenantId : null,
-        })
-      }
+      await emit(rows)
     }
   }
 
-  if (!wantActive && !wantSuspended && !wantIncidents && !wantCompleted && !wantCanceled) {
-    return []
-  }
-
-  out.sort((a: any, b: any) => {
-    const tA = a.startTime ? new Date(a.startTime).getTime() : 0
-    const tB = b.startTime ? new Date(b.startTime).getTime() : 0
-    return tB - tA
-  })
-
-  const range = getProcessStartTimeRange({ startedAfter, startedBefore })
-  return range ? out.filter(o => startsWithinRange(o.startTime, range)) : out
+  return out.sort((a, b) => (Date.parse(b.startTime || '') || 0) - (Date.parse(a.startTime || '') || 0) || compareInstanceIds(a.id, b.id))
 }
 
 export async function getProcessInstanceById(engineId: string, id: string) {
