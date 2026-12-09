@@ -6,11 +6,11 @@ This project follows [Semantic Versioning](https://semver.org/) and uses [Releas
 
 ## [0.43.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.42.1...v0.43.0) (2026-12-09)
 
+### Changes
 
-### Features
+- **mission-control:** Page through filtered process instances in Mission Control with 50 rows per page.
 
-* **mission-control:** page process instances across runtime and history ([d8e6339](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/d8e63398f57a6ef28ad64e6f98e614d69c345239))
-* **mission-control:** page process instances across runtime and history ([f6cc7d5](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/f6cc7d50a4ce4fc231b79da44a98ed2c762cdabe))
+Full upgrade, compatibility and verification details: [v0.43.0 release notes](docs/releases/v0.43.0.md).
 
 ## [0.42.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.42.0...v0.42.1) (2026-12-08)
 
