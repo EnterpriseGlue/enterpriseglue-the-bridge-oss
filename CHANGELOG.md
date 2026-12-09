@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.43.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.42.1...v0.43.0) (2026-12-09)
+
+
+### Features
+
+* **mission-control:** page process instances across runtime and history ([d8e6339](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/d8e63398f57a6ef28ad64e6f98e614d69c345239))
+* **mission-control:** page process instances across runtime and history ([f6cc7d5](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/f6cc7d50a4ce4fc231b79da44a98ed2c762cdabe))
+
 ## [0.42.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.42.0...v0.42.1) (2026-12-08)
 
 ### Changes
