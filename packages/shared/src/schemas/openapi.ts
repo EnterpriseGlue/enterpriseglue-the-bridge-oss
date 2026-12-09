@@ -158,6 +158,7 @@ const {
   ProcessInstanceSchema: MissionControlProcessInstanceSchema,
   ProcessInstanceVariablesModifyRequestSchema,
   ProcessInstanceCollectionQueryParamsSchema,
+  ProcessInstancePageSchema,
   ProcessInstanceRetryRequestSchema,
   ProcessInstanceDetailSchema: MissionControlProcessInstanceDetailSchema,
   ProcessInstanceIncidentListSchema,
@@ -1164,7 +1165,7 @@ registerProcessInstanceRead({
   ...authzExtension('engine.runtime.process-instances.read', 'GET', '/mission-control-api/process-instances'),
   request: { query: ProcessInstanceCollectionQueryParamsSchema },
   responses: {
-    200: { description: 'List authorized process instances (runtime + historic)', content: { 'application/json': { schema: z.array(MissionControlProcessInstanceSchema) } } },
+    200: { description: 'Authorized runtime and historic instances. With includeTotal=true, returns { items, total } and defaults to 50 rows. firstResult is a zero-based offset across all selected states. Pages sort by start time and then instance ID.', content: { 'application/json': { schema: z.union([z.array(MissionControlProcessInstanceSchema), ProcessInstancePageSchema]) } } },
   },
 });
 

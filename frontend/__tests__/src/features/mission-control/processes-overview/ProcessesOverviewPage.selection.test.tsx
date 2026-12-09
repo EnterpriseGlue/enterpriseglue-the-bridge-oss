@@ -134,6 +134,7 @@ vi.mock('@src/features/mission-control/processes-overview/hooks', async () => {
       countsQ: { data: null, isLoading: false },
       countsByStateQ: { data: null, isLoading: false },
       previewCountQ: { data: null, isLoading: false },
+      total: 2,
       instQ: {
         data: [
           {
@@ -243,8 +244,8 @@ describe('ProcessesOverviewPage selection', () => {
       </QueryClientProvider>
     );
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'select-inst-1' }), { target: { checked: true } });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'select-inst-2' }), { target: { checked: true } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select instance inst-1' }), { target: { checked: true } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select instance inst-2' }), { target: { checked: true } });
 
     await waitFor(() => {
       expect(screen.getByText('2 of 2 Process Instances selected')).toBeInTheDocument();
@@ -261,7 +262,7 @@ describe('ProcessesOverviewPage selection', () => {
       </QueryClientProvider>
     );
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'select-inst-1' }), { target: { checked: true } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select instance inst-1' }), { target: { checked: true } });
     await screen.findByText('1 of 2 Process Instances selected');
 
     await act(async () => {
@@ -277,7 +278,7 @@ describe('ProcessesOverviewPage selection', () => {
 
     expect(await screen.findByText('2 Process Instances')).toBeInTheDocument();
     expect(screen.queryByText(/Process Instances selected/)).not.toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'select-inst-1' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select instance inst-1' })).not.toBeChecked();
 
     await act(async () => {
       engineSelectorMocks.selectedEngineId = 'engine-1';
@@ -290,7 +291,7 @@ describe('ProcessesOverviewPage selection', () => {
       );
     });
 
-    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'select-inst-1' })).not.toBeChecked());
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Select instance inst-1' })).not.toBeChecked());
     expect(screen.queryByText(/Process Instances selected/)).not.toBeInTheDocument();
   });
 
@@ -306,7 +307,7 @@ describe('ProcessesOverviewPage selection', () => {
       </AuthContext.Provider>
     );
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'select-inst-1' }), { target: { checked: true } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select instance inst-1' }), { target: { checked: true } });
     await screen.findByText('1 of 2 Process Instances selected');
     fireEvent.click(screen.getByRole('button', { name: /^Migrate$/i }));
 
@@ -449,8 +450,8 @@ describe('ProcessesOverviewPage selection', () => {
       </AuthContext.Provider>
     );
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'select-inst-1' }), { target: { checked: true } });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'select-inst-2' }), { target: { checked: true } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select instance inst-1' }), { target: { checked: true } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select instance inst-2' }), { target: { checked: true } });
 
     await screen.findByText('2 of 2 Process Instances selected');
 

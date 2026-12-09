@@ -33,6 +33,8 @@ interface ProcessesDataTableProps {
   hoveredRowId: string | null
   setHoveredRowId: (id: string | null) => void
   processNameMap?: Record<string, string>
+  sortOrder?: 'asc' | 'desc'
+  onSortChange?: () => void
   searchValue?: string
   engineId?: string | null
 }
@@ -50,6 +52,8 @@ export function ProcessesDataTable({
   setHoveredRowId,
   processNameMap = {},
   searchValue,
+  sortOrder,
+  onSortChange,
   engineId,
 }: ProcessesDataTableProps) {
   const columns: ColumnDef<ProcInst>[] = [
@@ -59,11 +63,11 @@ export function ProcessesDataTable({
         <div style={{ display: "flex", alignItems: "center", height: "100%" }}>
           <Checkbox
             id="select-all"
-            labelText=""
-            checked={table.getIsAllPageRowsSelected()}
-            indeterminate={table.getIsSomePageRowsSelected()}
+            labelText="Select all instances on this page"
+            hideLabel
+            checked={data.length > 0 && data.every(row => selectedMap[row.id])}
+            indeterminate={data.some(row => selectedMap[row.id]) && data.some(row => !selectedMap[row.id])}
             onChange={(_, { checked }) => {
-              table.toggleAllPageRowsSelected(!!checked)
               const next: Record<string, boolean> = { ...selectedMap }
               table.getRowModel().rows.forEach((row) => {
                 next[row.original.id] = !!checked
@@ -78,7 +82,8 @@ export function ProcessesDataTable({
         <div style={{ display: "flex", alignItems: "center", height: "100%" }}>
           <Checkbox
             id={`select-${row.original.id}`}
-            labelText=""
+            labelText={`Select instance ${row.original.id}`}
+            hideLabel
             checked={!!selectedMap[row.original.id]}
             onChange={(_, { checked }) =>
               setSelectedMap((prev) => ({ ...prev, [row.original.id]: !!checked }))
@@ -89,7 +94,7 @@ export function ProcessesDataTable({
       ),
       enableSorting: false,
       enableHiding: false,
-      size: 0,
+      size: 36,
     },
     {
       id: "name",
@@ -131,7 +136,7 @@ export function ProcessesDataTable({
               return null
           }
         })()
-        const name = key ? (processNameMap[key] || key) : "--"
+        const name = typeof row.original.processDefinitionName === "string" ? row.original.processDefinitionName : key ? (processNameMap[key] || key) : "--"
         return (
           <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
             {Icon ? (
@@ -201,7 +206,12 @@ export function ProcessesDataTable({
     },
     {
       accessorKey: "startTime",
-      header: "Start Date",
+      header: () => onSortChange ? (
+        <button type="button" className="cds--link" onClick={onSortChange}
+          aria-label={`Sort by start date, ${sortOrder === 'desc' ? 'oldest' : 'newest'} first`}>
+          Start Date {sortOrder === 'desc' ? '↓' : '↑'}
+        </button>
+      ) : 'Start Date',
       cell: ({ row }) => {
         const start = row.original.startTime
         if (!start) return "--"
@@ -391,7 +401,7 @@ export function ProcessesDataTable({
       hoveredRowId={hoveredRowId}
       onRowHover={setHoveredRowId}
       getRowId={(row) => row.id}
-      enableSearch
+      enableSearch={searchValue !== undefined}
       searchPlaceholder="Search by ID, name, parent, or business key..."
       searchableColumns={["id", "name", "parent"]}
       externalSearchValue={searchValue}

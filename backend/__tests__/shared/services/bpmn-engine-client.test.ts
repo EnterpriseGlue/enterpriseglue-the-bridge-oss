@@ -158,6 +158,13 @@ describe('bpmn-engine-client', () => {
     });
   });
 
+  it.each(['/history/process-instance?firstResult=50&maxResults=50', '/history/process-instance/count'])('classifies the paged history request %s as a read', async path => {
+    await camundaPost('engine-1', path, { finished: true });
+    expect(fetch).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      method: 'POST', headers: expect.objectContaining({ 'X-EnterpriseGlue-Operation-Class': 'engine.read' }),
+    }));
+  });
+
   it('normalizes a connection-aware GET query without appending it twice', async () => {
     await camundaGetWithConnection({
       id: 'engine-1',

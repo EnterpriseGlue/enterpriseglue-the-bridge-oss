@@ -80,6 +80,13 @@ export const ProcessInstanceSchema = z.object({
   runtimeActionDecisions: ProcessInstanceRuntimeActionDecisionsSchema.optional(),
 }).passthrough();
 
+export const PROCESS_INSTANCE_PAGE_SIZE = 50;
+export const ProcessInstancePageSchema = z.object({
+  items: z.array(ProcessInstanceSchema),
+  total: z.number().int().nonnegative(),
+});
+export type ProcessInstancePage = z.infer<typeof ProcessInstancePageSchema>;
+
 // Detail reads are engine-native objects as well. Keep their adapter-specific
 // fields while making the identifiers consumed by Instance Detail and its
 // authorization decisions explicit at the shared route boundary.
@@ -268,6 +275,9 @@ export const ProcessInstanceCollectionQueryParamsSchema = z.object({
   completed: z.enum(['true', 'false', '1', '0']).optional(),
   canceled: z.enum(['true', 'false', '1', '0']).optional(),
   includeActionDecisions: z.enum(['true']).optional(),
+  includeTotal: z.enum(['true']).optional(),
+  search: z.string().max(512).optional(),
+  sortOrder: z.enum(['asc', 'desc']).optional(),
   firstResult: z.coerce.number().int().nonnegative().optional(),
   maxResults: z.coerce.number().int().positive().optional(),
 }).passthrough();

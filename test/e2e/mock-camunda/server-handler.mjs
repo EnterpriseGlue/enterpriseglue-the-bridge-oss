@@ -74,6 +74,19 @@ function toSearchParams(source) {
   return params
 }
 
+function instancePage(rows, params, sorting = []) {
+  const offset = Number(params.get('firstResult') || 0)
+  const limit = Number(params.get('maxResults') || rows.length)
+  const fields = sorting.length ? sorting : [{ sortBy: params.get('sortBy'), sortOrder: params.get('sortOrder') }]
+  return rows.sort((a, b) => {
+    for (const { sortBy, sortOrder } of fields) {
+      const field = sortBy === 'instanceId' ? 'id' : sortBy
+      if (field && a[field] !== b[field]) return (a[field] < b[field] ? -1 : 1) * (sortOrder === 'desc' ? -1 : 1)
+    }
+    return 0
+  }).slice(offset, offset + limit)
+}
+
 function flattenMapValues(map) {
   return Array.from(map.values()).flat()
 }
@@ -222,15 +235,14 @@ export function createMockCamundaHandler() {
         return
       }
 
-      if (req.method === 'POST' && pathname === '/engine-rest/process-instance/count') {
-        const body = await parseBody(req)
-        const params = toSearchParams(body)
+      if (['GET', 'POST'].includes(req.method) && pathname === '/engine-rest/process-instance/count') {
+        const params = req.method === 'POST' ? toSearchParams(await parseBody(req)) : searchParams
         sendJson(res, 200, { count: filterRuntimeInstances(params).length })
         return
       }
 
       if (req.method === 'GET' && pathname === '/engine-rest/process-instance') {
-        const instances = filterRuntimeInstances(searchParams)
+        const instances = instancePage(filterRuntimeInstances(searchParams), searchParams)
         sendJson(
           res,
           200,
@@ -297,8 +309,14 @@ export function createMockCamundaHandler() {
         return
       }
 
-      if (req.method === 'GET' && pathname === '/engine-rest/history/process-instance') {
-        const instances = filterHistoricProcessInstances(searchParams)
+      if (req.method === 'POST' && pathname === '/engine-rest/history/process-instance/count') {
+        sendJson(res, 200, { count: filterHistoricProcessInstances(toSearchParams(await parseBody(req))).length })
+        return
+      }
+      if (['GET', 'POST'].includes(req.method) && pathname === '/engine-rest/history/process-instance') {
+        const body = req.method === 'POST' ? await parseBody(req) : null
+        const rows = filterHistoricProcessInstances(body ? toSearchParams(body) : searchParams)
+        const instances = instancePage(rows, searchParams, body?.sorting)
         sendJson(
           res,
           200,

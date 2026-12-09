@@ -65,7 +65,8 @@ describe('mission-control-service', () => {
 
   it('resolves opaque definition IDs once per collection and preserves runtime tenant lineage', async () => {
     const id = 'opaque-definition-id';
-    vi.mocked(camundaGet).mockImplementation(async (_engine, path) => {
+    vi.mocked(camundaGet).mockImplementation(async (_engine, path, params) => {
+      if (path === '/process-instance' && params?.withIncident) return [] as any;
       if (path === '/process-instance') return [
         { id: 'instance-1', definitionId: id, tenantId: 'runtime-blue', suspended: false },
         { id: 'instance-2', definitionId: id, tenantId: 'runtime-blue', suspended: false },
