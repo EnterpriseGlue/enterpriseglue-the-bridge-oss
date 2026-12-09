@@ -1,0 +1,85 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "oracle-large-text-clob",
+  "type": "fix",
+  "scope": "oracle",
+  "breaking": false,
+  "audiences": [
+    "operators",
+    "developers"
+  ],
+  "summary": "Store BPMN/DMN XML, engine responses, JSON documents and other unbounded text as CLOB on Oracle instead of VARCHAR2(4000 BYTE).",
+  "userImpact": [
+    "Saving a diagram larger than 4000 bytes, committing or snapshotting it, deploying it, or running a large batch operation no longer fails on Oracle with ORA-12899 or ORA-01461.",
+    "SSO identities with many groups or claims, SCIM profiles, identity provider configurations, audit details, lineage and receipt documents, and long error messages are no longer limited to 4000 bytes on Oracle."
+  ],
+  "upgrade": {
+    "required": true,
+    "instructions": [
+      "Install the patch and run pending migrations with the schema-owner identity. WidenOracleLargeTextColumns1700000000137 converts existing VARCHAR2 columns to CLOB in place and keeps rows, defaults and nullability.",
+      "Each column is copied with one UPDATE statement. Before upgrading, allow time and undo tablespace for large audit_logs, authz_audit_log and git_audit_log tables."
+    ]
+  },
+  "configuration": [
+    "No new configuration."
+  ],
+  "api": {
+    "compatibility": "none",
+    "changes": [
+      "Public APIs and stored values are unchanged."
+    ]
+  },
+  "database": {
+    "migrations": [
+      "WidenOracleLargeTextColumns1700000000137"
+    ],
+    "rollbackSupported": false,
+    "notes": [
+      "Oracle only. The migration lives in packages/shared/src/db/migrations/oracle and only OracleAdapter registers it. Migration inventories for PostgreSQL, MySQL, SQL Server and Spanner, and the schema-epoch manifest, are unchanged.",
+      "The widened columns are listed in ORACLE_LARGE_TEXT_COLUMNS (packages/shared/src/infrastructure/persistence/oracleLargeTextColumns.ts). Fresh Oracle schemas are created with CLOB columns directly.",
+      "An interrupted run can be retried: each step checks the live schema and resumes the staging-column copy, rename and nullability restore. On already-CLOB or resumed columns, NOT NULL is restored only when no row holds NULL, and existing constraints are never loosened.",
+      "Oracle schemas created before migration 124 run TypeORM synchronize() before pending migrations. On Oracle, the application data source now widens the large-text columns in place before synchronize(), so synchronize never drops and re-adds them."
+    ]
+  },
+  "security": [
+    "Encryption requirements and authentication/authorization policy are unchanged. Encrypted Git tokens keep their existing encryption at rest."
+  ],
+  "documentation": [
+    "docs/architecture/oracle-migration-portability.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "documentation-maintainers",
+    "pages": [],
+    "reason": "The existing Oracle upgrade procedure applies; the migration runs with the other pending migrations."
+  },
+  "knownLimitations": [
+    "Physical compatibility was verified on Oracle XE 21c. Acceptance on each deployment's exact Oracle version remains separate.",
+    "Oracle rejects CLOB columns in =/<> comparisons, IN, DISTINCT, GROUP BY, ORDER BY and UNION (LIKE and IS NULL work). New SQL that touches these columns must compare values in application code."
+  ],
+  "rollback": [
+    "Application rollback keeps the CLOB columns. The migration's down() refuses to shrink them back to VARCHAR2(4000), because that would truncate or reject stored documents. The TypeORM Oracle driver fetches CLOB values as strings, so previous application versions are expected to keep working on the widened schema; this was not tested separately."
+  ],
+  "validation": [
+    "Unit tests cover the adapter mapping of all 79 policy columns, CLOB defaults, rejection of indexed policy columns, every step and resume path of the widening helper and migration 137 (including NULL-safe NOT NULL restore and 30-byte staging names), the synchronize guard, and policy integrity against entity metadata. 454 tests in backend/__tests__/shared/db and the 188 database-portability unit tests passed; migration-identifier and raw-SQL guards passed.",
+    "Live Oracle XE 21c, fresh bootstrap: all 79 policy columns CLOB, non-policy text columns unchanged, schema-builder drift 0. Upgrade from a simulated pre-fix VARCHAR2(4000) schema with 133 rows (exactly-4000-byte multibyte values, NULLs, defaults): 0 type/nullability/default mismatches, 0 byte differences, rerun a no-op.",
+    "Live Oracle XE 21c, interrupted states (original dropped, staging partially or fully copied, NOT NULL not yet restored) completed on retry without data loss, including the legacy <column>_clob staging name.",
+    "Live Oracle XE 21c, pre-124 bootstrap path (core table tenant_login_policies missing, VARCHAR2 policy columns holding data): synchronize() ran before pending migrations and the guard widened the columns first; 0 schema mismatches and 0 byte differences across 130 rows, drift 0. Control run without the guard: TypeORM dropped files.xml, versions.xml and batches.payload and failed to re-add them (ORA-01758), losing the data.",
+    "Repository round-trips of a 205 KB multibyte BPMN XML, an 18 KB batch payload and a 9 KB SSO groups document passed; the engine-tenancy database qualification worker passed against the change."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.28.0",
+      "newVersion": "0.28.1",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.33.0",
+      "newVersion": "0.33.1",
+      "impact": "patch"
+    }
+  ]
+}
