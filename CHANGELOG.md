@@ -6,13 +6,11 @@ This project follows [Semantic Versioning](https://semver.org/) and uses [Releas
 
 ## [0.43.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.43.0...v0.43.1) (2026-12-10)
 
+### Changes
 
-### Bug Fixes
+- **oracle:** Store BPMN/DMN XML, engine responses, JSON documents and other unbounded text as CLOB on Oracle instead of VARCHAR2(4000 BYTE).
 
-* **deps:** bump protobufjs to 7.6.6 ([ba23cb6](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/ba23cb6d6682fd88ccad4236d599ad413c13e1b2))
-* include CLOB type in OracleAdapter ([7f08a0e](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/7f08a0e3c8c38470219acd18cbc52a4ca08ba4e3))
-* include CLOB type in OracleAdapter ([57cbf61](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/57cbf615b9f2e944cf19367ed96b5237c2b0c37a))
-* **oracle:** preserve identity checks and seed CLOB email templates ([77240ae](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/77240ae7c5affa8416b3064f6f68c81147fc24a1))
+Full upgrade, compatibility and verification details: [v0.43.1 release notes](docs/releases/v0.43.1.md).
 
 ## [0.43.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.42.1...v0.43.0) (2026-12-09)
 
