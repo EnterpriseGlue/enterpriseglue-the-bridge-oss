@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { requireCloudAdministratorMfa } from './platform-admin/requireCloudAdministratorMfa.js';
 import { claimActivePlatformAdministratorMembership } from './platform-admin/PlatformAdministratorMembershipService.js';
 import { runWithPlatformDatabaseCapability } from './platform-database-context.js';
+import { lockIdentityProviderConfiguration } from './platform-admin/lock-identity-provider-configuration.js';
 import { tenantLoginPolicyService } from './platform-admin/TenantLoginPolicyService.js';
 import { config } from '@enterpriseglue/shared/config/index.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
@@ -264,13 +265,14 @@ class AuthSessionService {
       if (!Number.isSafeInteger(input.identityProviderUpdatedAt) || Number(input.identityProviderUpdatedAt) < 0) {
         throw Errors.unauthorized('Identity provider changed while sign-in was in progress');
       }
-      if (!input.identityProviderProtocol || input.identityProviderAuthenticationMode !== 'direct' || typeof input.identityProviderConfigurationJson !== 'string') {
+      const configurationJson = input.identityProviderConfigurationJson;
+      if (!input.identityProviderProtocol || input.identityProviderAuthenticationMode !== 'direct' || typeof configurationJson !== 'string') {
         throw Errors.unauthorized('Identity provider changed while sign-in was in progress');
       }
       const issueProviderSession = async (manager: EntityManager) => {
         // Serialize with provider disable/trust edits. If issue wins, archive
         // waits and revokes this token; if archive wins, no token is inserted.
-        const providerClaim = await manager.getRepository(IdentityProvider).update({
+        const providerMatches = await lockIdentityProviderConfiguration(manager, {
           id: token.identityProviderId!,
           ...(isCloudAccountSession ? { tenantId: IsNull() } : {}),
           isEnabled: true,
@@ -278,9 +280,9 @@ class AuthSessionService {
           updatedAt: Number(input.identityProviderUpdatedAt),
           protocol: input.identityProviderProtocol,
           directoryTenantId: input.identityProviderDirectoryTenantId?.trim() || IsNull(),
-          configurationJson: input.identityProviderConfigurationJson,
-        }, { isEnabled: true });
-        if (providerClaim.affected !== 1) throw Errors.unauthorized('Identity provider changed while sign-in was in progress');
+          configurationJson,
+        });
+        if (!providerMatches) throw Errors.unauthorized('Identity provider changed while sign-in was in progress');
         await insertSession(manager);
       };
       await runWithPlatformDatabaseCapability({kind:'session-account',providerId:token.identityProviderId,userId:user.id}, async () => {

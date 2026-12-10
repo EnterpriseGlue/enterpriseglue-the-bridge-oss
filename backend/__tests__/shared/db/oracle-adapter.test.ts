@@ -1,6 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { getMetadataArgsStorage } from 'typeorm';
 import { OracleAdapter } from '@enterpriseglue/shared/db/adapters/OracleAdapter.js';
+import { ORACLE_LARGE_TEXT_COLUMNS } from '@enterpriseglue/shared/infrastructure/persistence/oracleLargeTextColumns.js';
 
 vi.mock('@enterpriseglue/shared/config/database.js', () => ({
   databaseConfig: {
@@ -154,6 +155,52 @@ describe('OracleAdapter metadata normalization', () => {
           && candidate.propertyName === propertyName);
         expect(column?.options.type).toBe('clob');
       }
+    }
+  });
+
+  it('maps every large-text policy column to CLOB without a length', () => {
+    new OracleAdapter();
+    const metadata = getMetadataArgsStorage();
+    for (const [entity, properties] of Object.entries(ORACLE_LARGE_TEXT_COLUMNS)) {
+      for (const propertyName of properties) {
+        const column = metadata.columns.find((candidate) => (candidate.target as any)?.name === entity
+          && candidate.propertyName === propertyName);
+        expect(column, `${entity}.${propertyName}`).toBeDefined();
+        expect(column?.options.type, `${entity}.${propertyName}`).toBe('clob');
+        expect(column?.options.length, `${entity}.${propertyName}`).toBeUndefined();
+      }
+    }
+  });
+
+  it('preserves literal defaults on large-text policy columns', () => {
+    new OracleAdapter();
+    const column = getMetadataArgsStorage().columns.find((candidate) => (candidate.target as any)?.name === 'RuntimeResource'
+      && candidate.propertyName === 'lineageJson');
+    expect(column?.options.type).toBe('clob');
+    expect(column?.options.default).toBe('{}');
+  });
+
+  it('keeps non-policy text columns as bounded varchar2 next to large-text columns', () => {
+    new OracleAdapter();
+    const columns = getMetadataArgsStorage().columns;
+    const fileColumn = (propertyName: string) => columns.find((candidate) => (candidate.target as any)?.name === 'File'
+      && candidate.propertyName === propertyName);
+    expect(fileColumn('name')?.options).toMatchObject({ type: 'varchar2', length: 4000 });
+    expect(fileColumn('xml')?.options.type).toBe('clob');
+  });
+
+  it('rejects indexed large-text policy columns', () => {
+    const metadata = getMetadataArgsStorage();
+    const file = metadata.columns.find((candidate) => (candidate.target as any)?.name === 'File'
+      && candidate.propertyName === 'xml');
+    expect(file).toBeDefined();
+    metadata.indices.push({ target: file!.target, columns: ['xml'] } as any);
+    try {
+      expect(() => new OracleAdapter()).toThrow(/File\.xml.*Oracle cannot index a CLOB/);
+    } finally {
+      const position = metadata.indices.findIndex((index) => index.target === file!.target
+        && Array.isArray(index.columns) && index.columns.length === 1 && index.columns[0] === 'xml');
+      if (position >= 0) metadata.indices.splice(position, 1);
     }
   });
 

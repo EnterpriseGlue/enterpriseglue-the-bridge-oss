@@ -1049,7 +1049,11 @@ export async function seedInitialData() {
         createdAt: now,
         updatedAt: now,
       },
-    ], { conflictPaths: ['id'], skipUpdateIfNoValuesChanged: true });
+    ], {
+      conflictPaths: ['id'],
+      // Oracle's MERGE change detection compares the HTML and text CLOBs.
+      skipUpdateIfNoValuesChanged: dataSource.options.type !== 'oracle',
+    });
     console.log('  ✅ email_templates seeded');
   } catch (error: any) {
     console.log('  Note: email_templates:', error.message);

@@ -14,6 +14,7 @@ import { optionalAuth, requireAuth, requireOnboarding } from '@enterpriseglue/sh
 import type { InvitationEnrollmentContext } from '@enterpriseglue/shared/services/invitations.js';
 import { identityProviderService } from '@enterpriseglue/shared/services/platform-admin/IdentityProviderService.js';
 import { runWithPlatformDatabaseCapability } from '@enterpriseglue/shared/services/platform-database-context.js';
+import { lockIdentityProviderConfiguration } from '@enterpriseglue/shared/services/platform-admin/lock-identity-provider-configuration.js';
 import { loginMethodService } from '@enterpriseglue/shared/services/platform-admin/LoginMethodService.js';
 import { genericOidcService, isMicrosoftCommonOidcIssuer } from '@enterpriseglue/shared/services/platform-admin/GenericOidcService.js';
 import { genericSamlService } from '@enterpriseglue/shared/services/platform-admin/GenericSamlService.js';
@@ -83,13 +84,13 @@ async function revokeFederatedSessions(provider: IdentityProvider, input: { subj
   return (await getDataSource()).transaction(async (manager) => {
     // Match issuance's provider -> session lock order. A bulk token UPDATE
     // alone can miss a switched child inserted after its statement snapshot.
-    const claim = await manager.getRepository(IdentityProvider).update({
+    const providerMatches = await lockIdentityProviderConfiguration(manager, {
       id: provider.id, isEnabled: true, authenticationMode: 'direct',
       updatedAt: Number(provider.updatedAt), protocol: provider.protocol,
       directoryTenantId: provider.directoryTenantId?.trim() || IsNull(),
       configurationJson: provider.configurationJson,
-    }, { isEnabled: true });
-    if (claim.affected !== 1) throw Errors.unauthorized('Identity provider changed while logout was in progress');
+    });
+    if (!providerMatches) throw Errors.unauthorized('Identity provider changed while logout was in progress');
     const result = await manager.getRepository(RefreshToken).update(where, { revokedAt: Date.now() });
     return result.affected || 0;
   });

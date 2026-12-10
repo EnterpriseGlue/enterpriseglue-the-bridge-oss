@@ -143,7 +143,29 @@ export function portableColumn(
   );
 }
 
-const ORACLE_LOB_TYPES = new Set(['clob', 'nclob', 'blob']);
+export const ORACLE_LOB_TYPES: ReadonlySet<string> = new Set(['clob', 'nclob', 'blob']);
+
+export function isOracleLobType(type: string | undefined): boolean {
+  return ORACLE_LOB_TYPES.has(String(type ?? '').toLowerCase());
+}
+
+/** Oracle before 12.2 (or COMPATIBLE < 12.2) limits identifiers to 30 bytes. */
+const ORACLE_PORTABLE_IDENTIFIER_LENGTH = 30;
+
+/**
+ * Staging column names for `widenOracleColumnToClob`, preferred first. The
+ * historical `<name>_clob` spelling is kept whenever it fits 30 bytes and is
+ * still recognized for resumption; longer names get a deterministic bounded
+ * spelling.
+ */
+export function oracleClobStagingNames(name: string): string[] {
+  const legacy = `${name}_clob`;
+  if (legacy.length <= ORACLE_PORTABLE_IDENTIFIER_LENGTH) return [legacy];
+  let hash = 0;
+  for (const character of name) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
+  const suffix = hash.toString(36).padStart(4, '0').slice(-4);
+  return [`${name.slice(0, ORACLE_PORTABLE_IDENTIFIER_LENGTH - 7)}_${suffix}_c`, legacy];
+}
 
 /**
  * Changes only the nullability of an existing column.
@@ -182,6 +204,54 @@ export async function requireExistingColumn(
   columnName: string,
 ): Promise<void> {
   await setExistingColumnNullability(queryRunner, tableName, columnName, false);
+}
+
+/**
+ * Widens an Oracle VARCHAR2 column to CLOB without losing data.
+ *
+ * Oracle cannot MODIFY a VARCHAR2 column to CLOB, and TypeORM's changeColumn
+ * falls back to drop and re-add, which discards the data. Copy through a
+ * staging CLOB column instead: add a staging column (`<name>_clob`, or a
+ * bounded spelling from `oracleClobStagingNames` when that exceeds 30 bytes)
+ * carrying the live default, copy, drop the original, rename the staging
+ * column and restore nullability. Oracle DDL commits implicitly, so each step
+ * checks the live schema and a rerun resumes an interrupted widening.
+ */
+export async function widenOracleColumnToClob(
+  queryRunner: QueryRunner,
+  tableName: string,
+  name: string,
+  expectedNullable: boolean,
+): Promise<void> {
+  const table = await queryRunner.getTable(tableName);
+  const stagingNames = oracleClobStagingNames(name);
+  const staging = stagingNames.find((candidate) => table?.findColumnByName(candidate)) ?? stagingNames[0];
+  const original = table?.findColumnByName(name);
+  if (original && isOracleLobType(original.type)) {
+    // The rename commits before NOT NULL is restored. A retry must finish
+    // that constraint change even though the column already has its final type.
+    await setExistingColumnNullability(queryRunner, tableName, name, expectedNullable);
+    return;
+  }
+  if (original) {
+    if (!table?.findColumnByName(staging)) {
+      await queryRunner.addColumn(tableName, new TableColumn({
+        name: staging,
+        type: 'clob',
+        isNullable: true,
+        // Oracle reports DATA_DEFAULT as the original SQL expression; reuse it verbatim.
+        ...(original.default != null ? { default: original.default } : {}),
+      }));
+    }
+    await queryRunner.query(
+      `UPDATE ${sqlTablePath(queryRunner, tableName)}`
+      + ` SET ${sqlIdentifier(queryRunner, staging)} = ${sqlIdentifier(queryRunner, name)}`,
+    );
+    await queryRunner.dropColumn(tableName, name);
+  }
+  if (!(await queryRunner.getTable(tableName))?.findColumnByName(staging)) return;
+  await queryRunner.renameColumn(tableName, staging, name);
+  await setExistingColumnNullability(queryRunner, tableName, name, expectedNullable);
 }
 
 export function portableStringDefault(queryRunner: QueryRunner, value: string): string | undefined {

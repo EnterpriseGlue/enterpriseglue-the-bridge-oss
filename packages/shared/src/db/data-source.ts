@@ -4,6 +4,7 @@ import { getAdapter, DatabaseAdapter } from './adapters/index.js';
 import { createLogger } from '../utils/structuredLogger.js';
 import { getTypeOrmLoggingOptions } from './TimestampedTypeOrmLogger.js';
 import { installPostgresContextBoundary, assertPostgresContextBoundary } from '../infrastructure/persistence/subscribers/TenantRlsSubscriber.js';
+import { installOracleLargeTextSynchronizeGuard } from './oracle-large-text-synchronize-guard.js';
 
 // Get the database adapter based on configuration
 const adapter: DatabaseAdapter = getAdapter();
@@ -15,6 +16,7 @@ export const AppDataSource = new DataSource({
   ...getTypeOrmLoggingOptions(),
 });
 installPostgresContextBoundary(AppDataSource);
+installOracleLargeTextSynchronizeGuard(AppDataSource);
 
 // Export adapter for use in other modules
 export { adapter };

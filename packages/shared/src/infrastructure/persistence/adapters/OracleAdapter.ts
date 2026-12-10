@@ -8,6 +8,7 @@ import {
   isPluginLargeTextColumn,
   pluginKeyColumnLength,
 } from '../pluginColumnPolicy.js';
+import { isOracleLargeTextColumn } from '../oracleLargeTextColumns.js';
 import { databaseConfig as config } from '@enterpriseglue/shared/config/database.js';
 import { oracleApplicationConnectString, oracleNetworkEncryptionOptions } from '../../../db/oracle-network-encryption.js';
 import {
@@ -161,13 +162,16 @@ export class OracleAdapter implements DatabaseAdapter {
       }
 
       if (column.options.type === 'text') {
-      if ((targetName==='PlatformSettings'&&['ssoConnectionJson','ssoProxyCatalogueJson'].includes(column.propertyName))||(targetName==='TenantLoginPolicy'&&column.propertyName==='ssoConnectionJson')){
-        column.options.type='clob';delete column.options.length;continue;
-      }
-
-        if ((targetName === 'CamundaNativeGrantImportRun' || targetName === 'EngineBackstopSyncRun')
-          && ['classificationsJson', 'encryptedDetailedSnapshot'].includes(column.propertyName)) {
+        if (isOracleLargeTextColumn(targetName, column.propertyName)) {
+          if (isPrimaryOrIndexedOrUnique) {
+            throw new Error(
+              `Oracle large-text column ${targetName}.${column.propertyName} is part of a key or index; `
+              + 'Oracle cannot index a CLOB. Remove it from ORACLE_LARGE_TEXT_COLUMNS or from the index.',
+            );
+          }
+          // Documents outgrow VARCHAR2(4000 BYTE). A literal default stays valid on CLOB.
           column.options.type = 'clob';
+          delete column.options.length;
           continue;
         }
         if (pluginEntityNames.has(targetName)) {
