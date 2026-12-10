@@ -27,16 +27,23 @@ describe('authSessionService', () => {
   };
   const insert = vi.fn();
   const providerUpdate = vi.fn();
+  const providerFindOne = vi.fn();
+  const connection = { options: { type: 'postgres' } };
 
   beforeEach(() => {
     vi.clearAllMocks();
     insert.mockResolvedValue(undefined);
     providerUpdate.mockResolvedValue({ affected: 1 });
-    const manager = { getRepository: (entity: unknown) => {
-      if (entity === RefreshToken) return { insert };
-      if (entity === IdentityProvider) return { update: providerUpdate };
-      throw new Error('Unexpected repository');
-    }};
+    connection.options.type = 'postgres';
+    const manager = {
+      connection,
+      queryRunner: { isTransactionActive: true },
+      getRepository: (entity: unknown) => {
+        if (entity === RefreshToken) return { insert };
+        if (entity === IdentityProvider) return { update: providerUpdate, findOne: providerFindOne };
+        throw new Error('Unexpected repository');
+      },
+    };
     (getDataSource as any).mockResolvedValue({ ...manager, transaction: async (work: (store: typeof manager) => unknown) => work(manager) });
   });
   afterEach(() => Object.assign(config, originalCloudConfig));
@@ -161,6 +168,44 @@ describe('authSessionService', () => {
 
     await expect(authSessionService.issue({ id: 'user-1', email: 'person@example.test' }, {
       identityProviderId: 'provider-1', ...providerTrust,
+    })).rejects.toThrow('changed while sign-in was in progress');
+
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('issues an Oracle session only after checking the full configuration on the locked row', async () => {
+    connection.options.type = 'oracle';
+    const configurationJson = JSON.stringify({ padding: 'a'.repeat(5000), policy: 'current' });
+    providerFindOne.mockResolvedValueOnce({ configurationJson });
+
+    await expect(authSessionService.issue({ id: 'user-1', email: 'person@example.test' }, {
+      identityProviderId: 'provider-1', ...providerTrust, identityProviderConfigurationJson: configurationJson,
+    })).resolves.toMatchObject({ refreshToken: 'refresh-token' });
+
+    expect(providerUpdate).toHaveBeenCalledWith({
+      id: 'provider-1',
+      updatedAt: 1234,
+      protocol: 'oidc',
+      authenticationMode: 'direct',
+      isEnabled: true,
+      directoryTenantId: expect.objectContaining({ _type: 'isNull' }),
+    }, { isEnabled: true });
+    expect(providerFindOne).toHaveBeenCalledWith({
+      where: { id: 'provider-1' },
+      select: { configurationJson: true },
+    });
+    expect(providerUpdate.mock.invocationCallOrder[0]).toBeLessThan(providerFindOne.mock.invocationCallOrder[0]!);
+    expect(providerFindOne.mock.invocationCallOrder[0]).toBeLessThan(insert.mock.invocationCallOrder[0]!);
+  });
+
+  it('rejects an Oracle session if only the tail of the configuration changed at the same revision', async () => {
+    connection.options.type = 'oracle';
+    const padding = 'a'.repeat(5000);
+    providerFindOne.mockResolvedValueOnce({ configurationJson: JSON.stringify({ padding, policy: 'current' }) });
+
+    await expect(authSessionService.issue({ id: 'user-1', email: 'person@example.test' }, {
+      identityProviderId: 'provider-1', ...providerTrust,
+      identityProviderConfigurationJson: JSON.stringify({ padding, policy: 'stale' }),
     })).rejects.toThrow('changed while sign-in was in progress');
 
     expect(insert).not.toHaveBeenCalled();

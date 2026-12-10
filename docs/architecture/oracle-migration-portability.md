@@ -141,10 +141,10 @@ survive the widening.
 
 `WidenOracleLargeTextColumns1700000000137` lives in
 `packages/shared/src/db/migrations/oracle/`. Only `OracleAdapter` registers it,
-so the PostgreSQL migration inventory and the schema-epoch manifest do not
-change. For every column in `ORACLE_LARGE_TEXT_COLUMNS`, the migration applies
-`widenOracleColumnToClob()` to schemas created before the large-text policy. It
-keeps rows, defaults and the live nullability of untouched VARCHAR2 columns.
+so the PostgreSQL migration inventory is unchanged. For every column in
+`ORACLE_LARGE_TEXT_COLUMNS`, the migration applies `widenOracleColumnToClob()`
+to schemas created before the large-text policy. It keeps rows, defaults and
+the live nullability of untouched VARCHAR2 columns.
 It skips missing columns. For a column that is already CLOB, or one resumed from
 its staging column after an interruption, it restores the entity's `NOT NULL`
 only when no row holds `NULL`, and it never loosens an existing constraint.
@@ -156,7 +156,10 @@ limit before 12.2. Longer names use a deterministic bounded spelling
 spelling.
 
 A fresh schema is created with CLOB columns and records this migration at the
-baseline without running it. `down()` refuses to shrink CLOBs.
+baseline without running it. `down()` refuses to shrink CLOBs. Oracle
+identity-provider checks compare configuration strings after acquiring the
+provider row lock in the same transaction. Email template bootstrap still
+upserts the four defaults, with CLOB comparisons disabled on Oracle.
 
 The widening itself lives in `widenOracleLargeTextColumns()`
 (`support/oracle-large-text.ts`). The application data source also runs it
@@ -169,9 +172,20 @@ re-adding them, and the stored documents would be lost. With the guard, the
 columns are already CLOB when `synchronize()` runs, and migration 137 is
 recorded as a no-op.
 
-Each column is copied with one `UPDATE` statement. On large audit tables
-(`audit_logs`, `authz_audit_log`, `git_audit_log`), plan time and undo space
-accordingly before you upgrade.
+Run Oracle upgrades in a maintenance window with all application replicas,
+workers, scheduled jobs, and other database writers stopped. Take a
+pre-upgrade backup or restore point and use a single schema-owner process to
+apply the migration. Keep writers stopped through any retry and until schema
+and sign-in checks pass on the upgraded application. Oracle commits before
+the drop-column DDL, so a write to the original column between the copy and
+drop can be lost. Each column is copied with one `UPDATE` statement. Allow
+time and undo space for large audit tables.
+
+If you must return to an application build that predates migration 137,
+restore the pre-upgrade database and deploy the previous build together.
+The previous build's identity-provider queries still use SQL equality on
+`configuration_json` and fail against the widened schema. Plan recovery for
+any writes accepted after the maintenance window before restoring the backup.
 
 ## Compatibility and operational boundaries
 

@@ -6,11 +6,12 @@ import { WidenOracleLargeTextColumns1700000000137 } from '@enterpriseglue/shared
 import { ORACLE_LARGE_TEXT_COLUMNS } from '@enterpriseglue/shared/infrastructure/persistence/oracleLargeTextColumns.js';
 
 type LiveColumn = { name: string; type: string; isNullable: boolean; default?: string | null };
+type FixtureOptions = { type?: string; tables?: Record<string, LiveColumn[]>; nullColumns?: string[] };
 
 /** In-memory Oracle table whose DDL mocks mutate the live column set. */
 function fixture(
   initial: LiveColumn[],
-  options: { type?: string; tables?: Record<string, LiveColumn[]>; nullColumns?: string[] } = {},
+  options: FixtureOptions = {},
 ) {
   const tables: Record<string, LiveColumn[]> = options.tables ?? { 'APP.T': initial };
   const calls: string[] = [];
@@ -160,7 +161,7 @@ describe('WidenOracleLargeTextColumns1700000000137', () => {
   function migrationFixture(
     live: LiveColumn[],
     metadata: Record<string, any> | ((entity: string) => any),
-    options: { type?: string; tables?: Record<string, LiveColumn[]> } = {},
+    options: FixtureOptions = {},
   ) {
     const fx = fixture(live, options);
     fx.runner.connection.getMetadata = vi.fn((entity: string) => {

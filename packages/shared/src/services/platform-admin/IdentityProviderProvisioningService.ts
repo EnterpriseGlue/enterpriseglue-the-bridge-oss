@@ -4,6 +4,7 @@ import { ExternalIdentity } from '@enterpriseglue/shared/infrastructure/persiste
 import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
 import { externalIdentityKey, externalIdentityService } from './ExternalIdentityService.js';
 import { authzGroupService } from './AuthzGroupService.js';
+import { lockIdentityProviderConfiguration } from './lock-identity-provider-configuration.js';
 import { ssoNormalizedIdentityService } from './SsoNormalizedIdentityService.js';
 import { generateId } from '@enterpriseglue/shared/utils/id.js';
 import { IdentityProvider } from '@enterpriseglue/shared/infrastructure/persistence/entities/IdentityProvider.js';
@@ -272,8 +273,8 @@ class IdentityProviderProvisioningService {
       // A conditional no-op update acquires the provider row for this
       // transaction. Disable/trust edits either happen first (and this fails)
       // or happen afterward and clean up everything this transaction wrote.
-      const providerClaim = await manager.getRepository(IdentityProvider).update(providerWhere, { isEnabled: true });
-      if (providerClaim.affected !== 1) {
+      const providerMatches = await lockIdentityProviderConfiguration(manager, providerWhere);
+      if (!providerMatches) {
         throw new Error('Identity provider changed or was disabled while sign-in was in progress');
       }
       if (enrollment && !await manager.getRepository(Tenant).existsBy({ id: enrollment.context.tenantId, slug: enrollment.context.tenantSlug, status: 'active' })) {

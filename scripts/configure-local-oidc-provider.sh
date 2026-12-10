@@ -85,6 +85,14 @@ if [[ -z "$session_cookies" || "$session_cookies" != *'accessToken='* ]]; then
   exit 1
 fi
 
+if [[ "${IDENTITY_PROTOCOL_REHEARSAL_DATABASE:-}" == 'oracle-nne' ]]; then
+  curl "${curl_args[@]}" --header "Cookie: $session_cookies" "$base_url/api/admin/email-templates" |
+    jq -e '["tpl-invite", "tpl-password-reset", "tpl-welcome", "tpl-email-verification"]
+      - [.[] | select((.htmlTemplate | length) > 0 and (.textTemplate | length) > 0) | .id]
+      | length == 0' >/dev/null ||
+    { echo 'Oracle bootstrap did not seed all four default email templates.' >&2; exit 1; }
+fi
+
 csrf_headers="$(curl "${curl_args[@]}" --dump-header - --output /dev/null --header "Cookie: $session_cookies" "$base_url/api/csrf-token")"
 csrf_token="$(printf '%s\n' "$csrf_headers" | header_value 'x-xsrf-token')"
 csrf_cookie="$(printf '%s\n' "$csrf_headers" | cookie_values | awk '/^XSRF-TOKEN=/{print; exit}')"
@@ -94,12 +102,18 @@ if [[ -z "$csrf_token" || -z "$csrf_cookie" ]]; then
   exit 1
 fi
 
+# The Oracle rehearsal signs in with a configuration over 4000 bytes. The
+# extra accepted ACR values stay local to the test provider.
 provider_payload="$(jq -nc \
   --arg key "$provider_key" \
   --arg issuerUrl "$issuer_url" \
   --arg clientId "$client_id" \
   --arg callbackUrl "$callback_url" \
-  '{key:$key,protocol:"oidc",isEnabled:true,authenticationMode:"direct",configuration:{issuerUrl:$issuerUrl,clientId:$clientId,callbackUrl:$callbackUrl,scopes:["openid","profile","email"],groupClaim:"groups",expectedAudience:$clientId,allowVerifiedEmailLinking:true},sync:{triggers:["login","manual"],requiredForLogin:true,incompleteEntitlements:"fail_closed",connectorCapability:"claim_only",scheduled:false}}')"
+  --arg databaseProfile "${IDENTITY_PROTOCOL_REHEARSAL_DATABASE:-}" \
+  '{key:$key,protocol:"oidc",isEnabled:true,authenticationMode:"direct",configuration:{issuerUrl:$issuerUrl,clientId:$clientId,callbackUrl:$callbackUrl,scopes:["openid","profile","email"],groupClaim:"groups",expectedAudience:$clientId,allowVerifiedEmailLinking:true},sync:{triggers:["login","manual"],requiredForLogin:true,incompleteEntitlements:"fail_closed",connectorCapability:"claim_only",scheduled:false}}
+  | if $databaseProfile == "oracle-nne" then
+      .configuration.mfaAcrValues = [range(0; 10) | "unused-rehearsal-acr-" + tostring + "-" + ("x" * 420)]
+    else . end')"
 all_cookies="$session_cookies;$csrf_cookie"
 provider_status="$(curl "${curl_args[@]}" --output /dev/null --write-out '%{http_code}' \
   --header 'Content-Type: application/json' \
