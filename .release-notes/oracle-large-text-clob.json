@@ -45,7 +45,8 @@
     ]
   },
   "security": [
-    "Encryption requirements and authentication/authorization policy are unchanged. Encrypted Git tokens keep their existing encryption at rest."
+    "Encryption requirements and authentication/authorization policy are unchanged. Encrypted Git tokens keep their existing encryption at rest.",
+    "Update the bundled protobufjs runtime to 7.6.6 to address CVE-2026-137194 and CVE-2026-137193."
   ],
   "documentation": [
     "docs/architecture/oracle-migration-portability.md"

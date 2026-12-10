@@ -26,6 +26,7 @@ overrides:
   proxy-addr: ^2.0.8
   source-map-js: ^1.2.2
   postcss: ^8.5.26
+  protobufjs@7: 7.6.6
   qs: ^6.16.1
   tar: ^7.5.19
   typeorm: ^0.3.31
@@ -4853,8 +4854,8 @@ packages:
     resolution: {integrity: sha512-Z0Blk2BTZTPp9ZXOWnRG/P3bkEs53FtMv59sl4xU44xcDdYhKlVO/AqAHTYXAlW9HdislqQxjSornP3457wkag==}
     engines: {node: '>=22'}
 
-  protobufjs@7.6.5:
-    resolution: {integrity: sha512-/FPD0nUc9jH6rfFjji9IBqOz4pcSE3CsT1m7Ep6Mdb0LxSUMj8hgl6GomOvZzpNpAqqGaXA0P3VSrZLFzIhQrw==}
+  protobufjs@7.6.6:
+    resolution: {integrity: sha512-dYDWdjSl5RNb7SgPxGQcRU+GtvP7s2fpkrY0r432PcOIaZ0/rBcxEZnQN67iJhFuQiVw754JDoPruPCNdGsbjg==}
     engines: {node: '>=12.0.0'}
 
   proxy-addr@2.0.8:
@@ -6784,7 +6785,7 @@ snapshots:
       google-gax: 6.12.1
       grpc-gcp: 1.1.1
       lodash.snakecase: 4.1.1
-      protobufjs: 7.6.5
+      protobufjs: 7.6.6
       retry-request: 9.1.0
       stream-events: 1.0.5
       teeny-request: 11.1.0
@@ -6801,7 +6802,7 @@ snapshots:
     dependencies:
       lodash.camelcase: 4.3.0
       long: 5.3.2
-      protobufjs: 7.6.5
+      protobufjs: 7.6.6
       yargs: 17.7.3
 
   '@hexagon/base64@1.1.28': {}
@@ -9596,7 +9597,7 @@ snapshots:
       node-fetch: 3.3.2
       object-hash: 3.0.0
       proto3-json-serializer: 4.1.0
-      protobufjs: 7.6.5
+      protobufjs: 7.6.6
       retry-request: 9.1.0
     transitivePeerDependencies:
       - supports-color
@@ -9614,7 +9615,7 @@ snapshots:
   grpc-gcp@1.1.1:
     dependencies:
       '@grpc/grpc-js': 1.14.5
-      protobufjs: 7.6.5
+      protobufjs: 7.6.6
 
   has-flag@4.0.0: {}
 
@@ -10348,9 +10349,9 @@ snapshots:
 
   proto3-json-serializer@4.1.0:
     dependencies:
-      protobufjs: 7.6.5
+      protobufjs: 7.6.6
 
-  protobufjs@7.6.5:
+  protobufjs@7.6.6:
     dependencies:
       '@protobufjs/aspromise': 1.1.2
       '@protobufjs/base64': 1.1.2
