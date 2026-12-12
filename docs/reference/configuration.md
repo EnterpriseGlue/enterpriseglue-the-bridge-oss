@@ -231,11 +231,14 @@ rollback qualification gates pass for the intended deployment.
   `{"action":"platform.tenants.self_create","includeRequester":true}`.
   The host derives the requester email and sign-in method from the current
   verified session.
-- The global Microsoft provider can use the `common/v2.0` issuer for work,
-  school and personal accounts. Use the application’s exact neutral callback
-  URL and the `openid email profile` scopes. A new Microsoft subject verifies
-  its email through the configured outbound mail service in the same browser.
-  Returning users are matched by the linked provider subject and directory.
+- Match the global Microsoft provider issuer to the app registration audience.
+  Use `organizations/v2.0` for work and school accounts across organizations,
+  or `common/v2.0` when the registration also supports personal accounts. Use
+  the application’s exact neutral callback URL and `openid email profile` scopes.
+  A new Microsoft subject verifies its email through the configured outbound
+  mail service in the same browser. Returning users are matched by the linked
+  provider subject and directory. An existing account with the same email
+  requires explicit linking from a signed-in session.
 - `EG_CLOUD_EMAIL_TURNSTILE_SITE_KEY` and `EG_CLOUD_EMAIL_TURNSTILE_SECRET`:
   Configure the managed email signup widget as a pair on the backend. Mount the
   secret from the deployment's credential store. Register the public app

@@ -1,0 +1,73 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "cloud-microsoft-organizations-signup",
+  "type": "fix",
+  "scope": "cloud-authentication",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "operators",
+    "security"
+  ],
+  "summary": "Use Cloud mailbox verification with Microsoft work and school registrations.",
+  "userImpact": [
+    "First-time users of Microsoft's organizations endpoint verify their email before creating an EnterpriseGlue account.",
+    "Returning users sign in with their linked Microsoft subject and directory."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [
+    "Use the Microsoft issuer that matches the app registration's audience."
+  ],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "Existing accounts still require explicit linking. A Microsoft profile email does not establish mailbox ownership."
+  ],
+  "documentation": [
+    "docs/reference/configuration.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "maintainers",
+    "pages": [],
+    "reason": "Work and school sign-in uses the documented mailbox verification flow."
+  },
+  "knownLimitations": [],
+  "rollback": [
+    "Restore the prior compatible host release through the guarded deployment process."
+  ],
+  "validation": [
+    "Exercise the first-time and returning callback paths for both Microsoft issuers, including a different-directory rejection."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.28.1",
+      "newVersion": "0.28.2",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.24.1",
+      "newVersion": "0.24.2",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.33.1",
+      "newVersion": "0.33.2",
+      "impact": "patch"
+    }
+  ]
+}

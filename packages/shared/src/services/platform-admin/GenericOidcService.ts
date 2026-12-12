@@ -78,6 +78,10 @@ export function isMicrosoftCommonOidcIssuer(value: unknown): boolean {
   return typeof value === 'string' && normalizeIssuer(value) === MICROSOFT_COMMON_ISSUER;
 }
 
+export function isMicrosoftTenantIndependentOidcIssuer(value: unknown): boolean {
+  return typeof value === 'string' && ENTRA_TENANT_INDEPENDENT_ISSUERS.has(normalizeIssuer(value));
+}
+
 function config(input: Record<string, unknown>): GenericOidcProviderConfiguration {
   const issuerUrl = typeof input.issuerUrl === 'string' ? input.issuerUrl : '';
   const clientId = typeof input.clientId === 'string' ? input.clientId : '';
