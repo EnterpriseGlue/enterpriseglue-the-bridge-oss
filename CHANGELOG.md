@@ -6,13 +6,13 @@ This project follows [Semantic Versioning](https://semver.org/) and uses [Releas
 
 ## [0.43.2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.43.1...v0.43.2) (2026-12-12)
 
+### Changes
 
-### Bug Fixes
+- **cloud-authentication:** Use Cloud mailbox verification with Microsoft work and school registrations.
+- **security:** Update the YAML and compression modules used by packaged Cosign.
+- **security:** Upgrade Node.js runtimes to the December security releases.
 
-* **auth:** verify email for Microsoft work and school signup ([e9c0b5f](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/e9c0b5fa43dc609951f06aa9a37ad1d30bb393a9))
-* **auth:** verify email for Microsoft work and school signup ([5da0921](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/5da092106b5ed643df035dae6d73f9867b51b6f5))
-* **security:** patch YAML and compression modules in Cosign ([93391f8](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/93391f88d760bebe3b5b1e2870938b71c58aa3f2))
-* **security:** update Node.js in OSS release images ([36dd9c5](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/36dd9c5faff419eb19708142cca5f31e7fc23a96))
+Full upgrade, compatibility and verification details: [v0.43.2 release notes](docs/releases/v0.43.2.md).
 
 ## [0.43.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.43.0...v0.43.1) (2026-12-10)
 
