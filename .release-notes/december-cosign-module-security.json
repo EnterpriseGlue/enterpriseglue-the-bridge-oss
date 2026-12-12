@@ -1,0 +1,66 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "december-cosign-module-security",
+  "type": "fix",
+  "scope": "security",
+  "breaking": false,
+  "audiences": [
+    "operators",
+    "security"
+  ],
+  "summary": "Update the YAML and compression modules used by packaged Cosign.",
+  "userImpact": [
+    "Rebuilt plugin acquisition images incorporate both dependency fixes."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": [
+      "Deploy the qualified plugin acquisition image digests."
+    ]
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "Pin go-openapi/swag/yamlutils 0.27.1 for CVE-2026-85280 and klauspost/compress 1.20.2 for CVE-2026-116591."
+  ],
+  "documentation": [
+    "packages/plugin-installer/CONTAINER_THIRD_PARTY_NOTICES.md",
+    "packages/plugin-manager/CONTAINER_THIRD_PARTY_NOTICES.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "runtime-maintainers",
+    "pages": [],
+    "reason": "The release uses the usual upgrade and signature verification workflow."
+  },
+  "knownLimitations": [],
+  "rollback": [
+    "Apply the existing image compatibility and vulnerability policy when selecting a previous image."
+  ],
+  "validation": [
+    "Verify the emitted Cosign module versions and scan the exact rebuilt acquisition images."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/plugin-installer",
+      "previousVersion": "0.2.19",
+      "newVersion": "0.2.20",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/plugin-manager",
+      "previousVersion": "0.1.19",
+      "newVersion": "0.1.20",
+      "impact": "patch"
+    }
+  ]
+}

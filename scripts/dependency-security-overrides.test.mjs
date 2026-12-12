@@ -383,13 +383,14 @@ test('runtime OS floors invalidate stale zlib and glibc layers and application N
   }
   const backend = await readFile(new URL('backend/Dockerfile.prod', root), 'utf8');
   assert.match(backend, /glibc-2\.44-dev>=2\.44-r31/);
-  assert.match(backend, /nodejs-24=24\.22\.3-r2/);
+  assert.ok(backend.includes("apk --no-network info --installed 'nodejs-24=24.24.0-r1'"));
+  assert.ok(backend.includes('apk --keys-dir "$keys" --repository /tmp/eg-node24 add'));
+  assert.ok(backend.includes('test "$(node --version)" = v24.24.0'));
   assert.ok(backend.includes('c-ares>=1.34.9-r0'));
   const bootstrap = await readFile(new URL('infra/docker/managed-shard-bootstrap/Dockerfile', root), 'utf8');
-  assert.ok(bootstrap.includes('nodejs-26=26.13.1-r1'));
+  assert.ok(bootstrap.includes('nodejs-26=26.15.0-r0'));
   assert.ok(bootstrap.includes('c-ares>=1.34.9-r0'));
   assert.match(backend, /nodejs\|npm\|node-gyp\|corepack/);
-  assert.match(backend, /process\.versions\.node\.split\("\."\)\[0\] !== "24"/);
 });
 
 test('both acquisition toolchains require the patched certificate verification standard library in the emitted binaries', async () => {
@@ -398,19 +399,23 @@ test('both acquisition toolchains require the patched certificate verification s
     assert.match(source, /golang:1\.26\.11-alpine3\.23@sha256:23f198931d4bd83b4f5a613bd75656257ae8bf832dcbc2db80e1050b5219ca2a/);
     assert.ok(source.includes('brotli-libs>=1.2.1-r0'), `${relative} must retain Alpine's Brotli security floor`);
     assert.match(source, /FROM alpine:3\.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a/);
-    assert.ok(source.includes("'nodejs>=24.22.1-r0'"), `${relative} must invalidate cached vulnerable Node packages`);
+    assert.ok(source.includes("'nodejs>=24.24.0-r0'"), `${relative} must invalidate cached vulnerable Node packages`);
     assert.ok(source.includes("process.versions.node.split('.')[0] !== '24'"), `${relative} must retain the supported Node major`);
     assert.ok(source.includes('^/out/oras: go1\\.26\\.11$'));
     assert.ok(source.includes('^/out/cosign: go1\\.26\\.11$'));
   }
 });
 
-test('both Cosign builds require the patched JWK parser in the emitted binary', async () => {
+test('both Cosign builds require the patched JWK, YAML and compression modules', async () => {
   for (const relative of ['packages/plugin-installer/Dockerfile', 'packages/plugin-manager/Dockerfile']) {
     const source = await readFile(new URL(relative, root), 'utf8');
     assert.ok(source.includes('github.com/go-jose/go-jose/v4@v4.1.6'));
     assert.ok(source.includes('github.com/go-jose/go-jose/v4[[:space:]]+v4\\.1\\.6([[:space:]]|$)'));
-    assert.ok(source.includes('v3.1.3-enterpriseglue.9'));
+    assert.ok(source.includes('github.com/go-openapi/swag/yamlutils@v0.27.1'));
+    assert.ok(source.includes('github.com/go-openapi/swag/yamlutils[[:space:]]+v0\\.27\\.1([[:space:]]|$)'));
+    assert.ok(source.includes('github.com/klauspost/compress@v1.20.2'));
+    assert.ok(source.includes('github.com/klauspost/compress[[:space:]]+v1\\.20\\.2([[:space:]]|$)'));
+    assert.ok(source.includes('v3.1.3-enterpriseglue.10'));
     assert.ok(!source.includes('MaxRSAModulusBits'), 'the upstream RSA size bound must not be raised');
   }
 });

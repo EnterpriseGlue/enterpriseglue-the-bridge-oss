@@ -116,12 +116,17 @@ packages at 1.2.0-r7 or later. These floors belong in the Dockerfile command so
 cached package-upgrade layers cannot retain an earlier vulnerable revision.
 The Alpine acquisition toolchains require `brotli-libs` at 1.2.1-r0 or later,
 matching that distribution's security fix rather than Wolfi's revision scheme.
-Their runtime base is pinned to Alpine 3.24, whose Node package includes the
-Node 24.22.1 security fixes; the older Alpine 3.23 repository does not provide
-that patched package. An explicit `nodejs>=24.22.1-r0` floor invalidates stale
-install layers, and a build assertion retains the supported Node 24 major.
-The Wolfi application pins Node 24.22.3-r2, and the frozen bootstrap pins
-Node 26.13.1-r1 within its existing runtime major. Both require c-ares 1.34.9-r0
-or later. These runtime updates preserve the frozen compiled bootstrap code
-and schema contract; upstream security advisories must also be checked when
-distribution vulnerability metadata has not yet caught up.
+Their runtime base is pinned to Alpine 3.24 with a `nodejs>=24.24.0-r0` floor
+and a build assertion that retains the supported Node 24 major.
+The Wolfi application uses the official Node.js 24.24.0 binary from the
+digest-pinned Node image. Its build wraps the unchanged binary in a signed APK
+so scans can identify the installed runtime version. The build-only public
+key and package repository are available during installation through a
+temporary key directory and a build mount. For the next update, verify the
+upstream release signature, update the image digest and APK pin together,
+and scan the exact rebuilt images on the supported architectures.
+
+The frozen bootstrap uses Wolfi's `nodejs-26=26.15.0-r0` package. Both Wolfi
+images require c-ares 1.34.9-r0 or later. These updates preserve the compiled
+bootstrap code and schema contract. Check upstream security advisories when
+distribution vulnerability metadata is incomplete.

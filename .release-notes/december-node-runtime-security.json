@@ -1,0 +1,22 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "december-node-runtime-security",
+  "type": "fix",
+  "scope": "security",
+  "breaking": false,
+  "audiences": ["operators", "security"],
+  "summary": "Upgrade Node.js runtimes to the December security releases.",
+  "userImpact": ["The rebuilt backend, bootstrap, and plugin acquisition images incorporate the fixed Node.js runtimes."],
+  "upgrade": {"required": false, "instructions": ["Deploy the qualified image digests through the standard release workflow."]},
+  "configuration": [],
+  "api": {"compatibility": "none", "changes": []},
+  "database": {"migrations": [], "rollbackSupported": true, "notes": []},
+  "security": ["Packages Node.js 24.24.0 for Wolfi, raises the Alpine acquisition image floor to 24.24.0, and pins the Wolfi bootstrap to 26.15.0."],
+  "documentation": ["docs/runbooks/security-dependency-updates.md"],
+  "customerDocumentation": {"impact": "none", "owner": "runtime-maintainers", "pages": [], "reason": "The release uses the usual image deployment workflow."},
+  "knownLimitations": [],
+  "rollback": ["Apply the existing image compatibility and vulnerability policy when selecting a previous image."],
+  "validation": ["Verify runtime versions and package inventory, then run current scans and the protected image qualification."],
+  "packages": []
+}

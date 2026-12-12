@@ -27,7 +27,9 @@ const loginMethodService = vi.hoisted(() => ({ get: vi.fn() }));
 const recordLoginExperienceMetric = vi.hoisted(() => vi.fn());
 const identityProviderRepository = vi.hoisted(() => ({ findOne: vi.fn(), find: vi.fn(), update: vi.fn() }));
 const refreshTokenRepository = vi.hoisted(() => ({ findOneBy: vi.fn(), update: vi.fn() }));
-const externalIdentityRepository = vi.hoisted(() => ({ find: vi.fn() }));
+const externalIdentityRepository = vi.hoisted(() => ({ find: vi.fn(), findOneBy: vi.fn() }));
+const cloudEmailSignupRepository = vi.hoisted(() => ({ findOneBy: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() }));
+const sendVerificationEmail = vi.hoisted(() => vi.fn());
 const userRepository = vi.hoisted(() => ({ findOneBy: vi.fn() }));
 const tenantService = vi.hoisted(() => ({
   getById: vi.fn(),
@@ -48,6 +50,7 @@ vi.mock('@enterpriseglue/shared/services/platform-admin/SamlAssertionReplayServi
 vi.mock('@enterpriseglue/shared/services/platform-admin/IdentityProviderProvisioningService.js', () => ({ IdentityProviderAccountLinkRequiredError, identityProviderProvisioningService }));
 vi.mock('@enterpriseglue/shared/services/platform-admin/DirectLdapIdentityService.js', () => ({ directLdapIdentityService }));
 vi.mock('@enterpriseglue/shared/services/AuthSessionService.js', () => ({ authSessionService }));
+vi.mock('@enterpriseglue/shared/services/email/auth.js', () => ({ sendVerificationEmail }));
 vi.mock('@enterpriseglue/shared/services/platform-admin/TenantService.js', () => ({ tenantService }));
 vi.mock('@enterpriseglue/shared/services/platform-admin/PlatformAdministratorMembershipService.js', () => ({
   getActivePlatformAdministratorUserIds: vi.fn().mockResolvedValue(new Set()),
@@ -61,7 +64,9 @@ vi.mock('@enterpriseglue/shared/db/data-source.js', () => ({ getDataSource: vi.f
       ? identityProviderRepository
       : entity?.name === 'ExternalIdentity'
         ? externalIdentityRepository
-        : refreshTokenRepository,
+        : entity?.name === 'CloudEmailSignup'
+          ? cloudEmailSignupRepository
+          : refreshTokenRepository,
   transaction: async (work: any) => work({ getRepository: (entity: { name?: string }) => entity?.name === 'IdentityProvider' ? identityProviderRepository : refreshTokenRepository }),
 })) }));
 
@@ -239,6 +244,98 @@ describe('provider-neutral OIDC routes', () => {
         expect((await request(app).get(`/api/auth/cloud-signup/providers/provider-1/start?${query}`)).status).toBe(400);
       }
     } finally { config.cloudAccountIdentityEnabled = originalCloudIdentity; }
+  });
+
+  it.each(['organizations', 'common'])('verifies a first Microsoft %s login by email and returns by subject and directory', async (authority) => {
+    const original = {
+      tenancyMode: config.tenancyMode,
+      tenancyCloudRequired: config.tenancyCloudRequired,
+      cloudAccountIdentityEnabled: config.cloudAccountIdentityEnabled,
+    };
+    Object.assign(config, { tenancyMode: 'pooled', tenancyCloudRequired: true, cloudAccountIdentityEnabled: true });
+    const microsoft = {
+      ...provider,
+      key: 'cloud-signup-microsoft',
+      configurationJson: JSON.stringify({
+        ...JSON.parse(provider.configurationJson),
+        issuerUrl: `https://login.microsoftonline.com/${authority}/v2.0`,
+      }),
+    };
+    const directory = randomUUID();
+    const verifiedEmail = 'verified@example.test';
+    identityProviderService.getByKey.mockResolvedValue(microsoft);
+    identityProviderService.getDirectLoginProviderById.mockResolvedValue(microsoft);
+    identityProviderRepository.findOne.mockResolvedValue(microsoft);
+    genericOidcService.exchangeCode.mockResolvedValue({
+      sub: 'subject-1', tid: directory, email: 'mutable@example.test', email_verified: true,
+    });
+    externalIdentityRepository.findOneBy.mockResolvedValueOnce(null).mockResolvedValueOnce({
+      emailHint: verifiedEmail, directoryTenantId: directory,
+    }).mockResolvedValueOnce({
+      emailHint: verifiedEmail, directoryTenantId: randomUUID(),
+    });
+    cloudEmailSignupRepository.update.mockResolvedValue({ affected: 1 });
+    cloudEmailSignupRepository.delete.mockResolvedValue({ affected: 1 });
+    sendVerificationEmail.mockResolvedValue({ success: true });
+    const emailRoute = '/api/auth/cloud-signup/microsoft/email';
+    const cookiesOf = (response: { headers: Record<string, unknown> }) =>
+      (response.headers['set-cookie'] as string[]).map((cookie) => cookie.split(';')[0]);
+    const signIn = async () => {
+      const start = await request(app).get(`/api/auth/cloud-signup/providers/${provider.id}/start`)
+        .query({ returnTo: '/login' }).redirects(0);
+      expect(start.status).toBe(302);
+      const state = genericOidcService.createAuthorizationRequest.mock.lastCall?.[1];
+      return request(app).get('/api/auth/identity/callback').query({ code: 'code', state })
+        .set('Cookie', cookiesOf(start)).redirects(0);
+    };
+
+    try {
+      const first = await signIn();
+      expect(first.status).toBe(302);
+      expect(new URL(first.headers.location).pathname).toBe('/signup/microsoft/email');
+      expect(identityProviderProvisioningService.reconcileOidcLogin).not.toHaveBeenCalled();
+      expect(authSessionService.issue).not.toHaveBeenCalled();
+      const [browserCookie] = cookiesOf(first).filter((cookie) => cookie.startsWith('cloud_microsoft_signup='));
+      expect(browserCookie).toBeDefined();
+      const [pending] = cloudEmailSignupRepository.insert.mock.lastCall!;
+      cloudEmailSignupRepository.findOneBy.mockResolvedValue(pending);
+
+      const sent = await request(app).post(emailRoute + '/request').set('Cookie', browserCookie).send({ email: verifiedEmail });
+      expect(sent.status).toBe(202);
+      const [delivery] = sendVerificationEmail.mock.lastCall!;
+      expect(delivery.to).toBe(verifiedEmail);
+      const [, updated] = cloudEmailSignupRepository.update.mock.lastCall!;
+      cloudEmailSignupRepository.findOneBy.mockResolvedValue({ ...pending, ...updated });
+      const link = new URL(delivery.verificationUrl);
+      const unbound = await request(app).get(link.pathname + link.search).redirects(0);
+      expect(unbound.status).toBe(401);
+      const opened = await request(app).get(link.pathname + link.search).set('Cookie', browserCookie).redirects(0);
+      expect(opened.status).toBe(302);
+      const [mailCookie] = cookiesOf(opened);
+      const completed = await request(app).post(emailRoute + '/complete').set('Cookie', [browserCookie, mailCookie]);
+      expect(completed.status).toBe(200);
+      expect(completed.body).toEqual({ destination: '/login' });
+      expect(identityProviderProvisioningService.reconcileOidcLogin).toHaveBeenLastCalledWith(microsoft, {
+        sub: 'subject-1', tid: directory, email: verifiedEmail, email_verified: true,
+      });
+
+      const returning = await signIn();
+      expect(returning.status).toBe(302);
+      expect(new URL(returning.headers.location).pathname).toBe('/login');
+      expect(identityProviderProvisioningService.reconcileOidcLogin).toHaveBeenLastCalledWith(microsoft,
+        expect.objectContaining({ sub: 'subject-1', tid: directory, email: verifiedEmail, email_verified: false }));
+      expect(authSessionService.issue).toHaveBeenCalledTimes(2);
+      expect(authSessionService.issue).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'user-1' }),
+        expect.objectContaining({ sessionClass: 'cloud_account', identityProviderId: provider.id }));
+      expect(cloudEmailSignupRepository.insert).toHaveBeenCalledTimes(1);
+      expect(tenantService.ensureSsoMember).not.toHaveBeenCalled();
+
+      const wrongDirectory = await signIn();
+      expect(wrongDirectory.status).toBe(401);
+      expect(authSessionService.issue).toHaveBeenCalledTimes(2);
+    } finally {
+      Object.assign(config, original);
+    }
   });
 
   it('keeps Cloud account provider discovery disabled by default', async () => {

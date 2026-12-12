@@ -16,7 +16,7 @@ import { identityProviderService } from '@enterpriseglue/shared/services/platfor
 import { runWithPlatformDatabaseCapability } from '@enterpriseglue/shared/services/platform-database-context.js';
 import { lockIdentityProviderConfiguration } from '@enterpriseglue/shared/services/platform-admin/lock-identity-provider-configuration.js';
 import { loginMethodService } from '@enterpriseglue/shared/services/platform-admin/LoginMethodService.js';
-import { genericOidcService, isMicrosoftCommonOidcIssuer } from '@enterpriseglue/shared/services/platform-admin/GenericOidcService.js';
+import { genericOidcService, isMicrosoftTenantIndependentOidcIssuer } from '@enterpriseglue/shared/services/platform-admin/GenericOidcService.js';
 import { genericSamlService } from '@enterpriseglue/shared/services/platform-admin/GenericSamlService.js';
 import { samlAssertionReplayService } from '@enterpriseglue/shared/services/platform-admin/SamlAssertionReplayService.js';
 import { IdentityProviderAccountLinkRequiredError, identityProviderProvisioningService } from '@enterpriseglue/shared/services/platform-admin/IdentityProviderProvisioningService.js';
@@ -634,7 +634,7 @@ async function completeOidcLogin(req: Request, res: Response): Promise<void> {
         sessionId: typeof claims.sid === 'string' ? claims.sid : null,
       };
       if (config.tenancyMode === 'pooled' && config.tenancyCloudRequired && config.cloudAccountIdentityEnabled &&
-          !provider.tenantId && !parsed.accountLink && !parsed.enrollment && isMicrosoftCommonOidcIssuer(rawConfiguration.issuerUrl)) {
+          !provider.tenantId && !parsed.accountLink && !parsed.enrollment && isMicrosoftTenantIndependentOidcIssuer(rawConfiguration.issuerUrl)) {
         const linked = await runWithPlatformDatabaseCapability({ kind: 'provider-proof', providerId: provider.id, subjectId: claims.sub }, async () =>
           (await getDataSource()).getRepository(ExternalIdentity).findOneBy({
             providerId: provider.id, tenantId: IsNull(), subjectId: claims.sub, status: 'active',
@@ -714,7 +714,7 @@ router.post('/api/auth/cloud-signup/microsoft/email/complete', apiLimiter, ident
     const proof = await consumeMicrosoftEmailProof(req, res);
     const provider = await runWithPlatformDatabaseCapability({ kind: 'provider-lookup', providerId: proof.providerId }, () => directProviderById(proof.providerId));
     requireDirectOidc(provider);
-    if (provider.tenantId || !isMicrosoftCommonOidcIssuer(configuration(provider).issuerUrl) ||
+    if (provider.tenantId || !isMicrosoftTenantIndependentOidcIssuer(configuration(provider).issuerUrl) ||
         microsoftProviderRevision(provider.configurationJson, Number(provider.updatedAt)) !== proof.providerRevision) {
       throw Errors.unauthorized('Microsoft sign-in settings changed. Sign in again.');
     }

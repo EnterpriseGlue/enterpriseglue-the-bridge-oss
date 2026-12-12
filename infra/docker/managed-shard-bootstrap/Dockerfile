@@ -19,7 +19,7 @@ FROM ghcr.io/enterpriseglue/enterpriseglue-the-bridge-oss-backend@sha256:21b196a
 
 USER root
 RUN apk add --no-cache --upgrade \
-      'nodejs-26=26.13.1-r1' 'c-ares>=1.34.9-r0' \
+      'nodejs-26=26.15.0-r0' 'c-ares>=1.34.9-r0' \
       'ca-certificates-bundle>=20260909-r3' \
       'libexpat1=2.11.0-r0' \
       'zlib>=1.3.2.1_rc20260921-r0' \
@@ -32,7 +32,7 @@ RUN apk add --no-cache --upgrade \
       'libbrotlicommon1>=1.2.0-r7' 'libbrotlidec1>=1.2.0-r7' 'libbrotlienc1>=1.2.0-r7' \
       wget \
       'libcrypt1-2.44>=2.44-r31'
-RUN apk --no-network info --installed 'libexpat1=2.11.0-r0' \
+RUN apk --no-network info --installed 'libexpat1=2.11.0-r0' 'nodejs-26=26.15.0-r0' \
     'openssl-4.0-libcrypto=4.0.4-r0' 'openssl-4.0-libssl=4.0.4-r0'
 
 # The pinned predecessor retains a build-only tool with vulnerable Undici.
