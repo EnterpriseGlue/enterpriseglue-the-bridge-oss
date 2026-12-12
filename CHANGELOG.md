@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.43.2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.43.1...v0.43.2) (2026-12-12)
+
+### Changes
+
+- **cloud-authentication:** Use Cloud mailbox verification with Microsoft work and school registrations.
+- **security:** Update the YAML and compression modules used by packaged Cosign.
+- **security:** Upgrade Node.js runtimes to the December security releases.
+
+Full upgrade, compatibility and verification details: [v0.43.2 release notes](docs/releases/v0.43.2.md).
+
 ## [0.43.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.43.0...v0.43.1) (2026-12-10)
 
 ### Changes
