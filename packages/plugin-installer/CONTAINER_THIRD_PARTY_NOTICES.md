@@ -29,8 +29,9 @@ This fixes CVE-2026-78661 (GO-2026-6860) in the HTML parser and retains the
 CVE-2026-78669 (GO-2026-6611) HTTP/2 fix.
 These Go Authors modules use the retained BSD-3-Clause license.
 
-Cosign also pins `github.com/klauspost/compress` to 1.18.7 to address
-CVE-2026-63209 (GHSA-259r-337f-4rfw). The module uses the BSD-3-Clause license.
+Cosign pins `github.com/klauspost/compress` to 1.20.2 for CVE-2026-116591
+and `github.com/go-openapi/swag/yamlutils` to 0.27.1 for CVE-2026-85280.
+The modules use BSD-3-Clause and Apache-2.0, respectively.
 
 The Cosign rebuild pins `github.com/go-jose/go-jose/v4` to 4.1.6 to address
 CVE-2026-116587 (GHSA-mgcc-cww5-fp2q). The Apache-2.0 module retains its upstream

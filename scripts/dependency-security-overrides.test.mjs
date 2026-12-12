@@ -406,12 +406,16 @@ test('both acquisition toolchains require the patched certificate verification s
   }
 });
 
-test('both Cosign builds require the patched JWK parser in the emitted binary', async () => {
+test('both Cosign builds require the patched JWK, YAML and compression modules', async () => {
   for (const relative of ['packages/plugin-installer/Dockerfile', 'packages/plugin-manager/Dockerfile']) {
     const source = await readFile(new URL(relative, root), 'utf8');
     assert.ok(source.includes('github.com/go-jose/go-jose/v4@v4.1.6'));
     assert.ok(source.includes('github.com/go-jose/go-jose/v4[[:space:]]+v4\\.1\\.6([[:space:]]|$)'));
-    assert.ok(source.includes('v3.1.3-enterpriseglue.9'));
+    assert.ok(source.includes('github.com/go-openapi/swag/yamlutils@v0.27.1'));
+    assert.ok(source.includes('github.com/go-openapi/swag/yamlutils[[:space:]]+v0\\.27\\.1([[:space:]]|$)'));
+    assert.ok(source.includes('github.com/klauspost/compress@v1.20.2'));
+    assert.ok(source.includes('github.com/klauspost/compress[[:space:]]+v1\\.20\\.2([[:space:]]|$)'));
+    assert.ok(source.includes('v3.1.3-enterpriseglue.10'));
     assert.ok(!source.includes('MaxRSAModulusBits'), 'the upstream RSA size bound must not be raised');
   }
 });
