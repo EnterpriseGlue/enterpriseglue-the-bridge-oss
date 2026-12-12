@@ -104,7 +104,7 @@ RUN go version -m /out/oras | grep -E '^/out/oras: go1\.26\.11$' \
 FROM alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
 
 RUN apk upgrade --no-cache \
-  && apk add --no-cache 'brotli-libs>=1.2.1-r0' 'nodejs>=24.22.1-r0' ca-certificates docker-cli docker-cli-compose helm kubectl tini \
+  && apk add --no-cache 'brotli-libs>=1.2.1-r0' 'nodejs>=24.24.0-r0' ca-certificates docker-cli docker-cli-compose helm kubectl tini \
   && node -e "if (process.versions.node.split('.')[0] !== '24') process.exit(1)" \
   && addgroup -S -g 65532 pluginmanager \
   && adduser -S -D -H -u 65532 -G pluginmanager pluginmanager \
