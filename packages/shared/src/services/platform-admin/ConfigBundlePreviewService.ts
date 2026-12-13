@@ -1,3 +1,4 @@
+import { normalizeEngineGatewaySettings } from './EngineGatewaySettingsService.js';
 import { ConfigSsoConnectionFileSchema, ConfigSsoProxyCatalogueFileSchema } from '../../schemas/platform-admin/sso-connection.js';
 import { z } from 'zod';
 import {
@@ -507,6 +508,21 @@ class ConfigBundlePreviewService {
       if (!(path in input.files)) { errors.push({ path, message: 'Imported file is missing' }); continue; }
       const parsed = FILE_SCHEMAS[path].safeParse(input.files[path]);
       if (!parsed.success) { errors.push(...issues(path, parsed.error)); continue; }
+      if (path === './platform-settings.json') {
+        const deployment = (parsed.data as { platformSettings?: { deployment?: Parameters<typeof normalizeEngineGatewaySettings>[0] } })
+          .platformSettings?.deployment;
+        if (deployment) {
+          try {
+            Object.assign(deployment, normalizeEngineGatewaySettings(deployment));
+          } catch (error) {
+            errors.push({
+              path: `${path}.platformSettings.deployment`,
+              message: error instanceof Error ? error.message : 'Invalid customer gateway settings',
+            });
+            continue;
+          }
+        }
+      }
       normalizedFiles[path] = parsed.data;
       const firstArray = Object.values(parsed.data as Record<string, unknown>).find(Array.isArray);
       counts[path] = Array.isArray(firstArray) ? firstArray.length : 0;

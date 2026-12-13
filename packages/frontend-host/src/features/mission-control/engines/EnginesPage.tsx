@@ -1,3 +1,4 @@
+import { GatewayEnginePathSchema } from '@enterpriseglue/shared/schemas/mission-control/engine-gateway.js'
 import { isMultiTenantEnabled } from '../../../enterprise/extensionRegistry'
 import React from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -6,6 +7,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ActionableNotification,
   Button,
+  CopyButton,
   InlineLoading,
   InlineNotification,
   TextInput,
@@ -334,7 +336,8 @@ export type EngineMutationForm = {
 
 type EngineMutationPayload = CreateEngineRequest | UpdateEngineRequest
 type EngineOnboardingSettings = Pick<PlatformSettings,
-  'engineOnboardingMode' | 'engineAccessAuthority' | 'credentiallessCustomerSidecarsEnabled' | 'governanceBehavior'>
+  'engineOnboardingMode' | 'engineAccessAuthority' | 'credentiallessCustomerSidecarsEnabled' | 'governanceBehavior'
+  | 'defaultGatewayBaseUrl' | 'exampleGatewayEnginePath'>
 
 export function isOAuth2ClientCredentialsFormIncomplete(
   form: Pick<EngineMutationForm, 'authType' | 'username' | 'passwordEnc' | 'oauthTokenUrl'>,
@@ -1513,7 +1516,7 @@ export function buildEngineMutationPayload(
   form: EngineMutationForm,
   editing: null | undefined,
   options?: { canManageSecrets?: boolean }
-): CreateEngineRequest
+): Exclude<CreateEngineRequest, { gatewayPath: string }>
 export function buildEngineMutationPayload(
   form: EngineMutationForm,
   editing: EngineInventoryPresentation & { hasCredential?: boolean },
@@ -1608,7 +1611,18 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
     : 'Manual engine registration is disabled by the current onboarding policy.'
   const engineModal = useModal<EngineMutationForm>()
   const { notify } = useToast()
+  async function copyEngineEndpoint(baseUrl?: string) {
+    if (!baseUrl) return
+    try {
+      await navigator.clipboard.writeText(baseUrl)
+    } catch {
+      notify({ kind: 'error', title: 'Unable to copy the engine URL' })
+    }
+  }
   const [editing, setEditing] = React.useState<EngineInventory | null>(null)
+  const [gatewayPath, setGatewayPath] = React.useState('')
+  const [enteredGatewayOrigin, setEnteredGatewayOrigin] = React.useState<string | null>(null)
+  const [useFullGatewayUrl, setUseFullGatewayUrl] = React.useState(false)
   const [form, setForm] = React.useState<EngineMutationForm>({
     name: '',
     baseUrl: '',
@@ -1636,7 +1650,12 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
   // Engine members panel state
 
 
-  const dockerLoopbackSuggestion = React.useMemo(() => getDockerLoopbackSuggestion(String(form.baseUrl || '').trim()), [form.baseUrl])
+  const gatewayOrigin = enteredGatewayOrigin ?? platformSettingsQ.data?.defaultGatewayBaseUrl
+  const canUseGatewayPath = !editing && !isMultiTenantEnabled() && form.connectionMode === 'customer_sidecar' && Boolean(gatewayOrigin)
+  const useGatewayPath = canUseGatewayPath && !useFullGatewayUrl
+  const parsedPath = GatewayEnginePathSchema.safeParse(gatewayPath)
+  const previewEndpoint = useGatewayPath && parsedPath.success ? gatewayOrigin + parsedPath.data : undefined
+  const dockerLoopbackSuggestion = getDockerLoopbackSuggestion(previewEndpoint ?? form.baseUrl.trim())
 
   // Fetch environment tags (read-only, used by engine owners/delegates too)
   const envTagsQ = useQuery({ queryKey: ['engines', 'environment-tags'], queryFn: getEngineEnvironmentTags })
@@ -1710,6 +1729,9 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
   const openNew = React.useCallback(() => {
     if (!canCreateEngine) return
     setEditing(null)
+    setGatewayPath('')
+    setEnteredGatewayOrigin(null)
+    setUseFullGatewayUrl(false)
     // Auto-assign environment tag if there's only one
     const autoTagId = hasSingleTag ? envTags![0].id : ''
     setForm({
@@ -1896,7 +1918,7 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
   const tableHeaders = React.useMemo(
     () => [
       { key: 'name', header: 'Name' },
-      { key: 'baseUrl', header: 'Endpoint URL' },
+      { key: 'baseUrl', header: 'Endpoint' },
       { key: 'type', header: 'Type' },
       { key: 'environment', header: 'Environment' },
       { key: 'health', header: 'Health' },
@@ -1920,6 +1942,7 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
       const hay = [
         String(e?.name || ''),
         String(e?.baseUrl || ''),
+        e.gatewayDisplayPath || '',
         String(e?.type || ''),
         String(envTagName || ''),
         formatEngineLabels(e?.labels),
@@ -2218,7 +2241,7 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
                                       rel="noreferrer"
                                       style={{ color: 'var(--color-primary)', textDecoration: 'none' }}
                                     >
-                                      {safeHref}
+                                      {engine?.gatewayDisplayPath || safeHref}
                                     </a>
                                   ) : url ? (
                                     <span>{String(url)}</span>
@@ -2373,13 +2396,23 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
           else {
             if (!canCreateEngine) return
             const payload = buildEngineMutationPayload(form, null, { canManageSecrets: canManageEditingSecrets })
-            createM.mutate(payload)
+            if (useGatewayPath && gatewayOrigin && parsedPath.success) {
+              const { baseUrl: _baseUrl, ...registration } = payload
+              createM.mutate({
+                ...registration,
+                connectionMode: 'customer_sidecar',
+                expectedGatewayOrigin: gatewayOrigin,
+                gatewayPath: parsedPath.data,
+              })
+            } else if (!useGatewayPath) {
+              createM.mutate(payload)
+            }
           }
         }}
         title={editing ? (isEngineFormReadOnly ? 'Engine details' : isEngineEnvironmentOnlyEditable ? 'Edit engine environment' : 'Edit engine') : 'Add engine'}
         submitText={editing ? (isEngineFormReadOnly ? 'Close' : 'Save') : 'Create'}
         busy={createM.isPending || updateM.isPending || setEnvironmentM.isPending}
-        submitDisabled={isEngineFormReadOnly ? false : isEngineEnvironmentOnlyEditable ? setEnvironmentM.isPending : (!form.name || (!areSourceOwnedFieldsReadOnly && !form.baseUrl) || (!areAuthFieldsReadOnly && (isOAuth2ClientCredentialsIncomplete || isCredentiallessEndpointInvalid)) || (!editing && !canCreateEngine))}
+        submitDisabled={isEngineFormReadOnly ? false : isEngineEnvironmentOnlyEditable ? setEnvironmentM.isPending : (!form.name || (!areSourceOwnedFieldsReadOnly && (useGatewayPath ? !previewEndpoint : !form.baseUrl)) || (!areAuthFieldsReadOnly && (isOAuth2ClientCredentialsIncomplete || isCredentiallessEndpointInvalid)) || (!editing && !canCreateEngine))}
         size="lg"
       >
         {editing && engineDetailSections.includes('registration') && <EngineRegistrationSection engine={editing} />}
@@ -2491,7 +2524,7 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
             lowContrast
             kind="info"
             title="Required settings and defaults"
-            subtitle="Engine name and endpoint URL must be entered. Every required choice already has a default; review it before creating the engine. Optional and conditional settings are labelled, and shared engines require tenant mappings after creation."
+            subtitle="Enter the engine name and endpoint. Review the connection and authentication settings before creating the engine. Shared engines require tenant mappings after creation."
             hideCloseButton
           />
         )}
@@ -2526,7 +2559,37 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
             onChange={(connectionMode) => setForm((current: EngineMutationForm) => ({ ...current, connectionMode: connectionMode as EngineConnectionMode }))}
             disabled={createM.isPending || updateM.isPending || setEnvironmentM.isPending || areSourceOwnedFieldsReadOnly || isEngineFormReadOnly || isEngineEnvironmentOnlyEditable}
           />
-          <TextInput
+          {canUseGatewayPath && (
+            <Button kind="ghost" size="sm" type="button" onClick={() => setUseFullGatewayUrl(!useFullGatewayUrl)}>
+              {useFullGatewayUrl ? 'Use gateway path' : 'Enter full URL'}
+            </Button>
+          )}
+          {useGatewayPath ? (
+            <>
+              <TextInput
+                id="eng-gateway-path"
+                labelText="Engine path (required)"
+                helperText={platformSettingsQ.data?.exampleGatewayEnginePath
+                  ? `Example: ${platformSettingsQ.data.exampleGatewayEnginePath}`
+                  : 'Enter the engine REST path beginning with /.'}
+                value={gatewayPath}
+                invalid={Boolean(gatewayPath) && !parsedPath.success}
+                invalidText="Enter an engine REST path beginning with /."
+                disabled={createM.isPending}
+                onChange={(event) => {
+                  setEnteredGatewayOrigin(gatewayOrigin ?? null)
+                  setGatewayPath(event.target.value)
+                }}
+              />
+              <p>Gateway <code>{gatewayOrigin}</code></p>
+              {previewEndpoint && <p>Endpoint <code>{previewEndpoint}</code></p>}
+            </>
+          ) : isEngineFormReadOnly && editing?.gatewayDisplayPath && editing.baseUrl ? (
+            <div>
+              <p>Endpoint <code>{editing.gatewayDisplayPath}</code></p>
+              <CopyButton iconDescription="Copy full URL" onClick={() => copyEngineEndpoint(editing.baseUrl)} />
+            </div>
+          ) : <TextInput
             id="eng-url"
             labelText="Endpoint URL (required)"
             helperText={form.connectionMode === 'customer_sidecar'
@@ -2538,7 +2601,7 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
             value={form.baseUrl}
             onChange={(e) => setForm((f: any) => ({ ...f, baseUrl: (e.target as any).value }))}
             disabled={createM.isPending || updateM.isPending || setEnvironmentM.isPending || areSourceOwnedFieldsReadOnly || isEngineFormReadOnly || isEngineEnvironmentOnlyEditable}
-          />
+          />}
           {dockerLoopbackSuggestion && (
             <InlineNotification
               lowContrast

@@ -242,6 +242,45 @@ describe('EnginesPage', () => {
     expect(screen.getAllByText('Optional').length).toBeGreaterThan(0);
   });
 
+  it('shows the configured example as a hint and previews the actual gateway path', async () => {
+    vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
+      if (url === '/api/auth/platform-settings') return {
+        engineOnboardingMode: 'manual_allowed',
+        defaultGatewayBaseUrl: 'https://gateway.example.test:8443',
+        exampleGatewayEnginePath: '/example-project/engine-rest',
+      };
+      return [];
+    });
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: /add your first engine/i }));
+    fireEvent.click(screen.getByText('Connect directly to the engine').closest('button')!);
+    fireEvent.click(await screen.findByText('Connect through a customer gateway or sidecar'));
+    const path = await screen.findByLabelText('Engine path (required)');
+    expect(path).toHaveValue('');
+    expect(screen.getByText(/Example: \/example-project\/engine-rest/)).toBeVisible();
+
+    fireEvent.change(path, { target: { value: '/post-approval/engine-rest' } });
+    expect(screen.getByText('https://gateway.example.test:8443/post-approval/engine-rest')).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enter full URL' }));
+    expect(screen.getByLabelText('Endpoint URL (required)')).toBeVisible();
+  });
+
+  it('displays the compatibility path as a link to the original absolute endpoint', async () => {
+    const path = '/post-approval/engine-rest';
+    const baseUrl = `https://gateway.example.test:8443${path}`;
+    vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
+      if (url === '/engines-api/engines') return [{
+        id: 'legacy-engine', name: 'Legacy engine', baseUrl, gatewayDisplayPath: path, connectionMode: 'direct', type: 'operaton',
+      }];
+      return [];
+    });
+    renderPage();
+
+    expect(await screen.findByRole('link', { name: path })).toHaveAttribute('href', baseUrl);
+  });
+
   it('shows every tenant-mapping option with an explanation only when the engine is shared', async () => {
     renderPage();
 

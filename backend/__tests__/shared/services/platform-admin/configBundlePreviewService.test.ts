@@ -12,6 +12,34 @@ describe('configBundlePreviewService', () => {
     expect(configBundlePreviewService.compile({bundle:{...bundle,imports:Object.keys(files)},files}).files?.['./sso-connection.json']).toMatchObject({ssoConnection:{ownershipMode:'config_locked'}});
     expect(configBundlePreviewService.preview({bundle:{...bundle,imports:['./sso-connection.json']},files:{'./sso-connection.json':{ssoConnection:{connection:{mode:'proxy',proxyProfileKey:'corporate'},proxyUrl:'http://unapproved'}}}}).valid).toBe(false);
   });
+  it('preserves omitted gateway defaults and canonicalizes intentional deployment settings', () => {
+    const path = './platform-settings.json';
+    const compile = (deployment: Record<string, unknown>) => configBundlePreviewService.compile({
+      bundle: { ...bundle, imports: [path] },
+      files: { [path]: { platformSettings: { deployment } } },
+    });
+    const legacy = compile({ credentiallessCustomerSidecarsEnabled: true });
+    expect(legacy.preview.valid).toBe(true);
+    expect(legacy.files?.[path]).toMatchObject({
+      platformSettings: { deployment: { credentiallessCustomerSidecarsEnabled: true } },
+    });
+    expect(legacy.files?.[path]).not.toHaveProperty('platformSettings.deployment.defaultGatewayBaseUrl');
+
+    const configured = compile({
+      defaultGatewayBaseUrl: 'https://Gateway.example.test:443/',
+      exampleGatewayEnginePath: '/example-project/engine-rest',
+    });
+    expect(configured.preview.valid).toBe(true);
+    expect(configured.files?.[path]).toMatchObject({
+      platformSettings: { deployment: {
+        defaultGatewayBaseUrl: 'https://gateway.example.test',
+        exampleGatewayEnginePath: '/example-project/engine-rest',
+      } },
+    });
+    expect(compile({ defaultGatewayBaseUrl: null }).files?.[path])
+      .toHaveProperty('platformSettings.deployment.defaultGatewayBaseUrl', null);
+  });
+
   it('checks split-origin provider callbacks before applying a bundle', () => {
     const originalOrigin = config.publicApiOrigin;
     const path = './identity-providers.json';

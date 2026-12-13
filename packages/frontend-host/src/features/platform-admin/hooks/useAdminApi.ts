@@ -43,7 +43,7 @@ export function useUpdatePlatformSettings() {
       await queryClient.cancelQueries({ queryKey: adminQueryKeys.settings });
       const previousSettings = queryClient.getQueryData<PlatformSettings>(adminQueryKeys.settings);
 
-      if (previousSettings) {
+      if (previousSettings && newData.defaultGatewayBaseUrl === undefined && newData.exampleGatewayEnginePath === undefined) {
         queryClient.setQueryData<PlatformSettings>(adminQueryKeys.settings, {
           ...previousSettings,
           ...newData,
@@ -56,6 +56,12 @@ export function useUpdatePlatformSettings() {
     onError: (_err, _newData, context) => {
       if (context?.previousSettings) {
         queryClient.setQueryData(adminQueryKeys.settings, context.previousSettings);
+      }
+    },
+    onSuccess: (_result, changes) => {
+      if (changes.defaultGatewayBaseUrl !== undefined || changes.exampleGatewayEnginePath !== undefined) {
+        queryClient.invalidateQueries({ queryKey: ['platform', 'sync-settings'] });
+        queryClient.invalidateQueries({ queryKey: ['engines'] });
       }
     },
     onSettled: () => {

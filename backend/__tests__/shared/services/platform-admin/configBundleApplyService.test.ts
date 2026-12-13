@@ -1,3 +1,4 @@
+import { EngineGatewaySettings } from '@enterpriseglue/shared/infrastructure/persistence/entities/EngineGatewaySettings.js';
 import { TenantLoginPolicy } from '@enterpriseglue/shared/infrastructure/persistence/entities/TenantLoginPolicy.js';
 import { ssoConnectionService } from '@enterpriseglue/shared/services/platform-admin/SsoConnectionService.js';
 import { config } from '@enterpriseglue/shared/config/index.js';
@@ -232,6 +233,16 @@ function setupDataSource() {
   const identityMappingRepo = { find: vi.fn().mockResolvedValue([]), findOne: vi.fn().mockResolvedValue(null), insert: vi.fn(), update: vi.fn() };
   const groupMembershipRepo = { find: vi.fn().mockResolvedValue([]), delete: vi.fn().mockResolvedValue(undefined) };
   const auditRepo = { insert: auditInsert };
+  const gatewaySettingsRow: EngineGatewaySettings = {
+    id: 'default', defaultGatewayBaseUrl: null, exampleGatewayEnginePath: null,
+  };
+  const gatewaySettingsRepo = {
+    findOneBy: vi.fn(async () => ({ ...gatewaySettingsRow })),
+    update: vi.fn(async (_where, updates) => {
+      Object.assign(gatewaySettingsRow, updates);
+      return { affected: 1 };
+    }),
+  };
   let platformSettingsRow: any = null;
   const platformSettingsRepo = {
     findOneBy: vi.fn().mockImplementation(() => Promise.resolve(platformSettingsRow)),
@@ -307,6 +318,7 @@ function setupDataSource() {
     if (entity === AuditLog) return auditRepo;
     if (entity === ConfigBundleApplyRun) return configRunRepo;
     if (entity === PlatformSettings) return platformSettingsRepo;
+    if (entity === EngineGatewaySettings) return gatewaySettingsRepo;
     if(entity===TenantLoginPolicy)return {find:async()=>[],findOneBy:async()=>null};
     if (entity === EnvironmentTag) return environmentTagRepo;
     if (entity === PlatformSettingsSectionOwnership) return ownershipRepo;
@@ -1830,7 +1842,12 @@ describe('configBundleApplyService', () => {
       './platform-settings.json': { platformSettings: {
         general: { defaultEnvironmentTagKey: 'environment.production', emailPlatformName: 'Acme Glue' },
         gitSync: { pushEnabled: true, pullEnabled: true, bothEnabled: true, projectTokenSharingEnabled: false },
-        deployment: { defaultDeployRoles: ['owner', 'operator'], credentiallessCustomerSidecarsEnabled: false },
+        deployment: {
+          defaultDeployRoles: ['owner', 'operator'],
+          credentiallessCustomerSidecarsEnabled: false,
+          defaultGatewayBaseUrl: 'https://gateway.example.test',
+          exampleGatewayEnginePath: '/example-project/engine-rest',
+        },
         invitations: { allowAllDomains: false, allowedDomains: ['example.com'] },
         pii: {
           regexEnabled: true, externalProviderEnabled: true, externalProviderType: 'presidio',
@@ -1888,6 +1905,10 @@ describe('configBundleApplyService', () => {
       './platform-settings.json': { platformSettings: expect.objectContaining({
         general: { defaultEnvironmentTagKey: 'environment.production', emailPlatformName: 'Acme Glue' },
         pii: expect.objectContaining({ externalProviderAuthTokenRef: 'env://PII_TOKEN' }),
+        deployment: expect.objectContaining({
+          defaultGatewayBaseUrl: 'https://gateway.example.test',
+          exampleGatewayEnginePath: '/example-project/engine-rest',
+        }),
       }) },
     });
     expect(JSON.stringify(exported)).not.toContain('literal-secret');

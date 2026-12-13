@@ -24,6 +24,8 @@ import {
   pluginPlatformEntities,
 } from '../entities/index.js';
 
+import { selfHostedEngineGatewayPersistence } from '../selfHostedEngineGateway.js';
+
 const entities = [
   User, RefreshToken, PasswordResetToken, Invitation, AuditLog, ApiClient, ServiceAccount, Notification,
   Project, ProjectEngineTarget, Folder, File, Version, Comment, ProjectMember, ProjectMemberRole,
@@ -197,6 +199,7 @@ export class SqlServerAdapter implements DatabaseAdapter {
   }
 
   getDataSourceOptions(): DataSourceOptions {
+    const gateway = selfHostedEngineGatewayPersistence(this.getMigrationsPath());
     return {
       type: 'mssql',
       host: config.mssqlHost,
@@ -207,8 +210,9 @@ export class SqlServerAdapter implements DatabaseAdapter {
       schema: this.schema,
       synchronize: false,
       logging: this.logging,
-      entities,
+      entities: [...entities, ...gateway.entities],
       migrations: [
+        ...gateway.migrations,
         this.getMigrationsPath() + (path.isAbsolute(this.getMigrationsPath()) ? '/[0-9]*.js' : '/[0-9]*.ts')
       ],
       options: {

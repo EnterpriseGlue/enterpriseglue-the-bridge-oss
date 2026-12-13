@@ -549,6 +549,10 @@ export default function PlatformSettingsPage({ section }: PlatformSettingsPagePr
       onProjectAccessAuthorityChange={handleProjectAccessAuthorityChange}
       onEngineRuntimeAuthorizationModeChange={handleEngineRuntimeAuthorizationModeChange}
       onCredentiallessCustomerSidecarsEnabledChange={handleCredentiallessCustomerSidecarsEnabledChange}
+      gatewaySettingsSaving={updateSettings.isPending}
+      onSaveGatewaySettings={(values) => {
+        if (canManageSettingsSection('deployment')) updateSettings.mutate(values);
+      }}
       onDeployRoleToggle={handleDeployRoleToggle}
       envTags={envTags}
       envLoading={envLoading}

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { GatewayBaseUrlSchema, GatewayEnginePathSchema } from './engine-gateway.js';
 import { toTimestamp, nullToUndefined } from '@enterpriseglue/shared/utils/schema-helpers.js';
 
 export const EngineTypeSchema = z.enum(['ion', 'operaton', 'camunda7']);
@@ -339,10 +340,16 @@ const EngineRegistrationFieldsSchema = z.object({
   pipelineReceiptEnabled: z.boolean().optional(),
 }).strict();
 
-export const CreateEngineRequestSchema = EngineRegistrationFieldsSchema.extend({
+export const ExplicitEngineCreateRequestSchema = EngineRegistrationFieldsSchema.extend({
   type: EngineTypeSchema.default('ion'),
   connectionMode: EngineConnectionModeSchema.default('direct'),
 });
+export const GatewayEngineCreateRequestSchema = ExplicitEngineCreateRequestSchema.omit({ baseUrl: true }).extend({
+  connectionMode: z.literal('customer_sidecar'),
+  gatewayPath: GatewayEnginePathSchema,
+  expectedGatewayOrigin: GatewayBaseUrlSchema,
+});
+export const CreateEngineRequestSchema = z.union([ExplicitEngineCreateRequestSchema, GatewayEngineCreateRequestSchema]);
 export const UpdateEngineRequestSchema = EngineRegistrationFieldsSchema.partial();
 export const ExternalEngineRegistrationRequestSchema = EngineRegistrationFieldsSchema.extend({
   /**
@@ -565,6 +572,7 @@ export const EngineSchema = EngineSchemaRaw.transform((e) => ({
  * declared fields. It must not be used to accept an engine write payload.
  */
 export const AccessibleEngineSummarySchema = z.object({
+  gatewayDisplayPath: z.string().optional(),
   id: z.string(),
   name: z.string(),
   baseUrl: z.string().optional(),

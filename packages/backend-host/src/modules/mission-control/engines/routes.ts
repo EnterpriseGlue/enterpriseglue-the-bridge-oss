@@ -1,3 +1,6 @@
+import { getGatewayEndpointDisplayPath } from '@enterpriseglue/shared/schemas/mission-control/engine-gateway.js'
+import { readEngineGatewaySettings } from '@enterpriseglue/shared/services/platform-admin/EngineGatewaySettingsService.js'
+import type { CreateEngineRequest } from '@enterpriseglue/shared/schemas/mission-control/engine.js'
 import { Router, Request, Response, type NextFunction } from 'express'
 import { existsSync } from 'fs'
 import { createHash } from 'node:crypto'
@@ -52,7 +55,8 @@ import { logAudit } from '@enterpriseglue/shared/services/audit.js'
 import { logger } from '@enterpriseglue/shared/utils/logger.js'
 import {
   AccessibleEngineSummarySchema,
-  CreateEngineRequestSchema,
+  ExplicitEngineCreateRequestSchema,
+  GatewayEngineCreateRequestSchema,
   EngineConnectionHealthResponseSchema,
   EngineInventoryQuerySchema,
   EngineTenancyClassificationReportSchema,
@@ -327,9 +331,15 @@ const externalRegistrationUrlSchema = baseUrlSchema.superRefine((url, ctx) => {
   }
 })
 
-const createEngineBodySchema = CreateEngineRequestSchema.extend({
-  baseUrl: baseUrlSchema,
-})
+const validateExplicitEngineBody = validateBody(ExplicitEngineCreateRequestSchema.extend({ baseUrl: baseUrlSchema }))
+const validateGatewayEngineBody = validateBody(GatewayEngineCreateRequestSchema)
+
+function validateEngineCreateBody(req: Request, res: Response, next: NextFunction) {
+  const validate = requestContainsAnyField(req, ['gatewayPath', 'expectedGatewayOrigin'])
+    ? validateGatewayEngineBody
+    : validateExplicitEngineBody
+  return validate(req, res, next)
+}
 
 const updateEngineBodySchema = UpdateEngineRequestSchema.extend({
   baseUrl: baseUrlSchema.optional(),
@@ -1151,12 +1161,16 @@ r.get('/engines-api/engines', engineLimiter, requireAuth, validateQuery(EngineIn
   const authorizedEngines = authorizedEngineIds.size > 0
     ? await dataSource.getRepository(Engine).find({ where: { id: In(Array.from(authorizedEngineIds)) } })
     : []
+  const defaultGatewayBaseUrl = authorizedEngines.length
+    ? (await readEngineGatewaySettings(dataSource)).defaultGatewayBaseUrl
+    : null
   const rows = await Promise.all(authorizedEngines.map(async (engine) => {
     // Legacy roles remain useful display metadata. Runtime-resource-only users
     // intentionally have no synthetic engine-wide role.
     const role = await engineService.getEngineRole(req.user!.userId, String(engine.id), tenantId)
     const out = withEngineCapabilities({
       ...serializeEngine(engine),
+      gatewayDisplayPath: getGatewayEndpointDisplayPath(defaultGatewayBaseUrl, engine.baseUrl),
       // Retain the historical top-level ids for API compatibility, but expose
       // accountable contacts under a distinct governance object so callers do
       // not mistake them for evaluator-backed access grants.
@@ -1174,7 +1188,7 @@ r.get('/engines-api/engines', engineLimiter, requireAuth, validateQuery(EngineIn
   res.json(AccessibleEngineSummarySchema.array().parse(rows))
 }))
 
-r.post('/engines-api/engines', engineLimiter, requireAuth, engineRegistrationLimiter, requireAction('engine.inventory.create', { resourceResolver: 'platform.self' }), engineRegistrationJsonPayloadLimit, validateBody(createEngineBodySchema), asyncHandler(async (req: Request, res: Response) => {
+r.post('/engines-api/engines', engineLimiter, requireAuth, engineRegistrationLimiter, requireAction('engine.inventory.create', { resourceResolver: 'platform.self' }), engineRegistrationJsonPayloadLimit, validateEngineCreateBody, asyncHandler(async (req: Request, res: Response) => {
   if ((await getEngineOnboardingMode()) === 'external_only') {
     throw Errors.forbidden('Manual engine registration is disabled by the current onboarding policy')
   }
@@ -1183,10 +1197,24 @@ r.post('/engines-api/engines', engineLimiter, requireAuth, engineRegistrationLim
   const settings = await platformSettingsService.get()
   const authType = req.body.authType || 'basic'
   assertEndpointAuthenticationPolicy(req.body.connectionMode, authType, settings.credentiallessCustomerSidecarsEnabled ?? false)
-  assertEngineEndpointPolicy(req.body.baseUrl, req.body.oauthTokenUrl)
+  const body = req.body as CreateEngineRequest
+  let baseUrl: string
+  if ('gatewayPath' in body) {
+    const gateway = await readEngineGatewaySettings(dataSource)
+    if (!gateway.defaultGatewayBaseUrl) throw Errors.conflict('The default gateway is unavailable. Reload the form or enter the full URL.')
+    if (new URL(body.expectedGatewayOrigin).origin !== gateway.defaultGatewayBaseUrl) {
+      throw Errors.conflict('The default gateway changed. Reload the form and review the endpoint.')
+    }
+    const endpoint = baseUrlSchema.safeParse(gateway.defaultGatewayBaseUrl + body.gatewayPath)
+    if (!endpoint.success) throw Errors.validation(endpoint.error.issues[0].message)
+    baseUrl = endpoint.data
+  } else {
+    baseUrl = body.baseUrl
+  }
+  assertEngineEndpointPolicy(baseUrl, req.body.oauthTokenUrl)
   const now = Date.now()
   const id = generateId()
-  const dockerLoopbackError = getDockerLoopbackEngineError(req.body.baseUrl)
+  const dockerLoopbackError = getDockerLoopbackEngineError(baseUrl)
   if (dockerLoopbackError) {
     return res.status(400).json({ error: dockerLoopbackError, field: 'baseUrl' })
   }
@@ -1209,7 +1237,7 @@ r.post('/engines-api/engines', engineLimiter, requireAuth, engineRegistrationLim
   const payload = {
     id,
     name: req.body.name,
-    baseUrl: req.body.baseUrl,
+    baseUrl,
     type: req.body.type,
     externalId,
     labelsJson: labelsToJson(req.body.labels),

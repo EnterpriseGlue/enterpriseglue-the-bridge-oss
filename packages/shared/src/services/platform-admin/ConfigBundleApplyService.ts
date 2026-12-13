@@ -608,6 +608,8 @@ class ConfigBundleApplyService {
                 update = {
                   defaultDeployRoles: desiredPlatformSettings.deployment.defaultDeployRoles,
                   credentiallessCustomerSidecarsEnabled: desiredPlatformSettings.deployment.credentiallessCustomerSidecarsEnabled,
+                  defaultGatewayBaseUrl: desiredPlatformSettings.deployment.defaultGatewayBaseUrl,
+                  exampleGatewayEnginePath: desiredPlatformSettings.deployment.exampleGatewayEnginePath,
                 };
               } else if (sectionName === 'invitations') {
                 update = {

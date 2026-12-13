@@ -1,3 +1,4 @@
+import { updateEngineGatewaySettings } from './EngineGatewaySettingsService.js';
 /**
  * Platform Settings Service
  * Manages global platform configuration
@@ -143,7 +144,7 @@ function settingsSectionsForUpdate(data: Record<string, unknown>): PlatformSetti
   const contains = (...keys: string[]): boolean => keys.some((key) => data[key] !== undefined);
   if (contains('defaultEnvironmentTagId', 'emailPlatformName')) sections.push('general');
   if (contains('syncPushEnabled', 'syncPullEnabled', 'syncBothEnabled', 'gitProjectTokenSharingEnabled')) sections.push('git_sync');
-  if (contains('defaultDeployRoles', 'credentiallessCustomerSidecarsEnabled')) sections.push('deployment');
+  if (contains('defaultDeployRoles', 'credentiallessCustomerSidecarsEnabled', 'defaultGatewayBaseUrl', 'exampleGatewayEnginePath')) sections.push('deployment');
   if (contains('inviteAllowAllDomains', 'inviteAllowedDomains')) sections.push('invitations');
   if (contains(
     'piiRegexEnabled', 'piiExternalProviderEnabled', 'piiExternalProviderType',
@@ -383,6 +384,8 @@ export class PlatformSettingsService {
       projectAccessAuthority: AccessAuthorityMode;
       engineRuntimeAuthorizationMode: EngineRuntimeAuthorizationMode;
       credentiallessCustomerSidecarsEnabled: boolean;
+      defaultGatewayBaseUrl: string | null;
+      exampleGatewayEnginePath: string | null;
       inviteAllowAllDomains: boolean;
       inviteAllowedDomains: string[];
       localPasswordLoginMode: LocalPasswordLoginMode;
@@ -656,6 +659,11 @@ export class PlatformSettingsService {
     } else {
       // Update existing
       await settingsRepo.update({ id: this.DEFAULT_ID }, updateData);
+    }
+    // Write the platform row first so concurrent first saves share the
+    // platform settings transaction and its write lock.
+    if (data.defaultGatewayBaseUrl !== undefined || data.exampleGatewayEnginePath !== undefined) {
+      await updateEngineGatewaySettings(dataSource, data);
     }
   }
 
