@@ -6,18 +6,12 @@ This project follows [Semantic Versioning](https://semver.org/) and uses [Releas
 
 ## [0.44.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.43.2...v0.44.0) (2026-12-13)
 
+### Changes
 
-### Features
+- **identity:** Refreshes newly approved organization access and clarifies Cloud sign-in, verification and approval messages.
+- **engines:** Adds an optional customer gateway origin and example engine path to self-hosted engine settings.
 
-* **engines:** configure a default customer gateway ([89f33e9](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/89f33e919d83e9914444618c3cac31ea08c3bf74))
-* **engines:** configure a default customer gateway ([092c0bf](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/092c0bf8d47ad5b17c5aba5ed1d6230513887f3e))
-
-
-### Bug Fixes
-
-* **engines:** classify self-hosted gateway settings storage ([3e0065c](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/3e0065c094816bafb2ba1f4f516e8ecbfecdb4d6))
-* **identity:** align Cloud account emails, organization access and first-run guidance ([a4f2cf7](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/a4f2cf7abb62968d2e9838ffef05e0eacc3ca6bb))
-* **identity:** align Cloud account emails, organization access and first-run guidance ([386a525](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/386a525cc82180a4d0ec666163967d1db8887512))
+Full upgrade, compatibility and verification details: [v0.44.0 release notes](docs/releases/v0.44.0.md).
 
 ## [0.43.2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.43.1...v0.43.2) (2026-12-12)
 
