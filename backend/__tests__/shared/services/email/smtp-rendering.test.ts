@@ -105,6 +105,13 @@ describe('transactional emails over SMTP', () => {
     const message = messages[0]!;
     const html = messageBody(message, 'text/html');
     expect(html).toContain('Research &amp; &lt;Training&gt;');
+    expect(html).toContain('src="https://app.example.test/favicon-light.png"');
+    expect(html).toContain('<strong>EnterpriseGlue</strong>');
+    if (kind === 'ready') {
+      for (const body of [html, messageBody(message, 'text/plain')]) {
+        expect(body).toContain('Sign in as ' + inbox + ' to open your organization.');
+      }
+    }
     expect(html).toContain(`<a href="${link}"`);
     expect(html).toContain(`>${action}</a>`);
     expect(html.match(/<a href=/g)).toHaveLength(1);

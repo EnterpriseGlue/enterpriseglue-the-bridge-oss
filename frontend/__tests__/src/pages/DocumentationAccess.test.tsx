@@ -29,6 +29,16 @@ describe('documentation-only account entry', () => {
     expect(apiClient.post).not.toHaveBeenCalled();
     expect(apiClient.get).toHaveBeenCalledWith('/api/auth/cloud-signup/providers');
   });
+  it('preserves the approved topic across redirects without sending it as authority', async () => {
+    const first = getDocumentationRequest(browserRequest + '&guide=first-project');
+    expect(first?.guide).toBe('first-project');
+    render(<MemoryRouter initialEntries={['/documentation/access']}><DocumentationAccess /></MemoryRouter>);
+    expect(screen.getByRole('heading', { name: 'Sign in to read “Start your first project”' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Continue with Google' })).toBeInTheDocument();
+    expect(apiClient.post).not.toHaveBeenCalled();
+    expect(getDocumentationRequest(browserRequest + '&guide=other.test')?.guide).toBeUndefined();
+    expect(getDocumentationRequest('')?.guide).toBeUndefined();
+  });
   it('uses the configured staging documentation origin without an organization route when browser context is missing', async () => {
     vi.mocked(apiClient.get).mockResolvedValue({ documentationOrigin: 'https://docs.staging.enterpriseglue.ai' });
     render(<MemoryRouter initialEntries={['/documentation/access']}><DocumentationAccess /></MemoryRouter>);

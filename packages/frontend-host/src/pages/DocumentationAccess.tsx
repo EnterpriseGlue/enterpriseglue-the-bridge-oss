@@ -5,7 +5,7 @@ import PublicAuthShell from '../shared/components/PublicAuthShell';
 import CloudAccountMethods from '../shared/components/CloudAccountMethods';
 import { apiClient } from '../shared/api/client';
 import { useAuth } from '../shared/hooks/useAuth';
-import { clearDocumentationRequest, configuredDocumentationOrigin, documentationAccountLink, getDocumentationRequest } from '../utils/documentationAccess';
+import { clearDocumentationRequest, configuredDocumentationOrigin, documentationAccountLink, documentationTitle, getDocumentationRequest } from '../utils/documentationAccess';
 
 type Provider = { id: string; displayName: string; protocol: 'oidc' | 'saml' };
 export default function DocumentationAccess({ onboardingPath }: { onboardingPath?: string } = {}) {
@@ -32,6 +32,7 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
     } catch { /* This flag only preserves a view; it grants no access. */ }
   }, [accountView, isAuthenticated]);
   const [request] = useState(() => getDocumentationRequest(location.search));
+  const guide = accountView ? undefined : documentationTitle(request);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [loadingProviders, setLoadingProviders] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -79,9 +80,11 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
     ? documentationAccountLink(documentationOrigin)
     : documentationOrigin;
   return <PublicAuthShell layout="grid"
-    title={isAuthenticated ? (accountView ? 'Your EnterpriseGlue account' : 'Documentation access') : 'Continue to EnterpriseGlue'}
+    title={guide ? (isAuthenticated ? guide : 'Sign in to read “' + guide + '”')
+      : isAuthenticated ? (accountView ? 'Your EnterpriseGlue account' : 'Documentation access') : 'Continue to EnterpriseGlue'}
     description={isAuthenticated || (!request && !accountView) ? undefined
-      : 'Documentation is free. Log in or create an account to read the guides without joining an organization.'}>
+      : guide ? 'Documentation is free. Sign in or create an account and we’ll take you back to this guide. You don’t need an organization.'
+        : 'Documentation is free. Log in or create an account to read the guides without joining an organization.'}>
     <Stack gap={5}>
       {error && <InlineNotification kind="error" lowContrast hideCloseButton title="Could not continue" subtitle={error} />}
       {!request && !accountView ? <><InlineNotification kind="info" lowContrast hideCloseButton title="Start from the documentation site" subtitle="Open the configured documentation site to begin a secure sign-in. Your account remains available without creating a Cloud organization." />{documentationLink && <Button as="a" href={documentationLink} kind="primary">Open documentation</Button>}</>

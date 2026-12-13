@@ -74,6 +74,6 @@ function content(message: CloudOrganizationNotification): { subject: string; det
     case 'rejected':
       return { subject: 'Your request for ' + message.name + ' was declined', detail: 'Review the reason below before starting a new request.', action: 'View request' };
     case 'ready':
-      return { subject: message.name + ' is ready to open', detail: 'Setup is complete. Open your organization with ' + message.email + '.', action: 'Open ' + message.name };
+      return { subject: message.name + ' is ready', detail: 'Sign in as ' + message.email + ' to open your organization.', action: 'Open ' + message.name };
   }
 }
