@@ -1,4 +1,5 @@
 import { sendEmailWithConfig } from '@enterpriseglue/shared/services/email/config.js';
+import { cloudSignupLink } from '../utils/cloud-signup-link.js';
 import { TenantDiscoveryDomain } from '@enterpriseglue/shared/infrastructure/persistence/entities/TenantDiscoveryDomain.js';
 import { ssoConnectionService } from '@enterpriseglue/shared/services/platform-admin/SsoConnectionService.js';
 import { BackfillNativeTenantOwnership1700000000125 } from '@enterpriseglue/shared/db/migrations/1700000000125-backfill-native-tenant-ownership.js';
@@ -811,7 +812,7 @@ describe('verified global OIDC callback and renewable sessions under forced Post
     const email = 'link-and-passkey@example.test';
     const sent = await browser.post('/api/auth/cloud-signup/email/request').send({ email });
     expect(sent.status, sent.body.error).toBe(202);
-    const url = new URL(vi.mocked(sendEmailWithConfig).mock.lastCall![4]!.split('\n')[1]!);
+    const url = cloudSignupLink(vi.mocked(sendEmailWithConfig).mock.lastCall![4]!);
     const redirect = await browser.get(`${url.pathname}${url.search}`)
       .set('X-Forwarded-For', '192.0.2.10').expect(302);
     const browserToken = redirect.get(XSRF_HEADER_NAME)!;
