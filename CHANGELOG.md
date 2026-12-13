@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.44.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.44.0...v0.44.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **identity:** clarify Cloud sign-in, guide destinations and organization emails ([424a1d1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/424a1d1b3713099cc22c5ced6956a9da8b79481c))
+* **identity:** clarify Cloud sign-in, guide destinations and organization emails ([49c6120](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/49c612024bbf2cf6857d2659d9c40a36455037ca))
+
 ## [0.44.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.43.2...v0.44.0) (2026-12-13)
 
 ### Changes
