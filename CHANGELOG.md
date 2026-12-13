@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.44.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.44.0...v0.44.1) (2026-12-13)
+
+### Changes
+
+- **identity:** Clarifies which Cloud sign-in method to use and where readers and new organization owners go next.
+
+Full upgrade, compatibility and verification details: [v0.44.1 release notes](docs/releases/v0.44.1.md).
+
 ## [0.44.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.43.2...v0.44.0) (2026-12-13)
 
 ### Changes
