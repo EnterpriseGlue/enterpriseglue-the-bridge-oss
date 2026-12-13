@@ -27,6 +27,8 @@ import {
   pluginPlatformEntities,
 } from '../entities/index.js';
 
+import { selfHostedEngineGatewayPersistence } from '../selfHostedEngineGateway.js';
+
 const entities = [
   User, RefreshToken, PasswordResetToken, Invitation, AuditLog, ApiClient, ServiceAccount, Notification,
   Project, ProjectEngineTarget, Folder, File, Version, Comment, ProjectMember, ProjectMemberRole,
@@ -252,6 +254,7 @@ export class OracleAdapter implements DatabaseAdapter {
   }
 
   getDataSourceOptions(): DataSourceOptions {
+    const gateway = selfHostedEngineGatewayPersistence(this.getMigrationsPath());
     const migrationsPath = this.getMigrationsPath();
 
     // ORACLE_CONNECTION_STRING takes priority — supports Easy Connect Plus and
@@ -274,8 +277,9 @@ export class OracleAdapter implements DatabaseAdapter {
       schema: this.schema,
       synchronize: false,
       logging: this.logging,
-      entities,
+      entities: [...entities, ...gateway.entities],
       migrations: [
+        ...gateway.migrations,
         migrationsPath + (path.isAbsolute(migrationsPath) ? '/[0-9]*.js' : '/[0-9]*.ts'),
         migrationsPath + (path.isAbsolute(migrationsPath) ? '/oracle/[0-9]*.js' : '/oracle/[0-9]*.ts'),
       ],

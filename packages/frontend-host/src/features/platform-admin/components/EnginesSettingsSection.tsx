@@ -1,5 +1,6 @@
 import React from 'react'
 import { Button, ComboBox, Checkbox, InlineNotification, RadioButton, RadioButtonGroup, SkeletonText, Tile, Tag } from '@carbon/react'
+import { EngineGatewaySettingsCard } from './EngineGatewaySettingsCard'
 import { Chip, UserAvatar, Add, Edit, TrashCan, Draggable } from '@carbon/icons-react'
 import { PlatformGrid, PlatformRow, PlatformCol } from './PlatformGrid'
 import type {
@@ -29,6 +30,8 @@ interface EnginesSettingsSectionProps {
   onProjectAccessAuthorityChange: (mode: AccessAuthorityMode) => void
   onEngineRuntimeAuthorizationModeChange: (mode: EngineRuntimeAuthorizationMode) => void
   onCredentiallessCustomerSidecarsEnabledChange: (enabled: boolean) => void
+  onSaveGatewaySettings?: (settings: { defaultGatewayBaseUrl: string | null; exampleGatewayEnginePath: string | null }) => void
+  gatewaySettingsSaving?: boolean
   onDeployRoleToggle: (role: string, checked: boolean) => void
   envTags: EnvironmentTag[] | undefined
   envLoading: boolean
@@ -149,6 +152,8 @@ export function EnginesSettingsSection({
   onProjectAccessAuthorityChange,
   onEngineRuntimeAuthorizationModeChange,
   onCredentiallessCustomerSidecarsEnabledChange,
+  onSaveGatewaySettings,
+  gatewaySettingsSaving = false,
   onDeployRoleToggle,
   envTags,
   envLoading,
@@ -192,6 +197,16 @@ export function EnginesSettingsSection({
     <PlatformGrid style={{ paddingInline: 0, alignItems: 'stretch' }}>
       <PlatformRow>
         <PlatformCol sm={4} md={8} lg={16} style={{ marginInlineStart: 0, marginInlineEnd: 0 }}>
+          {settings?.defaultGatewayBaseUrl !== undefined && onSaveGatewaySettings && (
+            <EngineGatewaySettingsCard
+              baseUrl={settings.defaultGatewayBaseUrl}
+              examplePath={settings.exampleGatewayEnginePath ?? null}
+              canManage={canManageDeploymentSettings}
+              unavailableReason={deploymentSettingsDisabledReason}
+              saving={gatewaySettingsSaving}
+              onSave={onSaveGatewaySettings}
+            />
+          )}
           {canManageGovernanceSettings && (
             <div
               aria-live="polite"

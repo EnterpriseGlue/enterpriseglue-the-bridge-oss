@@ -1,3 +1,4 @@
+import { normalizeEngineGatewaySettings, readEngineGatewaySettings } from './EngineGatewaySettingsService.js';
 import { config } from '../../config/index.js';
 import { ssoConnectionService } from './SsoConnectionService.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
@@ -672,14 +673,21 @@ class ConfigBundleDiffService {
           projectTokenSharingEnabled: platformSettings?.gitProjectTokenSharingEnabled ?? false,
         },
       });
-      if (desiredPlatformSettings.deployment) sectionValues.push({
-        section: 'deployment',
-        desired: desiredPlatformSettings.deployment,
-        current: {
-          defaultDeployRoles: (() => { try { return JSON.parse(platformSettings?.defaultDeployRoles || '[]'); } catch { return []; } })(),
-          credentiallessCustomerSidecarsEnabled: platformSettings?.credentiallessCustomerSidecarsEnabled ?? false,
-        },
-      });
+      if (desiredPlatformSettings.deployment) {
+        const { defaultGatewayBaseUrl, exampleGatewayEnginePath, ...deployment } = desiredPlatformSettings.deployment;
+        const gateway = normalizeEngineGatewaySettings({ defaultGatewayBaseUrl, exampleGatewayEnginePath });
+        const currentGateway = Object.keys(gateway).length ? await readEngineGatewaySettings(dataSource) : undefined;
+        sectionValues.push({
+          section: 'deployment',
+          desired: { ...deployment, ...gateway },
+          current: {
+            defaultDeployRoles: (() => { try { return JSON.parse(platformSettings?.defaultDeployRoles || '[]'); } catch { return []; } })(),
+            credentiallessCustomerSidecarsEnabled: platformSettings?.credentiallessCustomerSidecarsEnabled ?? false,
+            ...(gateway.defaultGatewayBaseUrl !== undefined ? { defaultGatewayBaseUrl: currentGateway?.defaultGatewayBaseUrl ?? null } : {}),
+            ...(gateway.exampleGatewayEnginePath !== undefined ? { exampleGatewayEnginePath: currentGateway?.exampleGatewayEnginePath ?? null } : {}),
+          },
+        });
+      }
       if (desiredPlatformSettings.invitations) sectionValues.push({
         section: 'invitations',
         desired: desiredPlatformSettings.invitations,
@@ -741,7 +749,12 @@ class ConfigBundleDiffService {
         const seededDefaults: Record<PlatformSettingsSection, unknown> = {
           general: { defaultEnvironmentTagId: null, emailPlatformName: 'EnterpriseGlue' },
           git_sync: { pushEnabled: true, pullEnabled: false, bothEnabled: false, projectTokenSharingEnabled: false },
-          deployment: { defaultDeployRoles: ['owner', 'delegate', 'operator'], credentiallessCustomerSidecarsEnabled: false },
+          deployment: {
+            defaultDeployRoles: ['owner', 'delegate', 'operator'],
+            credentiallessCustomerSidecarsEnabled: false,
+            ...(section.section === 'deployment' && 'defaultGatewayBaseUrl' in (section.current as object) ? { defaultGatewayBaseUrl: null } : {}),
+            ...(section.section === 'deployment' && 'exampleGatewayEnginePath' in (section.current as object) ? { exampleGatewayEnginePath: null } : {}),
+          },
           invitations: { allowAllDomains: true, allowedDomains: [] },
           pii: {
             regexEnabled: false, externalProviderEnabled: false, externalProviderType: null,

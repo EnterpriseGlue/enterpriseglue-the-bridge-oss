@@ -135,6 +135,8 @@ const {
   ExternalEngineTenantMappingsUpsertResponseSchema,
   EndpointAuthenticationPolicyErrorSchema,
   CreateEngineRequestSchema,
+  ExplicitEngineCreateRequestSchema,
+  GatewayEngineCreateRequestSchema,
   UpdateEngineRequestSchema,
   ExternalEngineRegistrationRequestSchema,
   ExternalEngineDecommissionRequestSchema,
@@ -1384,7 +1386,8 @@ registry.register('EngineTenancyErrorResponse', EngineTenancyErrorResponseSchema
 registry.register('ExternalEngineTenantMappingsUpsertRequest', ExternalEngineTenantMappingsUpsertRequestSchema)
 registry.register('ExternalEngineTenantMappingsUpsertResponse', ExternalEngineTenantMappingsUpsertResponseSchema)
 registry.register('EndpointAuthenticationPolicyError', EndpointAuthenticationPolicyErrorSchema)
-registry.register('CreateEngineRequest', CreateEngineRequestSchema)
+registry.register('CreateEngineRequest', ExplicitEngineCreateRequestSchema)
+registry.register('GatewayEngineCreateRequest', GatewayEngineCreateRequestSchema)
 registry.register('UpdateEngineRequest', UpdateEngineRequestSchema)
 registry.register('ExternalEngineRegistrationRequest', ExternalEngineRegistrationRequestSchema)
 
@@ -1475,12 +1478,13 @@ registry.registerPath({
   ...authzExtension('engine.inventory.create', 'POST', '/engines-api/engines'),
   request: {
     body: {
-      description: 'Use customer_sidecar only when baseUrl addresses the customer-owned gateway, never the downstream engine.',
+      description: 'Supply an absolute baseUrl or, for a customer_sidecar on a self-hosted installation, gatewayPath and expectedGatewayOrigin. The saved engine always has an absolute baseUrl.',
       content: { 'application/json': { schema: CreateEngineRequestSchema, example: customerSidecarCreateExample } },
     },
   },
   responses: {
     201: { description: 'Created', content: { 'application/json': { schema: EngineSchema } } },
+    409: { description: 'The expected gateway origin differs from the current configured gateway' },
     400: { description: 'Endpoint or tenancy policy rejected the engine registration', content: { 'application/json': { schema: z.union([EndpointAuthenticationPolicyErrorSchema, EngineTenancyErrorResponseSchema]) } } },
     403: { description: 'Manual engine onboarding is disabled or the tenant reference is not authorized', content: { 'application/json': { schema: EngineTenancyErrorResponseSchema } } },
   },
@@ -4777,7 +4781,7 @@ registry.registerPath({
   method: 'get',
   path: '/api/auth/platform-settings',
   summary: 'Read non-secret settings and effective governance behavior for the authenticated UI',
-  description: 'Returns policy modes plus derived read-only behavior. The behavior describes platform policy only; clients must still enforce the current principal permission snapshot and per-record ownership.',
+  description: 'Returns policy modes and derived read-only behavior. On single-tenant installations, authorized manual engine registrars also receive the gateway origin and example path. Clients must still enforce the current principal permission snapshot and per-record ownership.',
   ...authzExemption('GET', '/api/auth/platform-settings'),
   responses: { 200: { description: 'Public platform settings', content: { 'application/json': { schema: PublicPlatformSettingsSchema } } } },
 });

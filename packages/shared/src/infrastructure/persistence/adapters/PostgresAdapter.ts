@@ -21,6 +21,8 @@ import {
   pluginPlatformEntities,
 } from '../entities/index.js';
 
+import { selfHostedEngineGatewayPersistence } from '../selfHostedEngineGateway.js';
+
 const entities = [
   User, RefreshToken, PasswordResetToken, Invitation, AuditLog, ApiClient, ServiceAccount, Notification,
   Project, ProjectEngineTarget, Folder, File, Version, Comment, ProjectMember, ProjectMemberRole,
@@ -66,19 +68,20 @@ export class PostgresAdapter implements DatabaseAdapter {
 
   getDataSourceOptions(): DataSourceOptions {
     const migrationsPath = this.getMigrationsPath();
+    const gateway = selfHostedEngineGatewayPersistence(migrationsPath);
     const migrations = config.nodeEnv === 'test'
       ? []
       // Migration support modules share this directory but are not TypeORM
       // migration classes. All timestamped migrations begin with a digit,
       // so keep helpers such as plugin-migration-schema out of discovery.
-      : [migrationsPath + (path.isAbsolute(migrationsPath) ? '/[0-9]*.js' : '/[0-9]*.ts')];
+      : [migrationsPath + (path.isAbsolute(migrationsPath) ? '/[0-9]*.js' : '/[0-9]*.ts'), ...gateway.migrations];
 
     const base = {
       type: 'postgres' as const,
       schema: this.schema,
       synchronize: false,
       logging: this.logging,
-      entities,
+      entities: [...entities, ...gateway.entities],
       // Missing database context must not be interpreted as single-mode access.
       subscribers: [TenantRlsSubscriber],
       migrations,

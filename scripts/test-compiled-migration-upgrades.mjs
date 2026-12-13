@@ -91,7 +91,25 @@ try {
     assert.equal((await dataSource.runMigrations()).length, 0, 'upgrade is idempotent');
     console.log(`PASS compiled PostgreSQL upgrade ${baseline}: historical rows retained, migrations applied and repeat is a no-op`);
   }
+  const gatewayMigration = allMigrations.find(migration => migration.name.endsWith('1700000000137'));
+  assert.ok(gatewayMigration, 'the compiled single-tenant adapter discovers the gateway settings migration');
+  await dataSource.query('CREATE TABLE IF NOT EXISTS main.engines (id text PRIMARY KEY, base_url text NOT NULL)');
+  const originalGatewayUrl = 'https://gateway.example.test/legacy/engine-rest';
+  await dataSource.query('INSERT INTO main.engines (id, base_url) VALUES ($1, $2)', ['legacy-gateway-engine', originalGatewayUrl]);
+  dataSource.migrations = [gatewayMigration];
+  assert.equal((await dataSource.runMigrations()).length, 1);
+  const gatewayRepository = dataSource.getRepository('EngineGatewaySettings');
+  assert.equal((await gatewayRepository.findOneByOrFail({ id: 'default' })).defaultGatewayBaseUrl, null);
+  await gatewayRepository.update({ id: 'default' }, { defaultGatewayBaseUrl: 'https://gateway.example.test' });
+  assert.equal((await gatewayRepository.findOneByOrFail({ id: 'default' })).defaultGatewayBaseUrl, 'https://gateway.example.test');
+  assert.equal((await dataSource.runMigrations()).length, 0);
+  await dataSource.undoLastMigration();
+  const [retainedEngine] = await dataSource.query('SELECT base_url FROM main.engines WHERE id = $1', ['legacy-gateway-engine']);
+  assert.equal(retainedEngine.base_url, originalGatewayUrl);
+  const [{ gateway_table: gatewayTable }] = await dataSource.query("SELECT to_regclass('main.engine_gateway_settings') AS gateway_table");
+  assert.equal(gatewayTable, null);
   dataSource.migrations = allMigrations;
+  console.log('PASS compiled gateway settings migration applies and reverts while preserving the original engine endpoint');
 } finally {
   if (dataSource?.isInitialized) await dataSource.destroy();
   if (started) docker('rm', '--force', '--volumes', name);

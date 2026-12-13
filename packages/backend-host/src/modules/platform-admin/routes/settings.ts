@@ -3,6 +3,9 @@
  */
 
 import { Router } from 'express';
+import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
+import { config } from '@enterpriseglue/shared/config/index.js';
+import { readEngineGatewaySettings } from '@enterpriseglue/shared/services/platform-admin/EngineGatewaySettingsService.js';
 import { apiLimiter } from '@enterpriseglue/shared/middleware/rateLimiter.js';
 import { logger } from '@enterpriseglue/shared/utils/logger.js';
 import { validateBody } from '@enterpriseglue/shared/middleware/validate.js';
@@ -33,7 +36,8 @@ const updateSettingsSchema = UpdatePlatformSettingsRequest;
 router.get('/', apiLimiter, requirePermission({ permission: PlatformPermissions.SETTINGS_MANAGE }), asyncHandler(async (req, res) => {
   try {
     const settings = await platformSettingsService.get();
-    res.json(settings);
+    const gateway = config.tenancyMode === 'pooled' ? {} : await readEngineGatewaySettings(await getDataSource());
+    res.json({ ...settings, ...gateway });
   } catch (error) {
     logger.error('Get platform settings error:', error);
     throw Errors.internal('Failed to get platform settings');
