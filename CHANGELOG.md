@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.44.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.43.2...v0.44.0) (2026-12-13)
+
+### Changes
+
+- **identity:** Refreshes newly approved organization access and clarifies Cloud sign-in, verification and approval messages.
+- **engines:** Adds an optional customer gateway origin and example engine path to self-hosted engine settings.
+
+Full upgrade, compatibility and verification details: [v0.44.0 release notes](docs/releases/v0.44.0.md).
+
 ## [0.43.2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.43.1...v0.43.2) (2026-12-12)
 
 ### Changes
