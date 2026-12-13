@@ -52,7 +52,7 @@
     "algorithm": "sha256-source-v1",
     "purpose": "owner-transition-1700000000131-to-1700000000136-domain-membership/v1",
     "count": 30,
-    "sha256": "887bb9d7b0589c048d94c51d4461d95543aa89c7e821f7a410a9234b55a3dbba"
+    "sha256": "b32fb02cd8c4088ee2c6d2f8c21f2083573b6d386d1a91087aab609c21036298"
   },
   "releaseEffectInventory": {
     "version": "release-effect-inventory.enterpriseglue.io/v1",

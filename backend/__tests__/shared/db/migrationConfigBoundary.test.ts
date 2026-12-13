@@ -63,6 +63,13 @@ describe('database-only migration configuration', () => {
     expect(databaseConfig).not.toHaveProperty('jwtSecret');
     expect(databaseConfig).not.toHaveProperty('adminPassword');
     expect(databaseConfig).not.toHaveProperty('encryptionKey');
+
+    const { PostgresAdapter } = await import('@enterpriseglue/shared/infrastructure/persistence/adapters/PostgresAdapter.js');
+    const { EngineGatewaySettings } = await import('@enterpriseglue/shared/infrastructure/persistence/entities/EngineGatewaySettings.js');
+    const adapterOptions = new PostgresAdapter().getDataSourceOptions();
+    expect(adapterOptions.entities).not.toContain(EngineGatewaySettings);
+    expect(adapterOptions.migrations).toHaveLength(1);
+    expect(adapterOptions.migrations).toEqual([expect.stringMatching(/db\/migrations\/\[0-9\]\*\.(?:js|ts)$/)]);
   });
 
   it('preserves adapter-specific settings without accepting application secrets', async () => {
