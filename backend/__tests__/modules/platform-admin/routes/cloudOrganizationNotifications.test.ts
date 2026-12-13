@@ -39,7 +39,22 @@ describe('Cloud organization notification transport', () => {
       expect.stringContaining('https://app.example.test/cloud/organizations/requests?request=' + input.requestId));
     expect(send.mock.calls[0]?.[3]).toContain('&amp;decision=approve');
     expect(send.mock.calls[0]?.[4]).toContain('&decision=decline');
+    for (const part of send.mock.calls[0]!.slice(3, 5)) {
+      expect(part).toContain('confirm your decision in EnterpriseGlue Cloud');
+      expect(part).toContain(input.email);
+      expect(part).toContain('https://app.example.test/t/test-co/');
+    }
     expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it('escapes the decline reason and links to the original request', async () => {
+    const reason = 'Use <work> & apply again.';
+    expect((await post().send({ ...input, kind: 'rejected', reason })).status).toBe(204);
+    const [, , , html, text] = send.mock.calls[0]!;
+    expect(html).toContain('Use &lt;work&gt; &amp; apply again.');
+    expect(text).toContain(reason);
+    expect(text).toContain('/cloud/onboarding?request=' + input.requestId);
+    expect(text).not.toContain('decision=');
   });
 
   it('sends the ready link only to the bound active verified requester', async () => {

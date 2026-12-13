@@ -34,8 +34,8 @@ describe('Signup', () => {
     const email = screen.getByRole('link', { name: 'Continue with email' });
     expect(email).toHaveAttribute('href', '/signup/email');
     expect(email).toHaveClass('eg-login-provider-button', 'eg-login-provider-button--email');
-    expect(email).toHaveAccessibleDescription('We’ll send you a one-time sign-in link. You can add a passkey after signing in.');
-    expect(screen.getByText('Use your email to log in or create an account.')).toBeInTheDocument();
+    expect(email).toHaveAccessibleDescription('We’ll email you a one-time sign-in link.');
+    expect(screen.getByText(/Log in or create an account.*method you used to sign up/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Log in with a passkey' })).toHaveAttribute('href', '/signup/email/signin');
   });
 

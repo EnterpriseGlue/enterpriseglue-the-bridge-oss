@@ -1,10 +1,13 @@
 import { useId } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Stack } from '@carbon/react';
+import { Email } from '@carbon/icons-react';
 import { redirectTo } from '../../utils/redirect';
 import LoginProviderButton from './LoginProviderButton';
 
 type Provider = { id: string; displayName: string; protocol: 'oidc' | 'saml' };
+
+export const cloudAccountIntro = 'Log in or create an account. Returning? Choose the method you used to sign up.';
 
 export default function CloudAccountMethods({ providers, documentation = false, beforeContinue }: {
   providers: Provider[];
@@ -15,8 +18,10 @@ export default function CloudAccountMethods({ providers, documentation = false, 
   const intent = documentation ? '?intent=documentation' : '';
   const destination = documentation ? '/documentation/access' : '/login';
   return <Stack gap={4}>
-    <Link className="eg-login-provider-button eg-login-provider-button--email" aria-describedby={hint} to={'/signup/email' + intent} onClick={beforeContinue}>Continue with email</Link>
-    <p id={hint} className="eg-login-supporting-copy">We’ll send you a one-time sign-in link. You can add a passkey after signing in.</p>
+    <Link className="eg-login-provider-button eg-login-provider-button--email" aria-describedby={hint} to={'/signup/email' + intent} onClick={beforeContinue}>
+      <Email size={20} aria-hidden="true" />Continue with email
+    </Link>
+    <p id={hint} className="eg-cloud-email-hint">We’ll email you a one-time sign-in link.</p>
     {providers.map(provider => <LoginProviderButton key={provider.id}
       provider={{ ...provider, key: provider.id, organization: null, loginMethod: 'redirect', preferred: false, loginDomains: [] }}
       primary={false} disabled={false}

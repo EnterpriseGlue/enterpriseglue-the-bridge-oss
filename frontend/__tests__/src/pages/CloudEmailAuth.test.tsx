@@ -52,6 +52,12 @@ describe('Cloud email-and-passkey account page', () => {
     await user.click(screen.getByRole('button', { name: 'Continue with email' }));
     expect(apiClient.post).toHaveBeenCalledWith('/api/auth/cloud-signup/email/request', { email: 'new@example.com' });
     expect(await screen.findByText(/Links expire in 15 minutes/)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('new@example.com');
+    expect(screen.queryByText(/We’ll send/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /passkey/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Change email/ }));
+    expect(screen.getByRole('textbox')).toHaveValue('New@Example.com');
+    expect(apiClient.post).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Create passkey and account' })).not.toBeInTheDocument();
   });
 

@@ -1,5 +1,7 @@
 import { logger } from '@enterpriseglue/shared/utils/logger.js';
 import { sendEmailWithConfig } from './config.js';
+import { renderCloudEmail, unexpectedSignIn } from './cloud-template.js';
+import { MICROSOFT_SIGN_IN_MINUTES } from '../../schemas/auth/cloud-link-lifetimes.js';
 import {
   getWelcomeEmailHtml,
   getWelcomeEmailText,
@@ -39,6 +41,7 @@ export async function sendWelcomeEmail(params: WelcomeEmailParams): Promise<{ su
 }
 
 export interface VerificationEmailParams {
+  purpose?: 'cloud-microsoft';
   to: string;
   firstName?: string;
   verificationUrl: string;
@@ -50,6 +53,16 @@ export interface VerificationEmailParams {
  */
 export async function sendVerificationEmail(params: VerificationEmailParams): Promise<{ success: boolean; error?: string }> {
   const { to, firstName, verificationUrl, tenantId } = params;
+  if (params.purpose === 'cloud-microsoft') {
+    const mail = renderCloudEmail({
+      subject: 'Finish Microsoft sign-in',
+      detail: 'Open this link in the same browser you used to sign in with Microsoft. You have ' +
+        MICROSOFT_SIGN_IN_MINUTES + ' minutes from the start of Microsoft verification. If time runs out, sign in with Microsoft again.',
+      actions: [{ label: 'Verify email address', url: verificationUrl }],
+      note: unexpectedSignIn,
+    });
+    return sendEmailWithConfig(tenantId, to, mail.subject, mail.html, mail.text);
+  }
 
   const result = await sendEmailWithConfig(
     tenantId,

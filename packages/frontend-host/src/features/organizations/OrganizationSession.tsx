@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import type { NativeTenantMembership } from '@enterpriseglue/shared/schemas/platform-admin/tenant.js'
 import { apiClient, ApiError } from '../../shared/api/client'
 import { useAuth } from '../../shared/hooks/useAuth'
-import { isOrganizationReviewPath, isOrganizationSelectionPath, rememberOrganizationDestination, takeOrganizationDestination, tenantSlugForPath } from './organizationPaths'
+import { isOrganizationReviewPath, isOrganizationSelectionPath, rememberOrganizationDestination, safeOrganizationDestination, takeOrganizationDestination, tenantSlugForPath } from './organizationPaths'
 
 const lastOrganizationKey = (principal: string) => `eg.organization.last.${encodeURIComponent(principal)}`
 const membershipQueryKey = (principal: string | undefined, selection: boolean) =>
@@ -23,14 +23,17 @@ function rememberLastOrganization(principal: string, tenant: string) {
   catch { /* storage is a convenience */ }
 }
 
-function useOrganizationMemberships(selection: boolean) {
+function useOrganizationMemberships(selection: boolean, requestedSlug?: string) {
   const { user, isLoading } = useAuth()
   return useQuery({
     queryKey: membershipQueryKey(user?.id, selection),
     queryFn: () => apiClient.get<OrganizationMembership[]>('/api/auth/my-tenants',
       selection ? { includeSelectionHints: 'true' } : undefined),
     enabled: Boolean(user?.id) && !isLoading,
-    staleTime: 60_000,
+    // Approval can add the requested membership while the empty picker result
+    // is still fresh. Recheck that destination without polling other screens.
+    staleTime: query => requestedSlug && !query.state.data?.some(item =>
+      item.tenantSlug === requestedSlug && item.tenantStatus === 'active') ? 0 : 60_000,
     retry: false,
   })
 }
@@ -56,8 +59,10 @@ export function OrganizationSessionProvider({ children }: { children: ReactNode 
   const { user, refreshUser, acknowledgeOrganizationChoice } = useAuth()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const { pathname } = useLocation()
-  const memberships = useOrganizationMemberships(isOrganizationSelectionPath(pathname))
+  const { pathname, state } = useLocation()
+  const selecting = isOrganizationSelectionPath(pathname)
+  const destination = selecting && safeOrganizationDestination(state?.destination)
+  const memberships = useOrganizationMemberships(selecting, destination ? tenantSlugForPath(destination) : undefined)
   const [pendingTenantSlug, setPendingTenantSlug] = useState<string | null>(null)
   const inFlight = useRef(false)
   const principal = user?.id

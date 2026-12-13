@@ -288,7 +288,9 @@ export default function Dashboard() {
   const canManageTenantSettings = evaluateActionSnapshot(permissions, 'tenant.settings.manage', {
     type: 'tenant', id: user?.session?.tenant.id || null,
   }).allowed
-  const showDefaultGettingStarted = (needsProject && canCreateProject) || (needsEngine && canAddEngine)
+  const offerProject = needsProject && canCreateProject
+  const offerEngine = needsEngine && canAddEngine
+  const showDefaultGettingStarted = offerProject || offerEngine
   const showGettingStarted = showDefaultGettingStarted || (needsEngine && canManageTenantSettings)
 
   const instanceStates = React.useMemo(() => ({
@@ -312,8 +314,8 @@ export default function Dashboard() {
       ? durations.reduce((sum, ms) => sum + ms, 0) / durations.length
       : 0
 
-    const successRate = totalEnded > 0 ? (completedEnded.length / totalEnded) * 100 : 0
-    const errorRate = totalEnded > 0 ? (canceledEnded.length / totalEnded) * 100 : 0
+    const successRate = totalEnded > 0 ? (completedEnded.length / totalEnded) * 100 : null
+    const errorRate = totalEnded > 0 ? (canceledEnded.length / totalEnded) * 100 : null
 
     return { avgDurationMs: avgMs, completedCount: durations.length, successRate, errorRate }
   }, [instances])
@@ -423,11 +425,14 @@ export default function Dashboard() {
                 <div>
                   <h2>Get started</h2>
                   <p>
-                    Create a project and connect an engine to start deploying and monitoring processes.
+                    {offerProject && offerEngine
+                      ? 'Create a project to organize your processes, then add an engine to run them.'
+                      : offerProject ? 'Create your first project to organize your processes and decisions.'
+                        : 'Add an engine to run and monitor your processes.'}
                   </p>
                 </div>
                 <div className="eg-dashboard-get-started__actions">
-                  {needsProject && canCreateProject && (
+                  {offerProject && (
                     <Button
                       kind="primary"
                       size="sm"
@@ -436,12 +441,12 @@ export default function Dashboard() {
                       Create project
                     </Button>
                   )}
-                  {needsProject && canCreateProject && firstProjectGuide.data && (
+                  {offerProject && firstProjectGuide.data && (
                     <Button as="a" href={firstProjectGuide.data} target="_blank" rel="noopener noreferrer" kind="ghost" size="sm">
                       Read the first-project guide
                     </Button>
                   )}
-                  {needsEngine && canAddEngine && (
+                  {offerEngine && (
                     <Button
                       kind="secondary"
                       size="sm"
@@ -484,8 +489,14 @@ export default function Dashboard() {
         {canViewMetrics && (runtimeLoading || runtimeReady) && (
           <>
             <DashboardKpiColumn><DashboardTile><DashboardKpi label="Avg Duration" loading={runtimeLoading} value={formatDuration(metrics.avgDurationMs)} icon={Time} /></DashboardTile></DashboardKpiColumn>
-            <DashboardKpiColumn><DashboardTile><DashboardKpi label="Success Rate" loading={runtimeLoading} value={`${metrics.successRate.toFixed(0)}%`} icon={Checkmark} tone={metrics.successRate >= 80 ? 'green' : metrics.successRate >= 50 ? 'orange' : 'red'} /></DashboardTile></DashboardKpiColumn>
-            <DashboardKpiColumn><DashboardTile><DashboardKpi label="Failure Rate" loading={runtimeLoading} value={`${metrics.errorRate.toFixed(1)}%`} icon={WarningAlt} tone={metrics.errorRate > 20 ? 'red' : metrics.errorRate > 10 ? 'orange' : 'green'} /></DashboardTile></DashboardKpiColumn>
+            <DashboardKpiColumn><DashboardTile><DashboardKpi label="Success Rate" loading={runtimeLoading} icon={Checkmark}
+              value={metrics.successRate === null ? '—' : `${metrics.successRate.toFixed(0)}%`}
+              tone={metrics.successRate === null ? 'gray' : metrics.successRate >= 80 ? 'green' : metrics.successRate >= 50 ? 'orange' : 'red'}
+            /></DashboardTile></DashboardKpiColumn>
+            <DashboardKpiColumn><DashboardTile><DashboardKpi label="Failure Rate" loading={runtimeLoading} icon={WarningAlt}
+              value={metrics.errorRate === null ? '—' : `${metrics.errorRate.toFixed(1)}%`}
+              tone={metrics.errorRate === null ? 'gray' : metrics.errorRate > 20 ? 'red' : metrics.errorRate > 10 ? 'orange' : 'green'}
+            /></DashboardTile></DashboardKpiColumn>
           </>
         )}
       </Grid>

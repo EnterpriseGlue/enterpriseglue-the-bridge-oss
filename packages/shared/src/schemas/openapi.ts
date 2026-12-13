@@ -4459,7 +4459,7 @@ registry.registerPath({
   method: 'get', path: '/api/auth/cloud-signup/microsoft/email/verify',
   ...authzExemption('GET', '/api/auth/cloud-signup/microsoft/email/verify'),
   request: { query: z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }) },
-  responses: { 302: { description: 'Sets a short-lived mailbox proof cookie on the initiating browser' },
+  responses: { 302: { description: 'A valid link sets a short-lived proof cookie in the initiating browser. Invalid HTML navigations redirect to recovery without setting a cookie.' },
     401: { description: 'Invalid, replaced or expired proof' }, 404: { description: 'Cloud signup is disabled' } },
 });
 registry.registerPath({

@@ -7,7 +7,7 @@ import { ExtensionSlot } from '../enterprise/ExtensionSlot';
 import { isMultiTenantEnabled } from '../enterprise/extensionRegistry';
 import PublicAuthShell from '../shared/components/PublicAuthShell';
 import { getTenancyCapabilities } from '../services/tenancy';
-import CloudAccountMethods from '../shared/components/CloudAccountMethods';
+import CloudAccountMethods, { cloudAccountIntro } from '../shared/components/CloudAccountMethods';
 import { apiClient, ApiError } from '../shared/api/client';
 
 type CloudSignupProvider = { id: string; displayName: string; protocol: 'oidc' | 'saml' };
@@ -39,12 +39,12 @@ export default function Signup() {
   useEffect(() => { void load(); }, [load]);
 
   if (cloudSignupAvailable === null) {
-    return <PublicAuthShell title="Continue to EnterpriseGlue" description="Checking account options."><InlineLoading description="Loading account options…" /></PublicAuthShell>;
+    return <PublicAuthShell layout="grid" title="Continue to EnterpriseGlue"><InlineLoading description="Loading account options…" /></PublicAuthShell>;
   }
   if (cloudSignupAvailable) {
     if (documentation) return <Navigate replace to={getDocumentationRequest('') ? '/documentation/access' : '/documentation/access?view=account'} />;
     if (getTenancyCapabilities().mode === 'pooled') return <Navigate replace to="/login" />;
-    return <PublicAuthShell title="Continue to EnterpriseGlue" description="Use your email to log in or create an account.">
+    return <PublicAuthShell layout="grid" title="Continue to EnterpriseGlue" description={cloudAccountIntro}>
       {error && <InlineNotification kind="error" lowContrast hideCloseButton title="Could not load account options" subtitle={error} />}
       <CloudAccountMethods providers={providers ?? []} />
       {error && <Button kind="secondary" onClick={() => void load()}>Retry</Button>}

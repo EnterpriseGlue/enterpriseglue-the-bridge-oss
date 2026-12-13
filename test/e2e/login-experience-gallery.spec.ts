@@ -243,7 +243,7 @@ test.describe('Login experience screenshot gallery', () => {
   });
 
   test('returning user: the linked method signs in and an unlinked method shows a stable error without reloading @identity-lifecycle', async ({ page }) => {
-    const linkRequired = 'Use the method you signed up with, then connect this one from your profile.';
+    const linkRequired = 'Log in with your original method. In the account menu, open Profile and sign-in methods to connect another method.';
     let authenticated = false;
     await page.route('**/api/tenancy/capabilities', (route) => json(route, {
       mode: 'pooled', rootTenantAliasesEnabled: false, tenantScopedLoginRequired: true,
@@ -274,7 +274,7 @@ test.describe('Login experience screenshot gallery', () => {
     // is not connected, so the backend returns to /login with the safe code.
     await page.route(/\/api\/auth\/cloud-signup\/providers\/microsoft-global\/start\?/, (route) => route.fulfill({
       status: 200, contentType: 'text/html',
-      body: `<!doctype html><script>location.replace(${JSON.stringify(`/login?error=account_link_required&message=${encodeURIComponent(linkRequired)}`)})</script>`,
+      body: '<!doctype html><script>location.replace("/login?error=account_link_required&message=Use%20your%20original%20method")</script>',
     }));
     await page.route(/\/api\/auth\/cloud-signup\/providers\/google-global\/start\?/, (route) => {
       authenticated = true;
@@ -326,6 +326,7 @@ test.describe('Login experience screenshot gallery', () => {
       ['/signup/email/signin', 'Sign in with a passkey'],
       ['/signup/microsoft/email', 'Verify your email address'],
       ['/signup/microsoft/email?verified=1', 'Finish Microsoft sign-in'],
+      ['/signup/microsoft/email?invalid=1', 'We couldn’t verify this link'],
       ['/admin-recovery', 'Log in for administrator recovery'],
       ['/forgot-password', 'Forgot your password?'],
       ['/password-reset', 'Set a new password'],
@@ -393,7 +394,7 @@ test.describe('Login experience screenshot gallery', () => {
     const emailOption = page.getByRole('link', { name: 'Continue with email' });
     await expect(emailOption).toBeVisible();
     await expect(emailOption).toHaveAttribute('href', '/signup/email');
-    await expect(emailOption).toHaveAccessibleDescription('We’ll send you a one-time sign-in link. You can add a passkey after signing in.');
+    await expect(emailOption).toHaveAccessibleDescription('We’ll email you a one-time sign-in link.');
     await expect(page.getByText('No signup method configured')).toBeHidden();
     expect(anonymousBootstrapRequests).toEqual([]);
     expect(pluginInventoryRequests).toEqual(['/api/plugins/v1/frontend']);

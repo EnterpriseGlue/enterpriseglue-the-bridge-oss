@@ -20,7 +20,8 @@ export function OrganizationSelection({ onboardingPath }: { onboardingPath?: str
   const destination = safeOrganizationDestination(state?.destination)
   const destinationSlug = destination ? tenantSlugForPath(destination) : undefined
   const membership = memberships.data?.find((item) => item.tenantSlug === destinationSlug)
-  const noAccess = Boolean(destinationSlug && memberships.data && !membership)
+  const checkingDestination = Boolean(destinationSlug && memberships.isFetching)
+  const noAccess = Boolean(destinationSlug && !checkingDestination && !memberships.isError && memberships.data && !membership)
   const [error, setError] = useState('')
   const attempted = useRef(false)
   const canCreate = Boolean(onboardingPath && hasPlatformPermission('platform:tenants:self-create'))
@@ -71,7 +72,7 @@ export function OrganizationSelection({ onboardingPath }: { onboardingPath?: str
   }, [preloadSlug])
 
   useEffect(() => {
-    if (!memberships.data || attempted.current) return
+    if (!memberships.data || checkingDestination || memberships.isError || attempted.current) return
     if (!memberships.data.length && emptyDestination) {
       attempted.current = true
       navigate(emptyDestination, { replace: true, state: { organizationAccessDenied: noAccess } })
@@ -82,7 +83,7 @@ export function OrganizationSelection({ onboardingPath }: { onboardingPath?: str
     void openOrganization(knownOrganization, destination).catch(() =>
       setError('Could not open this organization. Try again or choose another organization.'),
     )
-  }, [choosingKnown, destination, emptyDestination, knownOrganization, memberships.data, navigate, noAccess, openOrganization])
+  }, [checkingDestination, choosingKnown, destination, emptyDestination, knownOrganization, memberships.data, memberships.isError, navigate, noAccess, openOrganization])
 
   function choose(organization: OrganizationMembership) {
     setError('')
@@ -91,7 +92,9 @@ export function OrganizationSelection({ onboardingPath }: { onboardingPath?: str
     )
   }
 
-  const loading = memberships.isPending || (checkingDomain && memberships.data?.length === 0) || (!error && !noAccess && (choosingKnown || Boolean(emptyDestination && memberships.data?.length === 0)))
+  const loading = memberships.isPending || checkingDestination || (!memberships.isError && (
+    (checkingDomain && memberships.data?.length === 0) || (!error && !noAccess && (choosingKnown || Boolean(emptyDestination && memberships.data?.length === 0)))
+  ))
 
   return (
     <PublicAuthShell title="Choose an organization" layout="grid" panelSize="wide">
