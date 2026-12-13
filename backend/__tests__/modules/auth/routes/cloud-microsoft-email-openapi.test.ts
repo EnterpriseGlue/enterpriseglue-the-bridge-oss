@@ -23,6 +23,9 @@ describe('Microsoft Cloud mailbox proof contract', () => {
     expect(request.requestBody.content['application/json'].schema).toMatchObject({
       required: ['email'], additionalProperties: false, properties: { email: { type: 'string', format: 'email', maxLength: 320 } },
     });
+    const verify = paths[`${prefix}/verify`].get.responses;
+    expect(verify).toMatchObject({ '302': {}, '401': {}, '404': {} });
+    expect(verify['302'].description).toContain('redirect to recovery without setting a cookie');
     const complete = paths[`${prefix}/complete`].post.responses;
     expect(complete).toMatchObject({ '200': {}, '401': {}, '403': {}, '404': {}, '409': {} });
     expect(complete['200'].content['application/json'].schema.properties.destination.enum)

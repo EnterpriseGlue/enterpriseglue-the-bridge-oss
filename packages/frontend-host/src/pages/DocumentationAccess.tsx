@@ -78,7 +78,10 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
   const documentationLink = documentationOrigin && isAuthenticated && user?.isEmailVerified === true && !user.mustResetPassword
     ? documentationAccountLink(documentationOrigin)
     : documentationOrigin;
-  return <PublicAuthShell title={isAuthenticated ? (accountView ? 'Your EnterpriseGlue account' : 'Documentation access') : 'Continue to EnterpriseGlue'} description="Use your email to log in or create an account. Documentation is free.">
+  return <PublicAuthShell layout="grid"
+    title={isAuthenticated ? (accountView ? 'Your EnterpriseGlue account' : 'Documentation access') : 'Continue to EnterpriseGlue'}
+    description={isAuthenticated || (!request && !accountView) ? undefined
+      : 'Documentation is free. Log in or create an account to read the guides without joining an organization.'}>
     <Stack gap={5}>
       {error && <InlineNotification kind="error" lowContrast hideCloseButton title="Could not continue" subtitle={error} />}
       {!request && !accountView ? <><InlineNotification kind="info" lowContrast hideCloseButton title="Start from the documentation site" subtitle="Open the configured documentation site to begin a secure sign-in. Your account remains available without creating a Cloud organization." />{documentationLink && <Button as="a" href={documentationLink} kind="primary">Open documentation</Button>}</>

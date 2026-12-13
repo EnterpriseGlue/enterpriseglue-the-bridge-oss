@@ -111,11 +111,13 @@ describe('Dashboard', () => {
     const view = renderDashboard();
 
     expect(await screen.findByRole('button', { name: 'Create project' })).toBeInTheDocument();
+    expect(screen.getByText('Create your first project to organize your processes and decisions.')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Add engine' })).not.toBeInTheDocument();
     engineSelectorMocks.isResolving = false;
     view.unmount();
     renderDashboard();
     expect(await screen.findByRole('button', { name: 'Create project' })).toBeInTheDocument();
+    expect(screen.getByText('Create your first project to organize your processes and decisions.')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Add engine' })).not.toBeInTheDocument();
   });
 
@@ -269,9 +271,11 @@ describe('Dashboard', () => {
   });
 
   it.each([
-    [[], '0%', 'eg-dashboard-kpi__icon--red'],
-    [[{ id: 'canceled', state: 'CANCELED' }], '0%', 'eg-dashboard-kpi__icon--red'],
-  ])('retains zero success rates for empty and canceled process collections', async (instances, value, tone) => {
+    [[], '—', 'gray', '—', 'gray'],
+    [[{ id: 'active', state: 'ACTIVE' }], '—', 'gray', '—', 'gray'],
+    [[{ id: 'canceled', state: 'CANCELED' }], '0%', 'red', '100.0%', 'red'],
+    [[{ id: 'done', state: 'COMPLETED' }], '100%', 'green', '0.0%', 'green'],
+  ])('distinguishes missing rates from measured rates for %j', async (instances, value, tone, failure, failureTone) => {
     engineSelectorMocks.selectedEngineId = 'engine-central';
     authMocks.hasAnyEnginePermission.mockReturnValue(true);
     mockDashboardApi({ totalFiles: 0 });
@@ -281,7 +285,10 @@ describe('Dashboard', () => {
     renderDashboard();
     const card = (await screen.findByText('Success Rate')).closest('.eg-dashboard-kpi') as HTMLElement;
     await waitFor(() => expect(within(card).getByText(value as string)).toBeInTheDocument());
-    expect(card.querySelector('svg')).toHaveClass(tone as string);
+    expect(card.querySelector('svg')).toHaveClass('eg-dashboard-kpi__icon--' + tone);
+    const failureCard = screen.getByText('Failure Rate').closest('.eg-dashboard-kpi') as HTMLElement;
+    expect(within(failureCard).getByText(failure as string)).toBeInTheDocument();
+    expect(failureCard.querySelector('svg')).toHaveClass('eg-dashboard-kpi__icon--' + failureTone);
     expect(screen.queryByText(/Filters apply to process activity/)).not.toBeInTheDocument();
     expect(screen.queryByText('No finished processes in this period.')).not.toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Time period' })).toBeInTheDocument();

@@ -24,6 +24,19 @@ describe('Microsoft mailbox verification', () => {
     await user.click(screen.getByRole('button', { name: 'Email me a verification link' }));
     expect(apiClient.post).toHaveBeenCalledExactlyOnceWith('/api/auth/cloud-signup/microsoft/email/request', { email: 'reader@example.com' });
     expect(await screen.findByText('Open the link in the same browser you used to sign in with Microsoft.')).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent('reader@example.com');
+    expect(screen.getByText(/10 minutes from the start/)).toBeVisible();
+    expect(screen.queryByText(/needs one more step/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Change email/ }));
+    expect(screen.getByRole('textbox')).toHaveValue('Reader@Example.com');
+    expect(apiClient.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains how to reopen a link without submitting a new proof', () => {
+    render(<MemoryRouter initialEntries={['/signup/microsoft/email?invalid=1']}><CloudMicrosoftEmail /></MemoryRouter>);
+    expect(screen.getByText(/same browser and browser profile/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Back to login' })).toHaveAttribute('href', '/login');
+    expect(apiClient.post).not.toHaveBeenCalled();
   });
 
   it('requires an explicit continuation before attempting to issue a session', async () => {

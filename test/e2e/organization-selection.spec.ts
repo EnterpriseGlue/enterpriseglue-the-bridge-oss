@@ -20,11 +20,18 @@ async function installAccount(page: Page, memberships: Array<typeof alpha & { la
     const hostWindow = window as Window & { __ENTERPRISEGLUE_FRONTEND_PLUGIN__?: unknown }
     const plugin = {
       routes: [] as unknown[],
-      init(host: { runtime: { react: typeof import('react') } }) {
+      init(host: { runtime: { react: typeof import('react') }; hooks: { useNavigate: () => (path: string, options: object) => void } }) {
         const h = host.runtime.react.createElement
+        function RequestStatus() {
+          const navigate = host.hooks.useNavigate()
+          return h('section', null, h('h1', null, 'Create your organization'),
+            h('button', { onClick: () => navigate('/organizations/select', {
+              replace: true, state: { destination: '/t/northwind/' },
+            }) }, 'Open Northwind'))
+        }
         plugin.routes = [{
           path: 'cloud/onboarding', authz: { actionId: 'platform.tenants.self_create' },
-          element: h('h1', null, 'Create your organization'),
+          element: h(RequestStatus),
         }, {
           path: 'cloud/organizations/requests', authz: { actionId: 'platform.tenants.manage' },
           element: h('h1', null, 'Review organization request'),
@@ -469,6 +476,20 @@ test.describe('Cloud organization selection @organization-selection @identity-li
     await expect(page.getByText('You don’t have access to that organization')).toBeVisible()
     await expect(picker(page)).toBeVisible()
     await expect(page.getByRole('link', { name: /other-organization/ })).toHaveCount(0)
+  })
+
+  test('opens a newly approved organization while the empty membership list is still cached', async ({ page }) => {
+    const memberships: typeof alpha[] = []
+    const session = await installAccount(page, memberships)
+    await signIn(page)
+    await expect(page).toHaveURL(/\/cloud\/onboarding$/)
+    const initialLoads = session.documentRequests()
+    memberships.push(alpha)
+    await page.getByRole('button', { name: 'Open Northwind' }).click()
+    await expect(dashboard(page)).toBeVisible()
+    await expect(page).toHaveURL(/\/t\/northwind\/$/)
+    expect(session.switches).toEqual(['northwind'])
+    expect(session.documentRequests()).toBe(initialLoads)
   })
 
   test('sends an account with zero memberships to onboarding', async ({ page }) => {

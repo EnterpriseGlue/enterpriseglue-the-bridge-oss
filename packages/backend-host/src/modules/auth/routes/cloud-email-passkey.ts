@@ -20,6 +20,8 @@ import { enforceParsedPayloadLimit } from '@enterpriseglue/shared/middleware/req
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { config, shouldUseSecureCookies } from '@enterpriseglue/shared/config/index.js';
 import { sendEmailWithConfig } from '@enterpriseglue/shared/services/email/config.js';
+import { renderCloudEmail, unexpectedSignIn } from '@enterpriseglue/shared/services/email/cloud-template.js';
+import { CLOUD_EMAIL_LINK_MINUTES } from '@enterpriseglue/shared/schemas/auth/cloud-link-lifetimes.js';
 import { CloudEmailSignup } from '@enterpriseglue/shared/infrastructure/persistence/entities/CloudEmailSignup.js';
 import { CloudPasskey } from '@enterpriseglue/shared/infrastructure/persistence/entities/CloudPasskey.js';
 import { CloudPasskeyChallenge } from '@enterpriseglue/shared/infrastructure/persistence/entities/CloudPasskeyChallenge.js';
@@ -40,7 +42,7 @@ const emailProofPath = '/api/auth/cloud-signup/email';
 const loginCookie = 'cloud_passkey_login_proof';
 const enrollmentCookie = 'cloud_passkey_enrollment_proof';
 const enrollmentPath = '/api/auth/cloud-passkey/register';
-const proofLifetimeMs = 15 * 60 * 1000;
+const proofLifetimeMs = CLOUD_EMAIL_LINK_MINUTES * 60 * 1000;
 const challengeLifetimeMs = 5 * 60 * 1000;
 const credentialSchema = z.object({
   id: z.string().min(1).max(2048),
@@ -159,9 +161,13 @@ router.post('/api/auth/cloud-signup/email/request', apiLimiter, identityFlowLimi
     const user = await existingUser(email);
     if (user && !await isCloudEmailLinkAccount(user, await getDataSource())) {
       const signInPath = req.body.intent === 'documentation' ? '/documentation/access' : '/login';
-      const sent = await sendEmailWithConfig(undefined, email, 'EnterpriseGlue account sign-in',
-        `<p>An EnterpriseGlue account already uses this address. Sign in using its existing method at <a href="${frontend}${signInPath}">EnterpriseGlue</a>.</p>`,
-        `An EnterpriseGlue account already uses this address. Sign in with its existing method at ${frontend}${signInPath}.`);
+      const mail = renderCloudEmail({
+        subject: 'EnterpriseGlue account sign-in',
+        detail: 'You already have an account with this email address. To log in, choose the method you used when you signed up.',
+        actions: [{ label: 'Choose a sign-in method', url: frontend + signInPath }],
+        note: unexpectedSignIn,
+      });
+      const sent = await sendEmailWithConfig(undefined, email, mail.subject, mail.html, mail.text);
       if (!sent.success) throw Errors.serviceUnavailable('Cloud email delivery');
       res.status(202).json({ message: genericMessage });
       return;
@@ -187,9 +193,14 @@ router.post('/api/auth/cloud-signup/email/request', apiLimiter, identityFlowLimi
     if (req.body.intent === 'documentation') url.searchParams.set('intent', 'documentation');
     const action = req.body.intent === 'documentation' ? 'Continue reading' : 'Continue to EnterpriseGlue Cloud';
     const subject = req.body.intent === 'documentation' ? 'Continue reading your EnterpriseGlue guide' : action;
-    const sent = await sendEmailWithConfig(undefined, email, subject,
-      `<p>Use this one-time link to continue with your verified email.</p><p><a href="${url.href.replace(/&/g, '&amp;')}">${action}</a></p><p>If you didn’t request this link, you can ignore this email.</p>`,
-      action + '\n' + url.href + '\n\nIf you didn’t request this link, you can ignore this email.');
+    const mail = renderCloudEmail({
+      subject,
+      detail: 'Open this one-time link and confirm your sign-in. The link expires in ' +
+        CLOUD_EMAIL_LINK_MINUTES + ' minutes. If you requested several links, use the latest one.',
+      actions: [{ label: action, url: url.href }],
+      note: unexpectedSignIn,
+    });
+    const sent = await sendEmailWithConfig(undefined, email, mail.subject, mail.html, mail.text);
 
     if (!sent.success) throw Errors.serviceUnavailable('Cloud email delivery');
     res.status(202).json({ message: genericMessage });

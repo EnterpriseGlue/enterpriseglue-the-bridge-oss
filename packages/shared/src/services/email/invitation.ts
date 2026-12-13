@@ -2,6 +2,8 @@ import { logger } from '@enterpriseglue/shared/utils/logger.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { PlatformSettings } from '@enterpriseglue/shared/infrastructure/persistence/entities/PlatformSettings.js';
 import { sendEmailWithConfig } from './config.js';
+import { config } from '@enterpriseglue/shared/config/index.js';
+import { renderCloudEmail } from './cloud-template.js';
 import { getActiveTemplateByType, renderBracesTemplate, escapeHtml } from './utils.js';
 
 export interface InvitationEmailParams {
@@ -42,6 +44,20 @@ export async function sendInvitationEmail(params: InvitationEmailParams): Promis
     };
 
     const template = await getActiveTemplateByType('invite');
+    if (!template && config.tenancyCloudRequired && config.cloudAccountIdentityEnabled && emailPlatformName === 'EnterpriseGlue') {
+      const resource = resourceName || tenantName;
+      const detail = resourceType === 'tenant' ? `${invitedByName} invited you to join ${tenantName}.`
+        : resourceType === 'platform_user' ? `${invitedByName} invited you to EnterpriseGlue Cloud.`
+          : `${invitedByName} invited you to the ${resourceType} “${resource}” in ${tenantName}.`;
+      const mail = renderCloudEmail({
+        subject: "You've been invited to EnterpriseGlue",
+        detail: detail + (oneTimePassword ? ' Enter the one-time password when prompted.' : ''),
+        facts: oneTimePassword ? [['One-time password', oneTimePassword]] : [],
+        actions: [{ label: 'Accept invitation', url: inviteUrl }],
+        note: `This invitation expires in ${expiresIn}.`,
+      });
+      return await sendEmailWithConfig(tenantId, to, mail.subject, mail.html, mail.text);
+    }
     const subject = renderBracesTemplate(template?.subject || "You've been invited to {{platformName}}", vars);
 
     const htmlVars = Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, escapeHtml(v)]));

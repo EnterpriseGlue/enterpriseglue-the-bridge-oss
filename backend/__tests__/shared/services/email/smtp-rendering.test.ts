@@ -7,6 +7,8 @@ import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities
 import { sendVerificationEmail } from '@enterpriseglue/shared/services/email/auth.js';
 import { sendCloudOrganizationNotification, sendMembershipDecisionEmail } from '@enterpriseglue/shared/services/email/cloud-organization.js';
 import { sendInvitationEmail } from '@enterpriseglue/shared/services/email/invitation.js';
+import { sendTenantDiscoveryEmail } from '@enterpriseglue/shared/services/email/tenant-discovery.js';
+import { renderCloudEmail } from '@enterpriseglue/shared/services/email/cloud-template.js';
 import { encrypt } from '@enterpriseglue/shared/utils/crypto.js';
 
 const { messages, transportOptions } = vi.hoisted(() => ({
@@ -90,8 +92,8 @@ describe('transactional emails over SMTP', () => {
   });
 
   it.each([
-    ['received', 'View request for Research &amp; &lt;Training&gt;', '/cloud/onboarding?request=51e4c1fd-08a0-4b13-b944-c7a8db607ef1'],
-    ['approved', 'View request for Research &amp; &lt;Training&gt;', '/cloud/onboarding?request=51e4c1fd-08a0-4b13-b944-c7a8db607ef1'],
+    ['received', 'View request', '/cloud/onboarding?request=51e4c1fd-08a0-4b13-b944-c7a8db607ef1'],
+    ['approved', 'View request', '/cloud/onboarding?request=51e4c1fd-08a0-4b13-b944-c7a8db607ef1'],
     ['ready', 'Open Research &amp; &lt;Training&gt;', '/t/research/login'],
   ] as const)('renders the organization %s email with a usable link', async (kind, action, path) => {
     await sendCloudOrganizationNotification({
@@ -103,7 +105,10 @@ describe('transactional emails over SMTP', () => {
     const message = messages[0]!;
     const html = messageBody(message, 'text/html');
     expect(html).toContain('Research &amp; &lt;Training&gt;');
-    expect(html).toContain(`<a href="${link}">${action}</a>`);
+    expect(html).toContain(`<a href="${link}"`);
+    expect(html).toContain(`>${action}</a>`);
+    expect(html.match(/<a href=/g)).toHaveLength(1);
+    expect(html).toContain('<strong>EnterpriseGlue</strong> Cloud');
     const plain = messageBody(message, 'text/plain');
     expect(plain).toContain(organizationName);
     expect(plain).toContain(link);
@@ -128,9 +133,47 @@ describe('transactional emails over SMTP', () => {
     const message = messages[0]!;
     expect(message).toContain("Subject: You've been invited to EnterpriseGlue\r\n");
     const html = messageBody(message, 'text/html');
-    expect(html).toContain('<strong>Research &amp; &lt;Training&gt;</strong>');
+    expect(html).toContain('Research &amp; &lt;Training&gt; invited you');
     expect(html).toContain('href="https://app.example.test/invite?token=sample&amp;intent=project"');
     expect(html).toContain('Accept invitation');
     expect(messageBody(message, 'text/plain')).toContain(inviteUrl);
+  });
+
+  it('uses the browser-bound Microsoft deadline in both parts', async () => {
+    await sendVerificationEmail({ to: inbox, purpose: 'cloud-microsoft', verificationUrl });
+    for (const type of ['text/html', 'text/plain'] as const) {
+      const body = messageBody(messages[0]!, type);
+      expect(body).toContain('Finish Microsoft sign-in');
+      expect(body).toContain('same browser');
+      expect(body).toContain('10 minutes from the start');
+      expect(body).not.toContain('24 hours');
+      expect(body.match(/token=sample/g)).toHaveLength(1);
+    }
+  });
+
+  it('escapes the discovery recipient and keeps the one-time address intact', async () => {
+    await sendTenantDiscoveryEmail({ to: inbox, firstName: organizationName, discoveryUrl: verificationUrl });
+    const html = messageBody(messages[0]!, 'text/html');
+    expect(html).toContain('Hi Research &amp; &lt;Training&gt;');
+    expect(html).toContain('Choose an organization');
+    expect(html).toContain('15 minutes');
+    expect(messageBody(messages[0]!, 'text/plain')).toContain(verificationUrl);
+  });
+
+  it('rejects non-web destinations and keeps titles on a single subject line', () => {
+    const mail = { subject: 'An\r\norganization', detail: 'Details', actions: [{ label: 'Open', url: 'javascript:invalid' }] };
+    expect(() => renderCloudEmail(mail)).toThrow('Invalid Cloud email destination');
+    expect(renderCloudEmail({ ...mail, actions: [] }).subject).toBe('An organization');
+  });
+
+  it('includes an optional organization invitation password once per part', async () => {
+    await sendInvitationEmail({ to: inbox, tenantName: organizationName, invitedByName: 'Alex', inviteUrl,
+      resourceType: 'tenant', oneTimePassword: 'example-code', expiresIn: '2 hours' });
+    for (const type of ['text/html', 'text/plain'] as const) {
+      const body = messageBody(messages[0]!, type);
+      expect(body).toContain('Alex invited you to join Research');
+      expect(body.match(/example-code/g)).toHaveLength(1);
+      expect(body).toContain('2 hours');
+    }
   });
 });

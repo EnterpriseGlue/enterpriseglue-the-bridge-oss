@@ -1,4 +1,4 @@
-import escapeHtml from 'escape-html';
+import { renderCloudEmail } from './cloud-template.js';
 import { config } from '@enterpriseglue/shared/config/index.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { runWithPlatformDatabaseCapability } from '../platform-database-context.js';
@@ -31,10 +31,13 @@ export async function sendCloudOrganizationNotification(input: CloudOrganization
     ? [{ label: 'Approve', path: review + '&decision=approve' }, { label: 'Decline', path: review + '&decision=decline' }]
     : [{ label: action, path: message.kind === 'ready' ? '/t/' + message.slug + '/login' : '/cloud/onboarding?request=' + message.requestId }];
   const destinations = links.map(link => ({ label: link.label, url: new URL(link.path, url).href }));
-  const text = [detail, ...destinations.map(link => link.label + '\n' + link.url)].join('\n\n');
-  const html = '<p>' + escapeHtml(detail) + '</p>' + destinations.map(link =>
-    '<p><a href="' + escapeHtml(link.url) + '">' + escapeHtml(link.label) + '</a></p>').join('');
-  const sent = await sendEmailWithConfig(undefined, recipient, subject.replace(/[\r\n]+/g, ' '), html, text);
+  const mail = renderCloudEmail({
+    subject, detail, actions: destinations,
+    facts: message.kind === 'review_requested'
+      ? [['Requested by', message.email], ['Web address', new URL('/t/' + message.slug + '/', url).href]]
+      : message.kind === 'rejected' ? [['Reason for declining', message.reason]] : [],
+  });
+  const sent = await sendEmailWithConfig(undefined, recipient, mail.subject, mail.html, mail.text);
   if (sent.notConfigured) throw Errors.conflict('Cloud organization email is not configured');
   if (!sent.success) throw Errors.serviceUnavailable('Cloud organization email delivery');
 }
@@ -56,21 +59,20 @@ export async function sendMembershipDecisionEmail(tenantId: string, userId: stri
     : 'An organization administrator declined your membership request.';
   const action = approved ? 'Open ' + organization.name : 'My organizations';
   const url = new URL(approved ? '/t/' + encodeURIComponent(organization.slug) + '/' : '/cloud/onboarding?view=organizations', origin).href;
-  const text = [subject, detail, action, url].join('\n\n');
-  const html = '<p>' + escapeHtml(subject) + '</p><p>' + detail + '</p><p><a href="' + escapeHtml(url) + '">' + escapeHtml(action) + '</a></p>';
-  return (await sendEmailWithConfig(undefined, user.email, subject.replace(/[\r\n]+/g, ' '), html, text)).success;
+  const mail = renderCloudEmail({ subject, detail, actions: [{ label: action, url }] });
+  return (await sendEmailWithConfig(undefined, user.email, mail.subject, mail.html, mail.text)).success;
 }
 
 function content(message: CloudOrganizationNotification): { subject: string; detail: string; action: string } {
   switch (message.kind) {
     case 'review_requested':
-      return { subject: 'Approval needed · ' + message.name, detail: message.email + ' requested ' + message.name + ' (' + message.slug + '). Confirm your decision in EnterpriseGlue Cloud.', action: '' };
+      return { subject: 'Approval needed · ' + message.name, detail: 'Review this organization request. Choose an option below, then confirm your decision in EnterpriseGlue Cloud.', action: '' };
     case 'received':
-      return { subject: 'We received your request for ' + message.name, detail: 'Your request is awaiting approval. We’ll email you when there’s a decision.', action: 'View request for ' + message.name };
+      return { subject: 'We received your request for ' + message.name, detail: 'Your request is awaiting approval. We’ll email you when there’s a decision.', action: 'View request' };
     case 'approved':
-      return { subject: 'We’re setting up ' + message.name, detail: 'Your request was approved. We’ll email you when you can open your organization.', action: 'View request for ' + message.name };
+      return { subject: 'We’re setting up ' + message.name, detail: 'Your request was approved. We’ll email you when your organization is ready to open.', action: 'View request' };
     case 'rejected':
-      return { subject: 'Your request for ' + message.name + ' was declined', detail: 'The reviewer gave this reason: ' + message.reason, action: 'View request for ' + message.name };
+      return { subject: 'Your request for ' + message.name + ' was declined', detail: 'Review the reason below before starting a new request.', action: 'View request' };
     case 'ready':
       return { subject: message.name + ' is ready to open', detail: 'Setup is complete. Open your organization with ' + message.email + '.', action: 'Open ' + message.name };
   }

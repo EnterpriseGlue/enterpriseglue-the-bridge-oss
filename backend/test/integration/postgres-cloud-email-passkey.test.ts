@@ -8,6 +8,7 @@ import cloudEmailPasskeyRoute from '../../../packages/backend-host/src/modules/a
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { sendVerificationEmail } from '@enterpriseglue/shared/services/email/auth.js';
 import { sendEmailWithConfig } from '@enterpriseglue/shared/services/email/config.js';
+import { cloudSignupLink } from '../utils/cloud-signup-link.js';
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -122,8 +123,9 @@ describe('Cloud email/passkey lifecycle on disposable PostgreSQL', () => {
     const requested = await request(app).post('/api/auth/cloud-signup/email/request').send({ email: 'New@Example.com' });
     expect(requested.status, JSON.stringify(requested.body)).toBe(202);
     expect(await dataSource.getRepository(User).count()).toBe(0);
-    const link = vi.mocked(sendEmailWithConfig).mock.calls[0]![4]!.split('\n')[1]!;
-    const token = new URL(link).searchParams.get('token')!;
+    const link = cloudSignupLink(vi.mocked(sendEmailWithConfig).mock.calls[0]![4]!);
+    expect(link.origin).toBe('https://app.staging.enterpriseglue.ai');
+    const token = link.searchParams.get('token')!;
     const verified = await request(app).get(`/api/auth/cloud-signup/email/verify?token=${token}`);
     expect(verified.status).toBe(302);
     const signupCookie = `cloud_email_signup_proof=${token}`;
@@ -177,7 +179,7 @@ describe('Cloud email/passkey lifecycle on disposable PostgreSQL', () => {
     const begin = async () => {
       const requested = await request(app).post('/api/auth/cloud-signup/email/request').send({ email });
       expect(requested.status, JSON.stringify(requested.body)).toBe(202);
-      const url = new URL(vi.mocked(sendEmailWithConfig).mock.lastCall![4]!.split('\n')[1]!);
+      const url = cloudSignupLink(vi.mocked(sendEmailWithConfig).mock.lastCall![4]!);
       const verified = await request(app).get(`${url.pathname}${url.search}`);
       expect(verified.headers.location).toBe('https://app.staging.enterpriseglue.ai/signup/email/continue');
       return `cloud_email_signup_proof=${url.searchParams.get('token')}`;

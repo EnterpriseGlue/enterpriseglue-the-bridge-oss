@@ -2775,6 +2775,26 @@
   color: var(--cds-text-secondary);
 }
 
+.eg-cloud-inbox {
+  display: grid;
+  gap: var(--spacing-3, .75rem);
+  padding: var(--spacing-4, 1rem);
+  background: var(--cds-layer-01);
+  border-inline-start: 3px solid var(--cds-support-info);
+  overflow-wrap: anywhere;
+}
+
+.eg-cloud-inbox strong {
+  font-weight: 600;
+}
+
+.eg-cloud-email-hint {
+  color: var(--cds-text-secondary);
+  font-size: .875rem;
+  line-height: 1.4;
+  margin: 0;
+}
+
 .eg-login-grid-actions .cds--btn {
   align-self: start;
   max-inline-size: 100%;

@@ -4,7 +4,7 @@ import { ActionableNotification, TextInput, PasswordInput, Button, Link as Carbo
 import { useAuth } from '../shared/hooks/useAuth';
 import { apiClient, ApiError } from '../shared/api/client';
 import { parseApiError } from '../shared/api/apiErrorUtils';
-import CloudAccountMethods from '../shared/components/CloudAccountMethods';
+import CloudAccountMethods, { cloudAccountIntro } from '../shared/components/CloudAccountMethods';
 import PublicAuthShell from '../shared/components/PublicAuthShell';
 import LoginProviderButton from '../shared/components/LoginProviderButton';
 import { toSafeInternalPath } from '../utils/safeNavigation';
@@ -646,7 +646,9 @@ export default function Login() {
           lowContrast
           hideCloseButton
           title={loginErrorLinkRequired ? 'This sign-in method isn’t connected to your account' : 'Work-account sign-in failed'}
-          subtitle={sentence(loginError)}
+          subtitle={loginErrorLinkRequired
+            ? 'Log in with your original method. In the account menu, open Profile and sign-in methods to connect another method.'
+            : sentence(loginError)}
         />}
         {organizationError && <InlineNotification
           kind="error"
@@ -667,7 +669,7 @@ export default function Login() {
         </div>}
 
         {!isAuthenticated && !isAuthLoading && organizationStep !== 'tenants' && cloudAccountAvailable && !findingTeam && <Stack gap={4}>
-          <p>Use your email to log in or create an account.</p>
+          {!loginErrorLinkRequired && <p className="eg-login-grid-copy">{cloudAccountIntro}</p>}
           <CloudAccountMethods providers={cloudAccountProviders} beforeContinue={() => rememberOrganizationDestination(requestedOrganizationPath)} />
           <Button kind="ghost" onClick={() => setFindingTeam(true)}>Find an existing organization</Button>
         </Stack>}

@@ -1,4 +1,6 @@
 import { sendEmailWithConfig } from './config.js';
+import { config } from '@enterpriseglue/shared/config/index.js';
+import { renderCloudEmail, unexpectedSignIn } from './cloud-template.js';
 
 export interface TenantDiscoveryEmailParams {
   to: string;
@@ -6,21 +8,14 @@ export interface TenantDiscoveryEmailParams {
   discoveryUrl: string;
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  })[character] || character);
-}
-
 export async function sendTenantDiscoveryEmail(params: TenantDiscoveryEmailParams): Promise<{ success: boolean; error?: string }> {
   const greeting = params.firstName?.trim() ? `Hi ${params.firstName.trim()},` : 'Hello,';
-  const safeGreeting = escapeHtml(greeting);
-  const safeUrl = escapeHtml(params.discoveryUrl);
-  return sendEmailWithConfig(
-    undefined,
-    params.to,
-    'Find your EnterpriseGlue organization',
-    `<p>${safeGreeting}</p><p>Use this single-use link to choose an EnterpriseGlue organization associated with your account.</p><p><a href="${safeUrl}">Choose an organization</a></p><p>This link expires in 15 minutes. If you did not request it, you can ignore this email.</p>`,
-    `${greeting}\n\nUse this single-use link to choose an EnterpriseGlue organization associated with your account:\n\n${params.discoveryUrl}\n\nThis link expires in 15 minutes. If you did not request it, you can ignore this email.`,
-  );
+  const mail = renderCloudEmail({
+    cloud: Boolean(config.tenancyCloudRequired),
+    subject: 'Find your EnterpriseGlue organization',
+    detail: greeting + ' use this one-time link to choose an organization linked to your account. This link expires in 15 minutes.',
+    actions: [{ label: 'Choose an organization', url: params.discoveryUrl }],
+    note: unexpectedSignIn,
+  });
+  return sendEmailWithConfig(undefined, params.to, mail.subject, mail.html, mail.text);
 }

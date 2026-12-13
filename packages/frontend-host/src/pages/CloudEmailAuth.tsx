@@ -5,6 +5,7 @@ import { isDocumentationIntent, accountDestination } from '../utils/documentatio
 import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { Button, InlineLoading, InlineNotification, Link as CarbonLink, Stack, TextInput } from '@carbon/react';
 import PublicAuthShell from '../shared/components/PublicAuthShell';
+import { CloudInbox } from '../shared/components/CloudInbox';
 import EmailSignupTurnstile from '../shared/components/EmailSignupTurnstile';
 import { apiClient } from '../shared/api/client';
 import { restoreEmailContinuation, saveEmailContinuation } from '../utils/emailContinuation';
@@ -135,30 +136,27 @@ export default function CloudEmailAuth() {
     } finally { setBusy(false); }
   }
 
-  const title = mode === 'request' ? 'Continue with email'
+  const title = mode === 'request' ? (sent ? 'Check your email' : 'Continue with email')
     : mode === 'register' ? 'Create your passkey' : mode === 'signin' ? 'Sign in with a passkey'
       : emailSignedIn ? 'Add a passkey' : 'Sign in with your email link';
   const description = mode === 'request'
-    ? 'We’ll send a one-time sign-in link to your email address.'
+    ? sent ? undefined : 'We’ll send a one-time sign-in link to your email address.'
     : mode === 'register'
       ? options
         ? 'Your email is verified. Save a passkey to this device or password manager to secure your EnterpriseGlue account.'
         : 'Use your email sign-in link to prepare a passkey for your EnterpriseGlue account.'
       : mode === 'signin' ? 'Use the passkey you created for your EnterpriseGlue account.'
-        : emailSignedIn ? 'Add a passkey to sign in with your device or password manager next time.' : 'Use the link you received to open your EnterpriseGlue account.';
-  return <PublicAuthShell title={title} description={description}>
+        : emailSignedIn ? 'A passkey is optional. Use it to log in with your device or password manager next time.'
+          : documentation ? 'Confirm your sign-in to return to the guide.' : 'Confirm your sign-in to continue to EnterpriseGlue.';
+  return <PublicAuthShell layout="grid" title={title} description={description}>
     <Stack gap={5}>
       {error && <InlineNotification kind="error" lowContrast hideCloseButton title="Could not continue" subtitle={error} />}
       {mode === 'request' ? sent
-        ? <Stack gap={4}>
-            <InlineNotification kind="success" lowContrast hideCloseButton title="Check your email" subtitle={`Check ${email.trim()} for your next step. Links expire in 15 minutes.`} />
-            <Button kind="secondary" onClick={() => setSent(false)}>Send a new link</Button>
-            <Button kind="ghost" onClick={() => { setEmail(''); setSent(false); }}>Use another email</Button>
-          </Stack>
+        ? <CloudInbox email={email} onChange={() => setSent(false)} />
         : <form onSubmit={(event) => void requestEmail(event)}>
             <Stack gap={5}>
               <TextInput id="cloud-signup-email" labelText="Email address" type="email" autoComplete="email" required
-                value={email} onChange={(event) => setEmail(event.target.value)} />
+                disabled={busy} value={email} onChange={(event) => setEmail(event.target.value)} />
               {siteKey && <EmailSignupTurnstile key={challengeAttempt} siteKey={siteKey}
                 onToken={setChallengeToken} onError={challengeUnavailable} />}
               <Button type="submit" disabled={busy || siteKey === undefined || (!!siteKey && !challengeToken)}>
@@ -186,7 +184,7 @@ export default function CloudEmailAuth() {
       {!emailSignedIn && <Button as={Link} kind="ghost" to={accountDestination(documentation)}>
         Other login methods
       </Button>}
-      {mode === 'request' && <Button as={Link} kind="ghost" to={`/signup/email/signin${intentQuery}`}>Log in with a passkey</Button>}
+      {mode === 'request' && !sent && <Button as={Link} kind="ghost" to={`/signup/email/signin${intentQuery}`}>Log in with a passkey</Button>}
     </Stack>
   </PublicAuthShell>;
 }

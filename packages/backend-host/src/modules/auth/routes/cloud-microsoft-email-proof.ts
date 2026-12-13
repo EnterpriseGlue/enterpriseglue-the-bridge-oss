@@ -5,8 +5,9 @@ import { z } from 'zod';
 import { config, shouldUseSecureCookies } from '@enterpriseglue/shared/config/index.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { CloudEmailSignup } from '@enterpriseglue/shared/infrastructure/persistence/entities/CloudEmailSignup.js';
-import { Errors } from '@enterpriseglue/shared/middleware/errorHandler.js';
+import { AppError, Errors } from '@enterpriseglue/shared/middleware/errorHandler.js';
 import { sendVerificationEmail } from '@enterpriseglue/shared/services/email/auth.js';
+import { MICROSOFT_SIGN_IN_MINUTES } from '@enterpriseglue/shared/schemas/auth/cloud-link-lifetimes.js';
 import { CloudMicrosoftEmailDestinationSchema } from '@enterpriseglue/shared/schemas/auth/cloud-microsoft-email.js';
 import { generateId } from '@enterpriseglue/shared/utils/id.js';
 
@@ -14,7 +15,7 @@ const proofPath = '/api/auth/cloud-signup/microsoft/email';
 const pagePath = '/signup/microsoft/email';
 const browserCookie = 'cloud_microsoft_signup';
 const emailCookie = 'cloud_microsoft_email';
-const lifetimeMs = 10 * 60_000;
+const lifetimeMs = MICROSOFT_SIGN_IN_MINUTES * 60_000;
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const proofSchema = z.object({
   providerId: z.string().min(1).max(160),
@@ -81,21 +82,27 @@ export async function requestMicrosoftEmailProof(req: Request, email: string) {
   if (updated.affected !== 1) throw invalid();
   const url = new URL(proofPath + '/verify', config.frontendUrl);
   url.searchParams.set('token', token);
-  const delivery = await sendVerificationEmail({ to: email, verificationUrl: url.toString() });
+  const delivery = await sendVerificationEmail({ to: email, verificationUrl: url.toString(), purpose: 'cloud-microsoft' });
   if (!delivery.success) throw Errors.serviceUnavailable('Cloud email delivery');
 }
 
 export async function verifyMicrosoftEmailProof(req: Request, res: Response) {
-  const { row } = await pendingMicrosoftProof(req);
-  const token = req.query.token;
-  if (typeof token !== 'string' || !tokenPattern.test(token) || !row.email || row.tokenHash !== linkHash(token)) throw invalid();
-  const maxAge = Number(row.expiresAt) - Date.now();
-  if (maxAge <= 0) throw invalid();
-  res.cookie(emailCookie, token, { ...cookieOptions(), maxAge });
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Referrer-Policy', 'no-referrer');
   const url = new URL(pagePath, config.frontendUrl);
-  url.searchParams.set('verified', '1');
+  try {
+    const { row } = await pendingMicrosoftProof(req);
+    const token = req.query.token;
+    if (typeof token !== 'string' || !tokenPattern.test(token) || !row.email || row.tokenHash !== linkHash(token)) throw invalid();
+    const maxAge = Number(row.expiresAt) - Date.now();
+    if (maxAge <= 0) throw invalid();
+    res.cookie(emailCookie, token, { ...cookieOptions(), maxAge });
+    url.searchParams.set('verified', '1');
+  } catch (error) {
+    if (!(error instanceof AppError && error.statusCode === 401 && req.accepts(['json', 'html']) === 'html')) throw error;
+    // A mail app may have opened a different browser. Keep the original proof usable there.
+    url.searchParams.set('invalid', '1');
+  }
   res.redirect(url.toString());
 }
 
