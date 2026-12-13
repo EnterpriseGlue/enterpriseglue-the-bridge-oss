@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Button } from '@carbon/react';
 import { Login } from '@carbon/icons-react';
 import type { PublicLoginProvider } from '@enterpriseglue/shared/schemas/platform-admin/authz.js';
@@ -23,13 +24,16 @@ export function getLoginProviderBrand(provider: PublicLoginProvider): ProviderBr
   }
 }
 
-export default function LoginProviderButton({ provider, primary, disabled, onClick }: {
+export default function LoginProviderButton({ provider, primary, disabled, onClick, cloudAccount = false }: {
+  cloudAccount?: boolean;
   provider: PublicLoginProvider;
   primary: boolean;
   disabled: boolean;
   onClick: () => void;
 }) {
   const brand = getLoginProviderBrand(provider);
+  const hintId = useId();
+  const showMicrosoftHint = cloudAccount && brand === 'microsoft';
   const label = brand === 'microsoft' ? 'Sign in with Microsoft'
     : brand === 'google' ? 'Continue with Google'
       : brand === 'apple' ? 'Continue with Apple'
@@ -44,6 +48,7 @@ export default function LoginProviderButton({ provider, primary, disabled, onCli
       type="button"
       className={`eg-login-provider-button eg-login-provider-button--${brand}`}
       aria-label={accessibleLabel}
+      aria-describedby={showMicrosoftHint ? hintId : undefined}
       disabled={disabled}
       onClick={onClick}
     >
@@ -61,5 +66,6 @@ export default function LoginProviderButton({ provider, primary, disabled, onCli
     >
       <span className="eg-login-provider-button__action">{label}</span>
     </Button>}
+    {showMicrosoftHint && <p className="eg-cloud-email-hint" id={hintId}>Use a work or school account for Microsoft.</p>}
   </div>;
 }

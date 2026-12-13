@@ -1,6 +1,18 @@
 const storageKey = 'enterpriseglue.documentation.browser-request';
 const lifetime = 15 * 60 * 1000;
-type DocumentationRequest = { state: string; challenge: string; createdAt: number };
+// Display hints only. The gateway holds the destination and verifier.
+const guideTitles = new Map([
+  ['first-project', 'Start your first project'],
+  ['overview', 'EnterpriseGlue overview'],
+  ['account', 'Account access'],
+  ['reference', 'Reference'],
+  ['tutorials', 'Tutorials'],
+  ['concepts', 'Concepts'],
+]);
+type DocumentationRequest = { state: string; challenge: string; createdAt: number; guide?: string };
+export function documentationTitle(request: DocumentationRequest | null) {
+  return guideTitles.get(request?.guide ?? '');
+}
 const valid = (value: unknown): value is DocumentationRequest => {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as DocumentationRequest;
@@ -11,7 +23,8 @@ export function getDocumentationRequest(search: string): DocumentationRequest | 
   try {
     const query = new URLSearchParams(search);
     if (query.has('state') || query.has('challenge')) {
-      const next = { state: query.get('state'), challenge: query.get('challenge'), createdAt: Date.now() };
+      const hint = query.get('guide') ?? '';
+      const next = { ...(guideTitles.has(hint) ? { guide: hint } : {}), state: query.get('state'), challenge: query.get('challenge'), createdAt: Date.now() };
       if (!valid(next)) return null;
       sessionStorage.setItem(storageKey, JSON.stringify(next));
       return next;

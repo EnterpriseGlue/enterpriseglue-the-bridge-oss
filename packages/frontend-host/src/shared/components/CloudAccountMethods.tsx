@@ -7,7 +7,7 @@ import LoginProviderButton from './LoginProviderButton';
 
 type Provider = { id: string; displayName: string; protocol: 'oidc' | 'saml' };
 
-export const cloudAccountIntro = 'Log in or create an account. Returning? Choose the method you used to sign up.';
+export const cloudAccountIntro = 'Log in or create an account. If you’ve signed in before, use the same method.';
 
 export default function CloudAccountMethods({ providers, documentation = false, beforeContinue }: {
   providers: Provider[];
@@ -21,10 +21,10 @@ export default function CloudAccountMethods({ providers, documentation = false, 
     <Link className="eg-login-provider-button eg-login-provider-button--email" aria-describedby={hint} to={'/signup/email' + intent} onClick={beforeContinue}>
       <Email size={20} aria-hidden="true" />Continue with email
     </Link>
-    <p id={hint} className="eg-cloud-email-hint">We’ll email you a one-time sign-in link.</p>
+    <p id={hint} className="cds--visually-hidden">We’ll email you a one-time sign-in link.</p>
     {providers.map(provider => <LoginProviderButton key={provider.id}
       provider={{ ...provider, key: provider.id, organization: null, loginMethod: 'redirect', preferred: false, loginDomains: [] }}
-      primary={false} disabled={false}
+      primary={false} disabled={false} cloudAccount
       onClick={() => {
         beforeContinue?.();
         redirectTo('/api/auth/cloud-signup/providers/' + encodeURIComponent(provider.id) + '/start?returnTo=' + encodeURIComponent(destination));

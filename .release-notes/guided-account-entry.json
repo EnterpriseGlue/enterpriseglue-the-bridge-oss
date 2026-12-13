@@ -1,0 +1,70 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "guided-account-entry",
+  "type": "fix",
+  "scope": "identity",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "administrators"
+  ],
+  "summary": "Clarifies which Cloud sign-in method to use and where readers and new organization owners go next.",
+  "userImpact": [
+    "Microsoft sign-in identifies the work or school account requirement. Returning users are prompted to use their existing method.",
+    "Readers can see the selected documentation topic during sign-in. Organization emails identify the intended account and include the EnterpriseGlue mark."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "Only predefined guide labels can appear during sign-in. They grant no access and never control the redirect."
+  ],
+  "documentation": [
+    "The optional guide hint changes the account screen heading only. Existing documentation links continue to work."
+  ],
+  "knownLimitations": [],
+  "rollback": [
+    "Redeploy the preceding compatible host images."
+  ],
+  "validation": [
+    "Browser and component checks cover the provider choices, documentation handoff and fallback for unknown topics. SMTP tests cover the branded HTML, plain text and original destinations."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.29.1",
+      "newVersion": "0.29.2",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.25.1",
+      "newVersion": "0.25.2",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.34.1",
+      "newVersion": "0.34.2",
+      "impact": "patch"
+    }
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "documentation-maintainers",
+    "pages": [],
+    "reason": "The wording describes existing steps and verification limits. No procedures or settings change."
+  }
+}

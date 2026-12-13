@@ -26,7 +26,7 @@ describe('Signup', () => {
     expect(screen.getByRole('heading', { name: 'Continue to EnterpriseGlue' })).toBeInTheDocument();
     expect(document.querySelector('.eg-login-shell--process')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sign in with Microsoft' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in with Microsoft' })).toHaveAccessibleDescription('Use a work or school account for Microsoft.');
     expect(screen.getByRole('button', { name: 'Continue with Apple' })).toBeInTheDocument();
     expect(document.querySelector('.eg-login-provider-button--google')).toBeInTheDocument();
     expect(document.querySelector('.eg-login-provider-button--microsoft')).toBeInTheDocument();
@@ -35,7 +35,7 @@ describe('Signup', () => {
     expect(email).toHaveAttribute('href', '/signup/email');
     expect(email).toHaveClass('eg-login-provider-button', 'eg-login-provider-button--email');
     expect(email).toHaveAccessibleDescription('We’ll email you a one-time sign-in link.');
-    expect(screen.getByText(/Log in or create an account.*method you used to sign up/)).toBeInTheDocument();
+    expect(screen.getByText(/Log in or create an account.*use the same method/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Log in with a passkey' })).toHaveAttribute('href', '/signup/email/signin');
   });
 
