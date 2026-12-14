@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.45.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.44.1...v0.45.0) (2026-12-14)
+
+
+### Features
+
+* **identity:** support deployment-owned account entry and confirmed provider linking ([9747980](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/974798059ad1758e57788c41ccd95988797795b9))
+* **identity:** support deployment-owned account entry and confirmed provider linking ([00b537a](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/00b537a93902893fb02819bb0f4dada770e18b4e))
+
 ## [0.44.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.44.0...v0.44.1) (2026-12-13)
 
 ### Changes
