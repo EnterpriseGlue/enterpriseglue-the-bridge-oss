@@ -717,7 +717,11 @@ jobs:
         if: matrix.database == 'postgres' && github.event_name != 'merge_group'
         env:
           VITE_RUNTIME_CONFIG_URL: /.well-known/enterpriseglue/runtime-config.json
-        run: pnpm --filter webmodeler-frontend run dev -- --host 0.0.0.0 --port 5173 &
+        run: |
+          # Standalone tests need a real empty response. Account fixtures override it per page.
+          mkdir -p frontend/public/.well-known/enterpriseglue
+          printf '%s\n' '{}' > frontend/public/.well-known/enterpriseglue/runtime-config.json
+          pnpm --filter webmodeler-frontend run dev -- --host 0.0.0.0 --port 5173 &
 
       - name: Wait for services
         if: matrix.database == 'postgres' && github.event_name != 'merge_group'
@@ -731,6 +735,7 @@ jobs:
           done
           curl -sf http://localhost:8787/health >/dev/null
           curl -sf http://localhost:5173/login >/dev/null
+          curl -fsS http://localhost:5173/.well-known/enterpriseglue/runtime-config.json | jq -e '. == {}'
           curl -sf http://localhost:9080/health >/dev/null
 
       - name: Run smoke e2e
