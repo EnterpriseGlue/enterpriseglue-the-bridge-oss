@@ -6,11 +6,11 @@ This project follows [Semantic Versioning](https://semver.org/) and uses [Releas
 
 ## [0.45.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.44.1...v0.45.0) (2026-12-14)
 
+### Changes
 
-### Features
+- **identity:** Separates deployment-owned account presentation from the shared host and adds explicit account recovery guidance.
 
-* **identity:** support deployment-owned account entry and confirmed provider linking ([9747980](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/974798059ad1758e57788c41ccd95988797795b9))
-* **identity:** support deployment-owned account entry and confirmed provider linking ([00b537a](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/00b537a93902893fb02819bb0f4dada770e18b4e))
+Full upgrade, compatibility and verification details: [v0.45.0 release notes](docs/releases/v0.45.0.md).
 
 ## [0.44.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.44.0...v0.44.1) (2026-12-13)
 
