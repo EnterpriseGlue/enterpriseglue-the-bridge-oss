@@ -1,3 +1,4 @@
+import { fillMessage } from './account-messages.js';
 import { renderCloudEmail } from './cloud-template.js';
 import { config } from '@enterpriseglue/shared/config/index.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
@@ -25,11 +26,13 @@ export async function sendCloudOrganizationNotification(input: CloudOrganization
     if (!user || user.email.trim().toLowerCase() !== message.email.trim().toLowerCase()) throw Errors.notFound('Verified organization requester');
     recipient = user.email;
   }
-  const review = '/cloud/organizations/requests?request=' + message.requestId;
-  const { subject, detail, action } = content(message);
+  const catalog = config.accountMessages;
+  if (!catalog) throw Errors.conflict('Account messages are not configured');
+  const review = catalog.reviewPath + '?request=' + message.requestId;
+  const { subject, detail, action } = fillMessage(catalog[message.kind], message);
   const links = message.kind === 'review_requested'
-    ? [{ label: 'Approve', path: review + '&decision=approve' }, { label: 'Decline', path: review + '&decision=decline' }]
-    : [{ label: action, path: message.kind === 'ready' ? '/t/' + message.slug + '/login' : '/cloud/onboarding?request=' + message.requestId }];
+    ? [{ label: catalog.review_requested.action, path: review + '&decision=approve' }, { label: catalog.review_requested.secondary, path: review + '&decision=decline' }]
+    : [{ label: action, path: message.kind === 'ready' ? '/t/' + message.slug + '/login' : catalog.requestPath + '?request=' + message.requestId }];
   const destinations = links.map(link => ({ label: link.label, url: new URL(link.path, url).href }));
   const mail = renderCloudEmail({
     subject, detail, actions: destinations,
@@ -54,26 +57,11 @@ export async function sendMembershipDecisionEmail(tenantId: string, userId: stri
   ]);
   if (!organization || !user || user.mustResetPassword) return false;
   const approved = decision === 'approve';
-  const subject = approved ? 'You can now open ' + organization.name : 'Your request to join ' + organization.name + ' was declined';
-  const detail = approved ? 'An organization administrator approved your request to join as a Member.'
-    : 'An organization administrator declined your membership request.';
-  const action = approved ? 'Open ' + organization.name : 'My organizations';
-  const url = new URL(approved ? '/t/' + encodeURIComponent(organization.slug) + '/' : '/cloud/onboarding?view=organizations', origin).href;
+  const catalog = config.accountMessages;
+  if (!catalog) throw Errors.conflict('Account messages are not configured');
+  const {subject, detail, action} = fillMessage(approved ? catalog.joined : catalog.declined,
+    {name: organization.name, email: user.email});
+  const url = new URL(approved ? '/t/' + encodeURIComponent(organization.slug) + '/' : catalog.requestPath + '?view=organizations', origin).href;
   const mail = renderCloudEmail({ subject, detail, actions: [{ label: action, url }] });
   return (await sendEmailWithConfig(undefined, user.email, mail.subject, mail.html, mail.text)).success;
-}
-
-function content(message: CloudOrganizationNotification): { subject: string; detail: string; action: string } {
-  switch (message.kind) {
-    case 'review_requested':
-      return { subject: 'Approval needed · ' + message.name, detail: 'Review this organization request. Choose an option below, then confirm your decision in EnterpriseGlue Cloud.', action: '' };
-    case 'received':
-      return { subject: 'We received your request for ' + message.name, detail: 'Your request is awaiting approval. We’ll email you when there’s a decision.', action: 'View request' };
-    case 'approved':
-      return { subject: 'We’re setting up ' + message.name, detail: 'Your request was approved. We’ll email you when your organization is ready to open.', action: 'View request' };
-    case 'rejected':
-      return { subject: 'Your request for ' + message.name + ' was declined', detail: 'Review the reason below before starting a new request.', action: 'View request' };
-    case 'ready':
-      return { subject: message.name + ' is ready', detail: 'Sign in as ' + message.email + ' to open your organization.', action: 'Open ' + message.name };
-  }
 }

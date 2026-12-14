@@ -700,6 +700,26 @@ registry.registerPath({
 });
 
 registry.registerPath({
+  method: 'post',
+  path: '/api/auth/me/identity-providers/{providerId}/link',
+  security: [{ AccessTokenCookie: [] }],
+  ...authzExemption('POST', '/api/auth/me/identity-providers/:providerId/link'),
+  request: {
+    params: z.object({ providerId: z.string() }),
+    body: { required: true, content: { 'application/json': { schema: z.strictObject({ confirm: z.literal(true) }) } } },
+  },
+  responses: {
+    200: { description: 'Continue the confirmed sign-in method connection with the provider',
+      headers: { 'Cache-Control': { schema: { type: 'string', enum: ['no-store'] } } },
+      content: { 'application/json': { schema: z.object({ authorizationUrl: z.url() }) } } },
+    400: { description: 'Explicit confirmation required' },
+    401: { description: 'Authentication required' },
+    403: { description: 'Recent account authentication and same-origin confirmation required' },
+    404: { description: 'Unavailable provider' },
+  },
+});
+
+registry.registerPath({
   method: 'get',
   path: '/api/auth/me/identity-providers',
   ...authzExemption('GET', '/api/auth/me/identity-providers'),
@@ -4436,14 +4456,14 @@ registry.registerPath({
   ...authzExemption('GET', '/api/auth/cloud-signup/providers'),
   responses: { 200: { description: 'Sanitized, explicitly enabled Cloud account identity methods', content: { 'application/json': { schema: z.array(z.object({ id: z.string(), displayName: z.string(), protocol: z.enum(['oidc', 'saml']) }).strict()) } } }, 404: { description: 'Cloud account identity is disabled' } },
 });
+const { CloudMicrosoftEmailRequestSchema, CloudMicrosoftEmailDestinationSchema, CloudMicrosoftEmailCompleteSchema } = await import('./auth/cloud-microsoft-email.js');
 registry.registerPath({
   method: 'get',
   path: '/api/auth/cloud-signup/providers/{providerId}/start',
   ...authzExemption('GET', '/api/auth/cloud-signup/providers/:providerId/start'),
-  request: { params: z.object({ providerId: z.string() }), query: z.object({ returnTo: z.enum(['/cloud/onboarding', '/login', '/documentation/access']) }).strict() },
+  request: { params: z.object({ providerId: z.string() }), query: z.object({ returnTo: CloudMicrosoftEmailDestinationSchema }).strict() },
   responses: { 302: { description: 'Start a signed provider flow returning to Cloud onboarding, organization login or documentation access', headers: ssoRedirectHeaders }, 400: { description: 'Invalid account return path' }, 404: { description: 'Cloud account identity or provider unavailable' } },
 });
-const { CloudMicrosoftEmailRequestSchema, CloudMicrosoftEmailCompleteSchema } = await import('./auth/cloud-microsoft-email.js');
 registry.registerPath({
   method: 'post', path: '/api/auth/cloud-signup/microsoft/email/request',
   ...authzExemption('POST', '/api/auth/cloud-signup/microsoft/email/request'),

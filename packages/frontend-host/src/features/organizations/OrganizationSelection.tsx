@@ -12,6 +12,7 @@ import { safeOrganizationDestination, tenantSlugForPath } from './organizationPa
 
 type SelectionState = { destination?: string; switchOrganization?: boolean }
 
+import { accountEntry } from '../../enterprise/accountEntry';
 export function OrganizationSelection({ onboardingPath }: { onboardingPath?: string }) {
   const { user, logout, hasPlatformPermission, organizationChangedInAnotherTab } = useAuth()
   const { memberships, lastOrganization, openOrganization, transitioning } = useOrganizationSession()
@@ -119,7 +120,7 @@ export function OrganizationSelection({ onboardingPath }: { onboardingPath?: str
           </div>)}
           {eligible.isError && <Button kind="ghost" onClick={() => void eligible.refetch()}>Check work-email organizations again</Button>}
           <div className="eg-organization-picker-actions">
-            {canCreate && onboardingPath && <Link as={RouterLink} to={onboardingPath + '?new=1'}>Request an organization</Link>}
+            {accountEntry() && canCreate && onboardingPath && <Link as={RouterLink} to={onboardingPath + '?new=1'}>{accountEntry()?.requestLabel}</Link>}
             <Button kind="ghost" size="sm" type="button" onClick={() => {
               void logout().then(() => navigate('/login', { replace: true })).catch(() => setError('Could not sign out. Try again.'))
             }}>Sign out</Button>

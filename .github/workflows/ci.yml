@@ -644,6 +644,12 @@ jobs:
           pnpm install --filter frontend-host
           pnpm run build:frontend-host
 
+      - name: Verify deployment boundaries in source and compiled packages
+        if: matrix.database == 'postgres'
+        run: |
+          node --test scripts/check-managed-boundary.test.mjs
+          node scripts/check-managed-boundary.mjs --built
+
       - name: Build backend
         run: pnpm --filter webmodeler-backend run build:skip-generate
 
@@ -709,6 +715,8 @@ jobs:
 
       - name: Start frontend
         if: matrix.database == 'postgres' && github.event_name != 'merge_group'
+        env:
+          VITE_RUNTIME_CONFIG_URL: /.well-known/enterpriseglue/runtime-config.json
         run: pnpm --filter webmodeler-frontend run dev -- --host 0.0.0.0 --port 5173 &
 
       - name: Wait for services

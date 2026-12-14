@@ -47,7 +47,7 @@ export async function sendInvitationEmail(params: InvitationEmailParams): Promis
     if (!template && config.tenancyCloudRequired && config.cloudAccountIdentityEnabled && emailPlatformName === 'EnterpriseGlue') {
       const resource = resourceName || tenantName;
       const detail = resourceType === 'tenant' ? `${invitedByName} invited you to join ${tenantName}.`
-        : resourceType === 'platform_user' ? `${invitedByName} invited you to EnterpriseGlue Cloud.`
+        : resourceType === 'platform_user' ? `${invitedByName} invited you to EnterpriseGlue${config.accountMessages ? ' ' + config.accountMessages.edition : ''}.`
           : `${invitedByName} invited you to the ${resourceType} “${resource}” in ${tenantName}.`;
       const mail = renderCloudEmail({
         subject: "You've been invited to EnterpriseGlue",

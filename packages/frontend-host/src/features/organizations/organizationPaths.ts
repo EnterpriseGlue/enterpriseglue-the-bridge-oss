@@ -1,3 +1,4 @@
+import { accountEntry } from '../../enterprise/accountEntry';
 import { matchPath } from 'react-router-dom'
 import { toSafeInternalPath } from '../../utils/safeNavigation'
 
@@ -15,13 +16,17 @@ export function tenantSlugForPath(path: string): string | undefined {
 }
 
 export function isOrganizationRequestPath(path: string) {
-  if (path === '/cloud/onboarding?new=1' || path === '/cloud/onboarding?view=organizations') return true
-  const match = /^\/cloud\/(onboarding|organizations\/requests)\?request=([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:&decision=(approve|decline))?$/.exec(path)
-  return Boolean(match && (match[1] === 'organizations/requests' || !match[3]))
+  const entry = accountEntry()
+  if (!entry) return false
+  if (path === entry.requestPath + '?new=1' || path === entry.requestPath + '?view=organizations') return true
+  const [route, query, extra] = path.split('?')
+  if (!query || extra !== undefined || (route !== entry.requestPath && route !== entry.reviewPath)) return false
+  const match = /^request=[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?:&decision=(approve|decline))?$/.exec(query)
+  return Boolean(match && (route === entry.reviewPath || !match[1]))
 }
 
 export function isOrganizationReviewPath(path: string) {
-  return path.startsWith('/cloud/organizations/requests?') && isOrganizationRequestPath(path)
+  return isOrganizationRequestPath(path) && path.split('?')[0] === accountEntry()?.reviewPath
 }
 
 export function safeOrganizationDestination(path: unknown) {

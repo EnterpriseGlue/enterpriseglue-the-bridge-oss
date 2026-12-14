@@ -178,6 +178,7 @@ async function authenticateBrowserSession(
   next: NextFunction,
   allowCloudAccount: boolean,
   verifiedDocumentationSource?: UserJwtPayload,
+  requireRecentAccount = false,
 ): Promise<void> {
   const payload = normalizeUserJwtPayload(verifiedDocumentationSource ?? readRequiredAuthPayload(req));
 
@@ -216,6 +217,14 @@ async function authenticateBrowserSession(
   }
 
   const requestPath = req.path;
+  if (requireRecentAccount) {
+    if (!cloudAccountSession || verifiedDocumentationSource) throw Errors.forbidden('Account session required');
+    const timestamp = Number(session?.deviceInfo && JSON.parse(session.deviceInfo).authenticatedAt);
+    const now = Date.now();
+    if (!Number.isSafeInteger(timestamp) || timestamp > now || now - timestamp >= 5 * 60_000 || user.mustResetPassword) {
+      throw Errors.forbidden('Sign in again before connecting another sign-in method');
+    }
+  }
   const allowUnverifiedPaths = [
     '/api/auth/me',
     '/api/auth/reset-password',
@@ -283,6 +292,15 @@ export async function requireCloudAccountOrTenantAuth(req: Request, res: Respons
     if (error instanceof AppError) return next(error);
     if (error instanceof Error) return next(Errors.unauthorized(error.message));
     return next(Errors.unauthorized('Authentication failed'));
+  }
+}
+
+/** Used only for explicit provider connection from a non-tenant browser account. */
+export async function requireRecentAccountAuth(req: Request, _res: Response, next: NextFunction) {
+  try {
+    await authenticateBrowserSession(req, next, true, undefined, true);
+  } catch (error) {
+    return next(error instanceof AppError ? error : Errors.unauthorized('Authentication failed'));
   }
 }
 

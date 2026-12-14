@@ -162,9 +162,9 @@ router.post('/api/auth/cloud-signup/email/request', apiLimiter, identityFlowLimi
     if (user && !await isCloudEmailLinkAccount(user, await getDataSource())) {
       const signInPath = req.body.intent === 'documentation' ? '/documentation/access' : '/login';
       const mail = renderCloudEmail({
-        subject: 'EnterpriseGlue account sign-in',
-        detail: 'You already have an account with this email address. To log in, choose the method you used when you signed up.',
-        actions: [{ label: 'Choose a sign-in method', url: frontend + signInPath }],
+        subject: config.accountMessages?.existing.subject ?? 'EnterpriseGlue account sign-in',
+        detail: config.accountMessages?.existing.detail ?? 'You already have an account with this email address. To log in, choose the method you used when you signed up.',
+        actions: [{ label: config.accountMessages?.existing.action ?? 'Choose a sign-in method', url: frontend + signInPath }],
         note: unexpectedSignIn,
       });
       const sent = await sendEmailWithConfig(undefined, email, mail.subject, mail.html, mail.text);
@@ -191,11 +191,12 @@ router.post('/api/auth/cloud-signup/email/request', apiLimiter, identityFlowLimi
     url.searchParams.set('token', token);
     if (req.body.flow) url.searchParams.set('flow', req.body.flow);
     if (req.body.intent === 'documentation') url.searchParams.set('intent', 'documentation');
-    const action = req.body.intent === 'documentation' ? 'Continue reading' : 'Continue to EnterpriseGlue Cloud';
-    const subject = req.body.intent === 'documentation' ? 'Continue reading your EnterpriseGlue guide' : action;
+    const catalog = config.accountMessages;
+    const action = req.body.intent === 'documentation' ? catalog?.read ?? 'Continue reading' : catalog?.signIn ?? 'Continue to EnterpriseGlue';
+    const subject = req.body.intent === 'documentation' ? catalog?.readSubject ?? 'Continue reading your EnterpriseGlue guide' : action;
     const mail = renderCloudEmail({
       subject,
-      detail: 'Open this one-time link and confirm your sign-in. The link expires in ' +
+      detail: catalog?.confirm.replace(/\{minutes\}/g, String(CLOUD_EMAIL_LINK_MINUTES)) ?? 'Open this one-time link and confirm your sign-in. The link expires in ' +
         CLOUD_EMAIL_LINK_MINUTES + ' minutes. If you requested several links, use the latest one.',
       actions: [{ label: action, url: url.href }],
       note: unexpectedSignIn,

@@ -1,3 +1,4 @@
+import { testMessages } from '../../../fixtures/account-messages.js';
 import express from 'express';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +13,7 @@ import { errorHandler } from '@enterpriseglue/shared/middleware/errorHandler.js'
 import router from '@enterpriseglue/backend-host/modules/tenancy/routes/tenants.js';
 
 const endpoint = '/api/workloads/cloud/organization-notifications';
-const settings = { cloudOrganizationReviewEmail: 'review@example.test', tenancyCloudRequired: true, cloudAccountIdentityEnabled: true,
+const settings = { accountMessages: testMessages, cloudOrganizationReviewEmail: 'review@example.test', tenancyCloudRequired: true, cloudAccountIdentityEnabled: true,
   frontendUrl: 'https://app.example.test', tenantReleaseControllerToken: 'test-controller', tenantPlacementReleaseId: 'release-a' };
 const original = Object.fromEntries(Object.keys(settings).map(key => [key, config[key as keyof typeof config]]));
 const input = { schemaName: 'cloud-organization-notification', schemaVersion: 1, kind: 'review_requested',
@@ -32,15 +33,22 @@ describe('Cloud organization notification transport', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('cannot accept a message override or send without a deployment template', async () => {
+    expect((await post().send({ ...input, subject: 'override' })).status).toBe(400);
+    Object.assign(config, {accountMessages:undefined});
+    expect((await post().send(input)).status).toBe(409);
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('sends the reviewer a direct request link and escapes submitted values', async () => {
     expect((await post().send(input)).status).toBe(204);
     expect(send).toHaveBeenCalledExactlyOnceWith(undefined, settings.cloudOrganizationReviewEmail, 'Approval needed · Test & Co',
       expect.stringContaining('Test &amp; Co'),
-      expect.stringContaining('https://app.example.test/cloud/organizations/requests?request=' + input.requestId));
+      expect.stringContaining('https://app.example.test/example/review?request=' + input.requestId));
     expect(send.mock.calls[0]?.[3]).toContain('&amp;decision=approve');
     expect(send.mock.calls[0]?.[4]).toContain('&decision=decline');
     for (const part of send.mock.calls[0]!.slice(3, 5)) {
-      expect(part).toContain('confirm your decision in EnterpriseGlue Cloud');
+      expect(part).toContain('confirm your decision in the test portal');
       expect(part).toContain(input.email);
       expect(part).toContain('https://app.example.test/t/test-co/');
     }
@@ -53,7 +61,7 @@ describe('Cloud organization notification transport', () => {
     const [, , , html, text] = send.mock.calls[0]!;
     expect(html).toContain('Use &lt;work&gt; &amp; apply again.');
     expect(text).toContain(reason);
-    expect(text).toContain('/cloud/onboarding?request=' + input.requestId);
+    expect(text).toContain('/example/join?request=' + input.requestId);
     expect(text).not.toContain('decision=');
   });
 

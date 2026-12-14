@@ -11,6 +11,7 @@ const AUTH_MIDDLEWARE_PATTERNS = [
   'requireAnyPermission',
   'requireAuth',
   'requireCloudAccountOrTenantAuth',
+  'requireRecentAccountAuth',
   'requireDeployPermission',
   'requireEngineAccess',
   'requireEngineDeployer',

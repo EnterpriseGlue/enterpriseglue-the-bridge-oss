@@ -23,6 +23,7 @@ import { useAuth } from './shared/hooks/useAuth'
 import { captureRequestSession } from './utils/httpInterceptor'
 import { ToastProvider } from './shared/notifications/ToastProvider'
 import { DashboardPrefetch } from './features/dashboard/DashboardPrefetch'
+import { accountEntry } from './enterprise/accountEntry';
 import { preloadCloudAccountProviders } from './features/organizations/cloudAccountProviders'
 import { tenantSlugForPath } from './features/organizations/organizationPaths'
 
@@ -111,7 +112,7 @@ export async function startApp(
     await getEnterpriseFrontendPlugin()
     await loadTrustedSystemFrontendModules(getConfiguredSystemFrontendModules())
     const capabilities = await initializeTenancyCapabilities()
-    if (capabilities.mode === 'pooled' && capabilities.organizationDiscoveryEnabled && /^\/login\/?$/.test(initialPath)) {
+    if (accountEntry() && capabilities.mode === 'pooled' && capabilities.organizationDiscoveryEnabled && /^\/login\/?$/.test(initialPath)) {
       preloadCloudAccountProviders()
     }
   })()

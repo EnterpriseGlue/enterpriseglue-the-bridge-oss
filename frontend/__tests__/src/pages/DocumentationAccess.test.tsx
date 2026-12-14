@@ -1,3 +1,4 @@
+import '../account-entry-fixture';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +9,7 @@ import { apiClient } from '@src/shared/api/client';
 import { useAuth } from '@src/shared/hooks/useAuth';
 import { accountDestination, getDocumentationRequest } from '@src/utils/documentationAccess';
 import userEvent from '@testing-library/user-event';
-vi.mock('@src/shared/api/client', () => ({ apiClient: { get: vi.fn(), post: vi.fn() } }));
+vi.mock('@src/shared/api/client', async (importOriginal) => ({ ...await importOriginal<typeof import('@src/shared/api/client')>(), apiClient: { get: vi.fn(), post: vi.fn() } }));
 vi.mock('@src/shared/hooks/useAuth', () => ({ useAuth: vi.fn() }));
 vi.mock('@src/shared/components/PublicAuthShell', () => ({ default: ({ title, description, children }: { title: string; description: string; children: React.ReactNode }) => <><h1>{title}</h1><p>{description}</p>{children}</> }));
 vi.mock('@src/enterprise/extensionRegistry', () => ({ isMultiTenantEnabled: () => false }));
@@ -20,6 +21,25 @@ const auth = vi.mocked(useAuth, { partial: true });
 const browserRequest = `?state=${'s'.repeat(43)}&challenge=${'c'.repeat(43)}`;
 beforeEach(() => { vi.clearAllMocks(); sessionStorage.clear(); vi.mocked(apiClient.get).mockResolvedValue([{ id: 'google', displayName: 'Google', protocol: 'oidc' }]); vi.mocked(apiClient.post).mockResolvedValue({}); auth.mockReturnValue({ isAuthenticated: false, isLoading: false }); });
 describe('documentation-only account entry', () => {
+  it('lets a verified reader confirm a provider without submitting a profile or requesting a tenant', async () => {
+    const user = userEvent.setup();
+    auth.mockReturnValue({ isAuthenticated: true, isLoading: false, user: reader });
+    vi.mocked(apiClient.get).mockResolvedValue({
+      providers: [{id:'work', displayName:'Work account', protocol:'oidc', linked:false, organization:null}],
+    });
+    vi.mocked(apiClient.post).mockResolvedValue({authorizationUrl:'http://invalid.example.test/'});
+    render(<MemoryRouter initialEntries={['/documentation/access?view=account']}><DocumentationAccess /></MemoryRouter>);
+    await user.click(await screen.findByRole('button', {name:'Connect Work account'}));
+    await user.click(screen.getByRole('button', {name:'Cancel'}));
+    expect(apiClient.post).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', {name:'Connect Work account'}));
+    expect(apiClient.post).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', {name:'Confirm and continue'}));
+    expect(await screen.findByText(/couldn’t start the connection/)).toBeInTheDocument();
+    expect(apiClient.post).toHaveBeenCalledTimes(1);
+    expect(apiClient.post).toHaveBeenCalledWith('/api/auth/me/identity-providers/work/link', {confirm:true});
+  });
+
   it('offers existing account methods without requesting organization provisioning', async () => {
     render(<MemoryRouter initialEntries={[`/documentation/access${browserRequest}`]}><DocumentationAccess /></MemoryRouter>);
     expect(screen.getByText(/Documentation is free/)).toBeInTheDocument();

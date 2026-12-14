@@ -4,7 +4,8 @@ import { ActionableNotification, TextInput, PasswordInput, Button, Link as Carbo
 import { useAuth } from '../shared/hooks/useAuth';
 import { apiClient, ApiError } from '../shared/api/client';
 import { parseApiError } from '../shared/api/apiErrorUtils';
-import CloudAccountMethods, { cloudAccountIntro } from '../shared/components/CloudAccountMethods';
+import { accountEntry } from '../enterprise/accountEntry';
+import CloudAccountMethods from '../shared/components/CloudAccountMethods';
 import PublicAuthShell from '../shared/components/PublicAuthShell';
 import LoginProviderButton from '../shared/components/LoginProviderButton';
 import { toSafeInternalPath } from '../utils/safeNavigation';
@@ -213,6 +214,7 @@ export default function Login() {
 
   const loadCloudAccountProviders = useCallback((fresh = false) => {
     if (!isOrganizationFinder) return;
+    if (!accountEntry()) { setCloudAccountAvailable(false); return; }
     setCloudProviderError(null);
     getCloudAccountProviders(fresh)
       .then((providers) => {
@@ -647,7 +649,7 @@ export default function Login() {
           hideCloseButton
           title={loginErrorLinkRequired ? 'This sign-in method isn’t connected to your account' : 'Work-account sign-in failed'}
           subtitle={loginErrorLinkRequired
-            ? 'Log in with your original method. In the account menu, open Profile and sign-in methods to connect another method.'
+            ? accountEntry()?.linkHelp ?? 'Sign in with the method you used before.'
             : sentence(loginError)}
         />}
         {organizationError && <InlineNotification
@@ -669,7 +671,7 @@ export default function Login() {
         </div>}
 
         {!isAuthenticated && !isAuthLoading && organizationStep !== 'tenants' && cloudAccountAvailable && !findingTeam && <Stack gap={4}>
-          {!loginErrorLinkRequired && <p className="eg-login-grid-copy">{cloudAccountIntro}</p>}
+          {!loginErrorLinkRequired && <p className="eg-login-grid-copy">{accountEntry()?.intro}</p>}
           <CloudAccountMethods providers={cloudAccountProviders} beforeContinue={() => rememberOrganizationDestination(requestedOrganizationPath)} />
           <Button kind="ghost" onClick={() => setFindingTeam(true)}>Find an existing organization</Button>
         </Stack>}

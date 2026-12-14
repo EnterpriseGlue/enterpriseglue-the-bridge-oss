@@ -7,7 +7,8 @@ import { ExtensionSlot } from '../enterprise/ExtensionSlot';
 import { isMultiTenantEnabled } from '../enterprise/extensionRegistry';
 import PublicAuthShell from '../shared/components/PublicAuthShell';
 import { getTenancyCapabilities } from '../services/tenancy';
-import CloudAccountMethods, { cloudAccountIntro } from '../shared/components/CloudAccountMethods';
+import { accountEntry } from '../enterprise/accountEntry';
+import CloudAccountMethods from '../shared/components/CloudAccountMethods';
 import { apiClient, ApiError } from '../shared/api/client';
 
 type CloudSignupProvider = { id: string; displayName: string; protocol: 'oidc' | 'saml' };
@@ -22,6 +23,7 @@ export default function Signup() {
   const [cloudSignupAvailable, setCloudSignupAvailable] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(async () => {
+    if (!accountEntry()) { setCloudSignupAvailable(false); return; }
     setError(null);
     try {
       const result = await apiClient.get<CloudSignupProvider[]>('/api/auth/cloud-signup/providers');
@@ -33,7 +35,7 @@ export default function Signup() {
         return;
       }
       setCloudSignupAvailable(true);
-      setError('Cloud account signup is temporarily unavailable.');
+      setError('Account registration is temporarily unavailable.');
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -44,7 +46,7 @@ export default function Signup() {
   if (cloudSignupAvailable) {
     if (documentation) return <Navigate replace to={getDocumentationRequest('') ? '/documentation/access' : '/documentation/access?view=account'} />;
     if (getTenancyCapabilities().mode === 'pooled') return <Navigate replace to="/login" />;
-    return <PublicAuthShell layout="grid" title="Continue to EnterpriseGlue" description={cloudAccountIntro}>
+    return <PublicAuthShell layout="grid" title="Continue to EnterpriseGlue" description={accountEntry()?.intro}>
       {error && <InlineNotification kind="error" lowContrast hideCloseButton title="Could not load account options" subtitle={error} />}
       <CloudAccountMethods providers={providers ?? []} />
       {error && <Button kind="secondary" onClick={() => void load()}>Retry</Button>}

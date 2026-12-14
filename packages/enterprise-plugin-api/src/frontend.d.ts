@@ -259,7 +259,26 @@ export interface TrustedSystemFrontendModuleDescriptorV1 {
  * plugin. It can add routes/navigation but cannot replace host features or
  * components.
  */
+/** Declarative, same-origin presentation supplied by a required system module.
+ * No external links, executable templates, membership grants or recipient selection. */
+export interface AccountEntryV1 {
+  readonly version: 1;
+  readonly requestPath: string;
+  readonly reviewPath: string;
+  readonly directoryPath: string;
+  readonly intro: string;
+  readonly linkHelp: string;
+  readonly providerHints: Readonly<Record<string,string>>;
+  readonly guides: Readonly<Record<string,string>>;
+  readonly guideIntro: string;
+  readonly libraryIntro: string;
+  readonly requestLabel: string;
+  readonly listLabel: string;
+  readonly anotherLabel: string;
+}
+
 export interface TrustedSystemFrontendModuleV1 {
+  readonly accountEntry?: AccountEntryV1;
   ownerId: string;
   activate(context: FrontendPluginContext): EnterpriseFrontendPlugin | Promise<EnterpriseFrontendPlugin>;
 }

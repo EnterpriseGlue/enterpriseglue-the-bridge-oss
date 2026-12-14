@@ -776,6 +776,60 @@ describe('provider-neutral OIDC routes', () => {
     }
   });
 
+  it('links only the confirmed global subject to the same recent, verified account without a tenant', async () => {
+    const original = { tenancyMode:config.tenancyMode, tenancyCloudRequired:config.tenancyCloudRequired,
+      cloudAccountIdentityEnabled:config.cloudAccountIdentityEnabled };
+    Object.assign(config,{tenancyMode:'pooled',tenancyCloudRequired:true,cloudAccountIdentityEnabled:true});
+    const global = {...provider,id:'id-primary',tenantId:null};
+    const user = { id:'user-1',email:'person@example.test',isActive:true,isEmailVerified:true,authSessionVersion:7 };
+    const sessionId=randomUUID();
+    const cookie = (id:string) => 'accessToken='+generateAccessToken(user,{sessionId:id,sessionClass:'cloud_account',authenticationMethod:'oidc'});
+    const browser = cookie(sessionId);
+    const origin = new URL(config.frontendUrl).origin;
+    const url = '/api/auth/me/identity-providers/id-primary/link';
+    const currentSession = {deviceInfo:JSON.stringify({sessionClass:'cloud_account',authenticatedAt:Date.now()})};
+    userRepository.findOneBy.mockResolvedValue(user);
+    refreshTokenRepository.findOneBy.mockResolvedValue(currentSession);
+    identityProviderService.getDirectLoginProviderById.mockResolvedValue(global);
+    identityProviderService.getByKey.mockResolvedValue(global);
+    identityProviderService.listEnabledDirectLoginProviders.mockResolvedValue([global,{...global,id:'tenant-only',tenantId:'tenant-one'}]);
+    try {
+      const list=await request(app).get('/api/auth/me/identity-providers').set('Cookie',browser);
+      expect(list.status).toBe(200);
+      expect(list.body.providers.map((item:{id:string})=>item.id)).toEqual([global.id]);
+      expect((await request(app).get(url).set('Cookie',browser)).status).toBe(401);
+      const csrf=await request(app).get('/api/csrf-token').set('Cookie',browser);
+      const cookies=(response: {headers: Record<string,unknown>})=>(response.headers['set-cookie'] as string[]).map(item=>item.split(';')[0]!);
+      const confirm=(body:object,from=origin)=>request(app).post(url).set('Origin',from)
+        .set('Cookie',[browser,...cookies(csrf)]).set('x-xsrf-token',csrf.body.csrfToken).send(body);
+      expect((await request(app).post(url).set('Cookie',browser).set('Origin',origin).send({confirm:true})).status).toBe(403);
+      expect((await confirm({confirm:true},'https://other.invalid')).status).toBe(403);
+      expect((await confirm({confirm:true,userId:'someone-else'})).status).toBe(400);
+      refreshTokenRepository.findOneBy.mockResolvedValueOnce({deviceInfo:JSON.stringify({sessionClass:'cloud_account',authenticatedAt:Date.now()-400000})});
+      expect((await confirm({confirm:true})).status).toBe(403);
+      identityProviderService.getDirectLoginProviderById.mockResolvedValueOnce({...global,tenantId:'tenant-one'});
+      expect((await confirm({confirm:true})).status).toBe(404);
+      expect(genericOidcService.createAuthorizationRequest).not.toHaveBeenCalled();
+      const started=await confirm({confirm:true});
+      expect(started.status).toBe(200);
+      expect(new URL(started.body.authorizationUrl).searchParams.get('max_age')).toBe('0');
+      const state=genericOidcService.createAuthorizationRequest.mock.lastCall?.[1];
+      expect(parseSignedOidcState(state)?.accountLink).toEqual({userId:user.id,sessionId,tenantId:null,authSessionVersion:7});
+      expect(identityProviderProvisioningService.linkOidcIdentity).not.toHaveBeenCalled();
+      const callback=(access:string)=>request(app).get('/api/auth/identity/callback?code=example&state='+encodeURIComponent(state))
+        .set('Cookie',[access,...cookies(started)]).redirects(0);
+      await callback(cookie(randomUUID()));
+      expect(genericOidcService.exchangeCode).not.toHaveBeenCalled();
+      expect(identityProviderProvisioningService.linkOidcIdentity).not.toHaveBeenCalled();
+      const done=await callback(browser);
+      expect(done.headers.location).toBe(origin+'/documentation/access?view=account');
+      expect(identityProviderProvisioningService.linkOidcIdentity).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({id:global.id,tenantId:null}),expect.objectContaining({sub:'subject-1'}),{userId:user.id,tenantId:null});
+      expect(authSessionService.issue).not.toHaveBeenCalled();
+      expect(identityProviderProvisioningService.reconcileOidcLogin).not.toHaveBeenCalled();
+    } finally { Object.assign(config,original); }
+  });
+
   it('links a global Cloud OIDC subject only from the exact current tenant session', async () => {
     const originalMode = config.tenancyMode;
     const originalCloudIdentity = config.cloudAccountIdentityEnabled;

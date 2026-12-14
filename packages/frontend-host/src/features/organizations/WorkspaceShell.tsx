@@ -14,6 +14,7 @@ import { WorkspaceHeaderContext } from './workspaceHeaderContext'
 
 const ProfileDialog = lazy(() => import('../shared/components/ProfileDialog').then(({ ProfileDialog }) => ({ default: ProfileDialog })))
 
+import { accountEntry } from '../../enterprise/accountEntry';
 function WorkspaceHeader({ onboardingPath }: { onboardingPath?: string }) {
   const branding = usePublicAuthBranding()
   const { user, logout, hasPlatformPermission } = useAuth()
@@ -100,9 +101,9 @@ function WorkspaceHeader({ onboardingPath }: { onboardingPath?: string }) {
                     <p className="cds--type-heading-compact-01">{active.tenantName}</p>
                     <p className="eg-organization-slug">{active.tenantSlug}</p>
                   </div>}
-                  {onboardingPath && hasPlatformPermission?.('platform:tenants:self-create') && <>
-                    <Button as="a" kind="ghost" size="sm" href={onboardingPath + '?view=organizations'}>My organizations</Button>
-                    <Button as="a" kind="ghost" size="sm" href={onboardingPath + '?new=1'}>Request another organization</Button>
+                  {accountEntry() && onboardingPath && hasPlatformPermission?.('platform:tenants:self-create') && <>
+                    <Button as="a" kind="ghost" size="sm" href={onboardingPath + '?view=organizations'}>{accountEntry()?.listLabel}</Button>
+                    <Button as="a" kind="ghost" size="sm" href={onboardingPath + '?new=1'}>{accountEntry()?.anotherLabel}</Button>
                   </>}
                   {options.length >= 2 && <Button kind="ghost" size="sm" onClick={() => {
                     if (options.length > 7) {

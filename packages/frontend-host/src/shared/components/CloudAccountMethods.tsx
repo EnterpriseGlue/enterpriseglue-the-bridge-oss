@@ -1,3 +1,4 @@
+import { accountEntry } from '../../enterprise/accountEntry';
 import { useId } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Stack } from '@carbon/react';
@@ -6,8 +7,6 @@ import { redirectTo } from '../../utils/redirect';
 import LoginProviderButton from './LoginProviderButton';
 
 type Provider = { id: string; displayName: string; protocol: 'oidc' | 'saml' };
-
-export const cloudAccountIntro = 'Log in or create an account. If you’ve signed in before, use the same method.';
 
 export default function CloudAccountMethods({ providers, documentation = false, beforeContinue }: {
   providers: Provider[];
@@ -24,7 +23,7 @@ export default function CloudAccountMethods({ providers, documentation = false, 
     <p id={hint} className="cds--visually-hidden">We’ll email you a one-time sign-in link.</p>
     {providers.map(provider => <LoginProviderButton key={provider.id}
       provider={{ ...provider, key: provider.id, organization: null, loginMethod: 'redirect', preferred: false, loginDomains: [] }}
-      primary={false} disabled={false} cloudAccount
+      primary={false} disabled={false} accountHints={accountEntry()?.providerHints}
       onClick={() => {
         beforeContinue?.();
         redirectTo('/api/auth/cloud-signup/providers/' + encodeURIComponent(provider.id) + '/start?returnTo=' + encodeURIComponent(destination));
