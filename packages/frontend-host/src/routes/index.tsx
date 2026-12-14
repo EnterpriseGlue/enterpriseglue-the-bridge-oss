@@ -1,3 +1,4 @@
+import { accountEntry } from '../enterprise/accountEntry';
 import React from 'react'
 import { SkeletonText } from '@carbon/react'
 import { Navigate, Outlet, RouteObject, useLocation } from 'react-router-dom'
@@ -209,7 +210,7 @@ function LazyRoute({ children, message = 'Loading page...' }: { children: React.
  * Creates protected child routes that are shared between root (/) and tenant (/t/:tenantSlug) layouts
  * @param isRootLevel - true for root routes (uses "/" prefix), false for tenant routes (no prefix)
  */
-export function createProtectedChildRoutes(isRootLevel: boolean, cloudOrganizations = false): RouteObject[] {
+export function createProtectedChildRoutes(isRootLevel: boolean, directoryPath?: string): RouteObject[] {
   const multiTenantEnabled = isMultiTenantEnabled()
   const fallbackPath = isRootLevel ? '/' : '..'
   const pathPrefix = isRootLevel ? '/' : ''
@@ -218,7 +219,7 @@ export function createProtectedChildRoutes(isRootLevel: boolean, cloudOrganizati
     return [
       {
         path: '/admin/tenants',
-        element: cloudOrganizations ? <Navigate to="/cloud/organizations" replace />
+        element: directoryPath ? <Navigate to={directoryPath} replace />
           : <ProtectedRoute requireAdmin><LazyRoute message="Loading tenants..."><TenantsPage /></LazyRoute></ProtectedRoute>,
       },
       { path: '*', element: <DefaultTenantRedirect /> },
@@ -707,13 +708,15 @@ export function getPublicRoutes(onboardingPath?: string): RouteObject[] {
     { path: '/t/:tenantSlug/verify-email', element: deferred(VerifyEmail) },
     { path: '/resend-verification', element: deferred(ResendVerification) },
     { path: '/t/:tenantSlug/resend-verification', element: deferred(ResendVerification) },
-    { path: '/documentation/access', element: deferred(() => <DocumentationAccess onboardingPath={onboardingPath} />) },
     { path: '/signup', element: deferred(Signup) },
-    { path: '/signup/email', element: deferred(CloudEmailAuth) },
-    { path: '/signup/email/continue', element: deferred(CloudEmailAuth) },
-    { path: '/signup/email/passkey', element: deferred(CloudEmailAuth) },
-    { path: '/signup/email/signin', element: deferred(CloudEmailAuth) },
-    { path: '/signup/microsoft/email', element: deferred(CloudMicrosoftEmail) },
+    ...(accountEntry() ? [
+      { path: '/documentation/access', element: deferred(() => <DocumentationAccess onboardingPath={onboardingPath} />) },
+      { path: '/signup/email', element: deferred(CloudEmailAuth) },
+      { path: '/signup/email/continue', element: deferred(CloudEmailAuth) },
+      { path: '/signup/email/passkey', element: deferred(CloudEmailAuth) },
+      { path: '/signup/email/signin', element: deferred(CloudEmailAuth) },
+      { path: '/signup/microsoft/email', element: deferred(CloudMicrosoftEmail) },
+    ] : []),
     { 
       path: '/git/oauth/callback', 
       element: (
@@ -762,7 +765,10 @@ function findOnboardingPath(enterpriseChildren: RouteObject[]) {
 
 export function createRootLayoutRoute(enterpriseChildren: RouteObject[] = []): RouteObject {
   const onboardingPath = findOnboardingPath(enterpriseChildren)
-  const cloudOrganizations = enterpriseChildren.some((route) => route.path?.replace(/^\//, '') === 'cloud/organizations')
+  const directory = accountEntry()?.directoryPath
+  const directoryPath = directory && (enterpriseChildren as EnterpriseExtensionRoute[]).some(route =>
+    route.element && route.path?.replace(/^\//, '') === directory.slice(1)
+    && getExtensionRouteAuthz(route)?.actionId === 'platform.tenants.read') ? directory : undefined
   return {
     id: APP_ROOT_ROUTE_ID,
     path: '/',
@@ -782,7 +788,7 @@ export function createRootLayoutRoute(enterpriseChildren: RouteObject[] = []): R
         path: ORGANIZATION_SELECTION_PATH,
         element: <OrganizationSelection onboardingPath={onboardingPath} />,
       }] : []),
-      ...createProtectedChildRoutes(true, cloudOrganizations),
+      ...createProtectedChildRoutes(true, directoryPath),
       ...enterpriseChildren,
     ],
   }

@@ -1,3 +1,4 @@
+import { accountMessagesSchema } from '../services/email/account-messages.js';
 import { z } from 'zod';
 import crypto from 'crypto';
 import { databaseConfig } from './database.js';
@@ -38,6 +39,7 @@ const schemaName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
   tenantCloudIdentityAudience: z.string().min(1).max(256).optional(),
   platformCloudIdentityAudience: z.string().min(1).max(256).optional(),
   cloudAccountIdentityEnabled: z.boolean().default(false),
+  accountMessages: accountMessagesSchema.optional(),
   cloudOrganizationReviewEmail: z.email().max(320).optional(),
   cloudPlatformAdminMfaRequired: z.boolean().default(false),
   cloudEmailTurnstileSiteKey: z.string().min(1).max(255).optional(),
@@ -221,6 +223,7 @@ function loadConfig(): Config {
     tenantCloudIdentityAudience: envOrUndefined(process.env.EG_TENANT_CLOUD_IDENTITY_AUDIENCE),
     platformCloudIdentityAudience: envOrUndefined(process.env.EG_PLATFORM_CLOUD_IDENTITY_AUDIENCE),
     cloudAccountIdentityEnabled: process.env.EG_CLOUD_ACCOUNT_IDENTITY_ENABLED === 'true',
+    accountMessages: process.env.EG_ACCOUNT_MESSAGES_V1 ? JSON.parse(process.env.EG_ACCOUNT_MESSAGES_V1) : undefined,
     cloudOrganizationReviewEmail: envOrUndefined(process.env.EG_CLOUD_ORGANIZATION_REVIEW_EMAIL),
     cloudPlatformAdminMfaRequired: process.env.EG_CLOUD_PLATFORM_ADMIN_MFA_REQUIRED === 'true',
     cloudEmailTurnstileSiteKey: envOrUndefined(process.env.EG_CLOUD_EMAIL_TURNSTILE_SITE_KEY),

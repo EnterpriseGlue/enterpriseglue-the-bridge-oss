@@ -1,3 +1,5 @@
+import { AccountConnections } from '../shared/components/AccountConnections';
+import { accountEntry } from '../enterprise/accountEntry';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Button, InlineLoading, InlineNotification, Stack, TextInput } from '@carbon/react';
@@ -83,11 +85,11 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
     title={guide ? (isAuthenticated ? guide : 'Sign in to read “' + guide + '”')
       : isAuthenticated ? (accountView ? 'Your EnterpriseGlue account' : 'Documentation access') : 'Continue to EnterpriseGlue'}
     description={isAuthenticated || (!request && !accountView) ? undefined
-      : guide ? 'Documentation is free. Sign in or create an account and we’ll take you back to this guide. You don’t need an organization.'
-        : 'Documentation is free. Log in or create an account to read the guides without joining an organization.'}>
+      : guide ? accountEntry()?.guideIntro
+        : accountEntry()?.libraryIntro}>
     <Stack gap={5}>
       {error && <InlineNotification kind="error" lowContrast hideCloseButton title="Could not continue" subtitle={error} />}
-      {!request && !accountView ? <><InlineNotification kind="info" lowContrast hideCloseButton title="Start from the documentation site" subtitle="Open the configured documentation site to begin a secure sign-in. Your account remains available without creating a Cloud organization." />{documentationLink && <Button as="a" href={documentationLink} kind="primary">Open documentation</Button>}</>
+      {!request && !accountView ? <><InlineNotification kind="info" lowContrast hideCloseButton title="Start from the documentation site" subtitle="Open the configured documentation site to begin a secure sign-in. Your account remains available without joining an organization." />{documentationLink && <Button as="a" href={documentationLink} kind="primary">Open documentation</Button>}</>
         : isLoading ? <InlineLoading description="Checking your account session…" />
         : isAuthenticated && user?.mustResetPassword ? <Button as={Link} to="/reset-password">Complete required password reset</Button>
         : isAuthenticated && user?.isEmailVerified === false ? <Button as={Link} to="/resend-verification">Verify your email address</Button>
@@ -98,8 +100,12 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
             <TextInput id="documentation-last-name" labelText="Last name" autoComplete="family-name" maxLength={100} value={lastName} onChange={event => { setLastName(event.target.value); setSaved(false); }} />
             {saved && <p role="status">Your profile has been updated.</p>}
             <Button type="submit" disabled={busy || (firstName === (user?.firstName || '') && lastName === (user?.lastName || ''))}>{busy ? 'Saving…' : 'Save profile'}</Button>
+            {accountEntry() && user?.isEmailVerified === true && !user.session?.tenant?.id && <>
+              <h2 className="cds--type-heading-compact-01">Sign-in methods</h2>
+              <AccountConnections key={user.id} disabled={busy || firstName !== (user.firstName || '') || lastName !== (user.lastName || '')}/>
+            </>}
             {documentationLink && <Button as="a" href={documentationLink} kind="ghost">Back to documentation</Button>}
-            {onboardingPath && hasPlatformPermission?.('platform:tenants:self-create') && <Button as={Link} to={onboardingPath + '?new=1'} kind="tertiary">Request an organization</Button>}
+            {onboardingPath && hasPlatformPermission?.('platform:tenants:self-create') && <Button as={Link} to={onboardingPath + '?new=1'} kind="tertiary">{accountEntry()?.requestLabel}</Button>}
           </Stack>
         </form>
         : isAuthenticated ? <Button disabled={busy} onClick={() => void continueToDocumentation()}>{busy ? 'Opening documentation…' : 'Continue reading'}</Button>

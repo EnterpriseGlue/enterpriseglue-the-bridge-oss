@@ -241,15 +241,25 @@ describe('SSO redirect OpenAPI contracts', () => {
   const routes = scanBackendAuthzRoutes([{ filePath, content }]).routes.filter(({ route }) =>
     /\/auth\/(?:identity\/(?:[^/]+\/start|callback)|(?:onboarding\/|cloud-signup\/)?providers\/(?:[^/]+\/start|saml\/callback)|me\/identity-providers\/[^/]+\/link)$/.test(route));
 
-  it('discovers all seven starts and six callbacks', () => {
+  it('discovers all eight starts and six callbacks', () => {
     expect(routes.filter(({ route }) => route.endsWith('/callback'))).toHaveLength(6);
-    expect(routes).toHaveLength(13);
+    expect(routes).toHaveLength(14);
   });
 
   it.each(routes)('documents $method $route with its cache and authentication contract', ({ method, route, normalizedRoute, authenticated }) => {
     const operation = generateOpenApi().paths[normalizedRoute]?.[method.toLowerCase()];
     expect(operation, `${method} ${normalizedRoute}`).toBeDefined();
     expect(operation['x-enterpriseglue-authz-exemption'].kind).toBe(authenticated ? 'auth-only' : 'public');
+    if (method === 'POST' && route.endsWith('/link')) {
+      expect(authenticated).toBe(true);
+      expect(operation.security).toEqual([{ AccessTokenCookie: [] }]);
+      expect(operation.parameters).toContainEqual(expect.objectContaining({ in: 'path', name: 'providerId', required: true }));
+      expect(operation.requestBody.content['application/json'].schema.required).toContain('confirm');
+      expect(operation.responses['200'].headers['Cache-Control'].schema.enum).toEqual(['no-store']);
+      expect(operation.responses['200'].content['application/json'].schema.required).toContain('authorizationUrl');
+      for (const code of ['400','401','403','404']) expect(operation.responses).toHaveProperty(code);
+      return;
+    }
     expect(operation.responses['302'].headers).toMatchObject({
       'Cache-Control': { schema: { enum: ['no-store'] } },
       Location: { schema: { type: 'string', format: 'uri' } },

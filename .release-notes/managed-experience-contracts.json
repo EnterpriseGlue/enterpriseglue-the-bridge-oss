@@ -1,0 +1,85 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "managed-experience-contracts",
+  "type": "feature",
+  "scope": "identity",
+  "breaking": false,
+  "audiences": [
+    "administrators",
+    "users"
+  ],
+  "summary": "Separates deployment-owned account presentation from the shared host and adds explicit account recovery guidance.",
+  "userImpact": [
+    "Self-hosted sign-in and tenant membership continue to use local policy. Managed installations supply their own account presentation and messages."
+  ],
+  "upgrade": {
+    "required": true,
+    "instructions": [
+      "Install the compatible deployment-owned account module and notification policy before switching the managed host."
+    ]
+  },
+  "configuration": [
+    "Managed notification producers require the EG_ACCOUNT_MESSAGES_V1 JSON catalogue with deployment-specific plain text and relative routes."
+  ],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "The trusted frontend module contract supports optional account entry contributions.",
+      "GET /api/auth/me/identity-providers supports signed-in accounts without a tenant. POST /api/auth/me/identity-providers/{providerId}/link starts an explicitly confirmed OIDC connection from a recent account session."
+    ]
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "The host verifies identity, recipients, session and tenant permissions. Only trusted deployment modules can supply account presentation."
+  ],
+  "documentation": [
+    "Added maintainer guidance for managed account integration."
+  ],
+  "knownLimitations": [],
+  "rollback": [
+    "Restore the preceding compatible deployment and host composition."
+  ],
+  "validation": [
+    "Local browser tests covered standalone and managed entry, tenant selection and authenticated guides. PostgreSQL tests covered account linking and tenant isolation."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.29.2",
+      "newVersion": "0.30.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/enterprise-plugin-api",
+      "previousVersion": "0.6.0",
+      "newVersion": "0.7.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.25.2",
+      "newVersion": "0.26.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.34.2",
+      "newVersion": "0.35.0",
+      "impact": "minor"
+    }
+  ],
+  "customerDocumentation": {
+    "impact": "required",
+    "owner": "documentation-maintainers",
+    "pages": [
+      "documentation-access",
+      "organization-access"
+    ],
+    "reason": "Explain the signed-in documentation library and account recovery steps."
+  }
+}

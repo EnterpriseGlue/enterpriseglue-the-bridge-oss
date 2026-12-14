@@ -37,7 +37,7 @@ vi.mock('nodemailer', async (importOriginal) => {
 vi.mock('@enterpriseglue/shared/db/data-source.js', () => ({ getDataSource: vi.fn() }));
 vi.mock('@enterpriseglue/shared/config/index.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@enterpriseglue/shared/config/index.js')>();
-  return { ...actual, config: { ...actual.config, tenancyCloudRequired: true,
+  return { ...actual, config: { ...actual.config, accountMessages: (await import('../../../fixtures/account-messages.js')).testMessages, tenancyCloudRequired: true,
     cloudAccountIdentityEnabled: true, frontendUrl: 'https://app.example.test' } };
 });
 
@@ -92,8 +92,8 @@ describe('transactional emails over SMTP', () => {
   });
 
   it.each([
-    ['received', 'View request', '/cloud/onboarding?request=51e4c1fd-08a0-4b13-b944-c7a8db607ef1'],
-    ['approved', 'View request', '/cloud/onboarding?request=51e4c1fd-08a0-4b13-b944-c7a8db607ef1'],
+    ['received', 'View request', '/example/join?request=51e4c1fd-08a0-4b13-b944-c7a8db607ef1'],
+    ['approved', 'View request', '/example/join?request=51e4c1fd-08a0-4b13-b944-c7a8db607ef1'],
     ['ready', 'Open Research &amp; &lt;Training&gt;', '/t/research/login'],
   ] as const)('renders the organization %s email with a usable link', async (kind, action, path) => {
     await sendCloudOrganizationNotification({
@@ -115,7 +115,7 @@ describe('transactional emails over SMTP', () => {
     expect(html).toContain(`<a href="${link}"`);
     expect(html).toContain(`>${action}</a>`);
     expect(html.match(/<a href=/g)).toHaveLength(1);
-    expect(html).toContain('<strong>EnterpriseGlue</strong> Cloud');
+    expect(html).toContain('<strong>EnterpriseGlue</strong> Test');
     const plain = messageBody(message, 'text/plain');
     expect(plain).toContain(organizationName);
     expect(plain).toContain(link);
@@ -124,7 +124,7 @@ describe('transactional emails over SMTP', () => {
 
   it.each([
     ['approve', '/t/research/', 'approved'],
-    ['decline', '/cloud/onboarding?view=organizations', 'declined'],
+    ['decline', '/example/join?view=organizations', 'declined'],
   ] as const)('sends the %s membership decision with an account-scoped link', async (decision, path, outcome) => {
     await expect(sendMembershipDecisionEmail('research-id', 'reader', decision)).resolves.toBe(true);
     expect(messages).toHaveLength(1);

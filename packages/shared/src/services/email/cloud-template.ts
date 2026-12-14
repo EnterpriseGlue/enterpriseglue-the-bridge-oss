@@ -15,7 +15,7 @@ export const unexpectedSignIn = 'If you didn’t request this link, you can igno
 /** Use the same reading order and destinations in HTML and plain text. */
 export function renderCloudEmail({ subject, detail, facts = [], actions, note, cloud = true }: CloudEmail) {
   const title = subject.replace(/[\r\n]+/g, ' ');
-  const suffix = cloud ? ' Cloud' : '';
+  const suffix = cloud && config.accountMessages ? ' ' + config.accountMessages.edition : '';
   const brand = 'EnterpriseGlue' + suffix;
   // A single public asset for all recipients. Keep text for image-blocking clients.
   const origin = cloud && URL.canParse(config.frontendUrl) ? new URL(config.frontendUrl) : null;
@@ -41,7 +41,7 @@ export function renderCloudEmail({ subject, detail, facts = [], actions, note, c
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title></head>
 <body style="margin:0;background:#f4f4f4;color:#161616;font-family:'IBM Plex Sans',Arial,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;table-layout:fixed">
-<tr><td style="padding:14px 20px;background:#000000;color:#ffffff;font-size:14px;line-height:20px">${mark}<strong>EnterpriseGlue</strong>${suffix}</td></tr>
+<tr><td style="padding:14px 20px;background:#000000;color:#ffffff;font-size:14px;line-height:20px">${mark}<strong>EnterpriseGlue</strong>${escapeHtml(suffix)}</td></tr>
 <tr><td style="padding:32px 24px;font-size:16px;line-height:24px;word-wrap:break-word;overflow-wrap:anywhere">
 <h1 style="margin:0 0 16px;font-size:26px;font-weight:500;line-height:34px">${escapeHtml(title)}</h1>
 <p style="margin:0 0 16px">${escapeHtml(detail)}</p>

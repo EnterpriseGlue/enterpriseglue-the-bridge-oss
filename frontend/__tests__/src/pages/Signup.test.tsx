@@ -1,3 +1,4 @@
+import '../account-entry-fixture';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
@@ -66,7 +67,7 @@ describe('Signup', () => {
 
     vi.mocked(apiClient.get).mockRejectedValue(new Error('unavailable'));
     render(<MemoryRouter><Signup /></MemoryRouter>);
-    expect(await screen.findByText('Cloud account signup is temporarily unavailable.')).toBeInTheDocument();
+    expect(await screen.findByText('Account registration is temporarily unavailable.')).toBeInTheDocument();
     expect(document.querySelector('.eg-login-shell--process')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });

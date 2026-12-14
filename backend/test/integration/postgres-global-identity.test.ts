@@ -1,3 +1,4 @@
+import { testMessages } from '../../__tests__/fixtures/account-messages.js';
 import { sendEmailWithConfig } from '@enterpriseglue/shared/services/email/config.js';
 import { cloudSignupLink } from '../utils/cloud-signup-link.js';
 import { TenantDiscoveryDomain } from '@enterpriseglue/shared/infrastructure/persistence/entities/TenantDiscoveryDomain.js';
@@ -100,14 +101,14 @@ const env=(name:string,fallback:string) => process.env[`MIGRATION_TEST_${name}`]
 const connection={type:'postgres' as const, host:env('POSTGRES_HOST','127.0.0.1'),port:Number(env('POSTGRES_PORT','5432')),database:env('POSTGRES_DATABASE','postgres')};
 const admin=new DataSource({...connection,username:env('POSTGRES_USER','postgres'),password:env('POSTGRES_PASSWORD','postgres')});
 const protocol=new MockOidcProvider({callbackUrl:'http://localhost:5173/api/auth/identity/callback'});
-const original={tenancyMode:config.tenancyMode,tenancyCloudRequired:config.tenancyCloudRequired,cloudAccountIdentityEnabled:config.cloudAccountIdentityEnabled,postgresSchema:config.postgresSchema};
+const original={tenancyMode:config.tenancyMode,tenancyCloudRequired:config.tenancyCloudRequired,cloudAccountIdentityEnabled:config.cloudAccountIdentityEnabled,postgresSchema:config.postgresSchema,accountMessages:config.accountMessages};
 let owner:DataSource, runtime:DataSource, app:express.Express, providerId:string, microsoftProviderId:string;
 let server:Server;
 const microsoftIssuer = 'https://login.microsoftonline.com/common/v2.0';
 
 describe('verified global OIDC callback and renewable sessions under forced PostgreSQL RLS', () => {
   beforeAll(async () => {
-    Object.assign(config,{tenancyMode:'pooled',tenancyCloudRequired:true,cloudAccountIdentityEnabled:true,postgresSchema:schema});
+    Object.assign(config,{tenancyMode:'pooled',tenancyCloudRequired:true,cloudAccountIdentityEnabled:true,postgresSchema:schema,accountMessages:testMessages});
     await admin.initialize();
     await admin.query(`CREATE ROLE ${ownerName} LOGIN PASSWORD '${password}' NOSUPERUSER NOBYPASSRLS`);
     await admin.query(`CREATE ROLE ${runtimeName} LOGIN PASSWORD '${password}' NOSUPERUSER NOBYPASSRLS`);
@@ -799,6 +800,37 @@ describe('verified global OIDC callback and renewable sessions under forced Post
       start.mockRestore();
       exchange.mockRestore();
     }
+  });
+
+  it('connects a confirmed provider before organization approval without issuing tenant permissions', async () => {
+    vi.mocked(sendEmailWithConfig).mockResolvedValue({success:true});
+    const browser = request.agent(server);
+    const email = 'connect-before-approval@example.test';
+    const sent = await browser.post('/api/auth/cloud-signup/email/request').send({email});
+    expect(sent.status,sent.body.error).toBe(202);
+    const url = cloudSignupLink(vi.mocked(sendEmailWithConfig).mock.lastCall![4]!);
+    const opened = await browser.get(url.pathname+url.search).expect(302);
+    await browser.post('/api/auth/cloud-signup/email/complete').set(XSRF_HEADER_NAME,opened.get(XSRF_HEADER_NAME)!).send({}).expect(201);
+    const account = (await browser.get('/cloud-probe').expect(200)).body;
+    const listed = await browser.get('/api/auth/me/identity-providers').expect(200);
+    expect(listed.body.providers.some((candidate:{id:string})=>candidate.id===providerId)).toBe(true);
+    const csrf = await browser.get('/api/csrf-token').expect(200);
+    const start = await browser.post('/api/auth/me/identity-providers/'+providerId+'/link')
+      .set('Origin',new URL(config.frontendUrl).origin).set(XSRF_HEADER_NAME, csrf.body.csrfToken).send({confirm:true});
+    expect(start.status,start.body.error).toBe(200);
+    const state = new URL(start.body.authorizationUrl).searchParams.get('state')!;
+    const parsed = parseSignedOidcState(state)!;
+    expect(parsed.accountLink).toMatchObject({userId:account.userId,tenantId:null});
+    expect(parsed.tenantSlug).toBeUndefined();
+    protocol.setTokenClaims({sub:'confirmed-before-approval',email,email_verified:true,nonce:parsed.nonce});
+    const callback = await browser.get('/api/auth/identity/callback').query({state,code:'verified-code'});
+    expect(callback.headers.location).toBe(new URL('/documentation/access?view=account',config.frontendUrl).href);
+    expect((await browser.get('/cloud-probe')).body).toEqual(account);
+    expect((await browser.get('/tenant-only-probe')).status).toBe(401);
+    const returning = await signIn('confirmed-before-approval',email,'/login');
+    expect((await returning.browser.get('/cloud-probe').expect(200)).body).toMatchObject({userId:account.userId,sessionClass:'cloud_account',authenticationMethod:'oidc'});
+    expect((await returning.browser.get('/tenant-only-probe')).status).toBe(401);
+    expect(await runtime.getRepository(ExternalIdentity).find()).toEqual([]);
   });
 
   it('renews an email-link session and binds optional passkey enrollment to that exact session under RLS', async () => {

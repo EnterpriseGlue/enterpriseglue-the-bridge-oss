@@ -10,6 +10,8 @@ import { apiClient } from '../../../shared/api/client'
 import { parseApiError } from '../../../shared/api/apiErrorUtils'
 import { ADMIN_NAV_PLATFORM_PERMISSIONS, hasAnyPlatformPermission } from '../../../shared/auth/permissions'
 import { configuredDocumentationOrigin, documentationAccountLink } from '../../../utils/documentationAccess'
+import { accountEntry } from '../../../enterprise/accountEntry'
+import { AccountConnections } from '../../../shared/components/AccountConnections'
 import { redirectToApi } from '../../../utils/redirect'
 
 export function ProfileDialog({ open, onClose, isMultiTenant, tenantSlug }: {
@@ -154,7 +156,9 @@ export function ProfileDialog({ open, onClose, isMultiTenant, tenantSlug }: {
           {profileHasChanges && <p id="profile-sign-in-draft-help" className="cds--type-body-compact-01" style={{ marginBottom: 'var(--spacing-3)' }}>
             Save your name changes before connecting another sign-in method.
           </p>}
-          {identityProviderLinksQ.isLoading ? (
+          {open && isMultiTenant && !tenantSlug && accountEntry() && user?.isEmailVerified && !user.mustResetPassword
+            ? <AccountConnections key={user.id} disabled={profileHasChanges || profileSaving}/>
+            : identityProviderLinksQ.isLoading ? (
             <InlineLoading description="Loading sign-in methods" />
           ) : identityProviderLinksQ.isError ? (
             <>

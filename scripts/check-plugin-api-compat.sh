@@ -56,9 +56,10 @@ assert_contains "$BACKEND_DTS" "getNotificationTenantResolver" "backend notifica
 
 if [[ "$MODE" == "current" ]]; then
   assert_contains "$PKG_JSON" '"private": false' "non-private plugin-api package"
-  # The optional host-owned Carbon form controls introduce the reviewed 0.6 API line.
+  # The optional account entry contract extends the existing Carbon controls in 0.7.
+  assert_contains "$FRONTEND_DTS" "readonly accountEntry?: AccountEntryV1" "optional account entry contract"
   # Keep this explicit: a future minor must update its compatibility evidence.
-  if ! node ./scripts/check-plugin-api-version.mjs "$PKG_JSON" "0.6.0"; then
+  if ! node ./scripts/check-plugin-api-version.mjs "$PKG_JSON" "0.7.0"; then
     fail=1
   fi
 

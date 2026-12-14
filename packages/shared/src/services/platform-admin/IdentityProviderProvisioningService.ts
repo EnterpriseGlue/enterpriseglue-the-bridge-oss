@@ -51,10 +51,12 @@ interface ReconciliationLeaseFence {
 
 export interface AuthenticatedIdentityLinkContext {
   userId: string;
-  tenantId: string;
+  tenantId: string | null;
 }
 
 function providerMatchesAuthenticatedLinkScope(provider: IdentityProvider, context: AuthenticatedIdentityLinkContext): boolean {
+  if (context.tenantId === null) return provider.tenantId === null && provider.protocol === 'oidc'
+    && config.tenancyMode === 'pooled' && config.tenancyCloudRequired && config.cloudAccountIdentityEnabled;
   if (provider.tenantId === context.tenantId) return true;
   return provider.tenantId === null && config.tenancyMode === 'pooled' && config.cloudAccountIdentityEnabled;
 }
@@ -320,6 +322,9 @@ class IdentityProviderProvisioningService {
           email, emailVerified, authProvider: input.providerType, firstName: input.firstName, lastName: input.lastName,
         })
         : externalIdentity && !recoveredUnlinkedIdentity ? await userRepo.findOneBy({ id: externalIdentity.userId }) : null;
+      if (accountLink?.tenantId === null && (!user?.isEmailVerified || user.mustResetPassword)) {
+        throw new Error('A verified account is required to connect sign-in methods');
+      }
       if (accountLink && !user) throw new Error('Authenticated account is no longer active');
       if (accountLink && user && user.email.trim().toLowerCase() !== email) {
         throw new Error('Identity provider email does not match the authenticated account');

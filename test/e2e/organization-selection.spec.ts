@@ -1,3 +1,4 @@
+import { accountFixture } from './account-entry-fixture'
 import { expect, test, type Page, type Route } from '@playwright/test'
 
 const alpha = {
@@ -11,6 +12,7 @@ const bravo = {
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body })
 
 async function installAccount(page: Page, memberships: Array<typeof alpha & { lastUsed?: boolean; verifiedDomain?: boolean }>, operator = false, current?: typeof alpha) {
+  await accountFixture(page)
   let authenticated = Boolean(current)
   let selected = current
   let documentRequests = 0

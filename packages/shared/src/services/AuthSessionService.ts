@@ -234,7 +234,10 @@ class AuthSessionService {
         ...(input.authenticationMethod ? { authenticationMethod: input.authenticationMethod } : {}),
         ...(input.mfaVerified === true ? { mfaVerified: true } : {}),
         ...(cloudAdministratorMfaVerified ? { cloudAdministratorMfaVerified: true } : {}),
-        ...(input.sessionClass ? { sessionClass: input.sessionClass } : {}),
+        ...(input.sessionClass ? {
+          sessionClass: input.sessionClass,
+          authenticatedAt: source ? Number(persistedSessionInfo(source)?.authenticatedAt ?? source.createdAt) : now,
+        } : {}),
         ...(input.federationSession ? {
           federationSession: {
             subjectId: input.federationSession.subjectId,

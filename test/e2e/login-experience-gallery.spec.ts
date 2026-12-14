@@ -1,3 +1,4 @@
+import { accountFixture } from './account-entry-fixture';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { captureManualScreenshot } from './utils/manualScreenshots';
 import { monitorBrowserDiagnostics } from './utils/browserDiagnostics';
@@ -82,6 +83,7 @@ async function expectDarkSignIn(page: Page) {
 
 test.describe('Login experience screenshot gallery', () => {
   test('uses global work-account sign-in before offering only authenticated organizations @identity-lifecycle', async ({ page }) => {
+    await accountFixture(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     let authenticated = false;
     let selectedTenant: string | null = null;
@@ -243,6 +245,7 @@ test.describe('Login experience screenshot gallery', () => {
   });
 
   test('returning user: the linked method signs in and an unlinked method shows a stable error without reloading @identity-lifecycle', async ({ page }) => {
+    await accountFixture(page);
     const linkRequired = 'Log in with your original method. In the account menu, open Profile and sign-in methods to connect another method.';
     let authenticated = false;
     await page.route('**/api/tenancy/capabilities', (route) => json(route, {
@@ -305,6 +308,7 @@ test.describe('Login experience screenshot gallery', () => {
   });
 
   test('uses the dark shell throughout first-party account access @identity-lifecycle', async ({ page }) => {
+    await accountFixture(page);
     await installUnauthenticatedLogin(page, {
       localPassword: { enabled: true }, providerSelection: 'chooser', autoRedirectProviderId: null,
       providers: [], configurationStatus: 'ready',
@@ -370,7 +374,22 @@ test.describe('Login experience screenshot gallery', () => {
     expect((await password.boundingBox())?.width).toBe(loginAndResetFormWidths.mobile);
   });
 
+  test('keeps self-service registration off without a managed account entry @identity-lifecycle', async ({ page }) => {
+    await installBootstrap(page);
+    const calls: string[] = [];
+    await page.route('**/.well-known/enterpriseglue/runtime-config.json',route=>json(route,{}));
+    await page.route('**/api/auth/cloud-signup/**',route=>{
+      calls.push(route.request().url());
+      return json(route, []);
+    });
+    await page.goto('/signup');
+    await expect(page.getByRole('heading', {name:'Account registration'})).toBeVisible();
+    await expect(page.getByRole('link',{name:'Continue with email'})).toHaveCount(0);
+    expect(calls).toEqual([]);
+  });
+
   test('opens anonymous signup without probing or refreshing a session @identity-lifecycle', async ({ page }) => {
+    await accountFixture(page);
     await installBootstrap(page);
     const diagnostics = monitorBrowserDiagnostics(page);
     const anonymousBootstrapRequests: string[] = [];
