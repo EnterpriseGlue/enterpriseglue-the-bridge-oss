@@ -31,14 +31,13 @@ overrides:
   tar: ^7.5.19
   typeorm: ^0.3.31
   typeorm@0.3.31>@google-cloud/spanner: ^9.1.0
-  tedious@20.0.0>sprintf-js: '-'
+  mssql@12.7.0>tedious: 20.4.1
   undici: ^7.30.1
   vite@7: ^7.3.7
   vitest@4: 4.1.12
   '@vitest/coverage-v8@4': 4.1.12
 
 patchedDependencies:
-  tedious@20.0.0: a3525998cbc92f3644ed90670fd54ebb8372d00cb804f3fcec1dc1083afb9b14
   typeorm@0.3.31: 6fd97564822ac88a2a7b71c09f138a3fe264b0169af85eb5bf7fee473dcfbd4b
 
 importers:
@@ -5305,8 +5304,8 @@ packages:
     resolution: {integrity: sha512-3RTvqKZcK/17jnJ8rMKFXbyNogywTs1z0gVPPwFsJGX46rkmUHOdIaSQ/aVO1rS7nH+soiXiWk7rvUXxndm8Dg==}
     engines: {node: '>=8.0.0'}
 
-  tedious@20.0.0:
-    resolution: {integrity: sha512-bTR0aou0Ghucf0ytvZUJjnKHGKDV8tT57jPYtEkSpfTWFe++4uR1wxJLQ4mh5wlSvAYXzmgBxbI0vaE56qigXw==}
+  tedious@20.4.1:
+    resolution: {integrity: sha512-6PwHbFQMu8Pxqyj8uF/LhteO6O1tT2g+WUs/XQPACVAzaxEpdtJWvpTPGNorljH0ye6wMbOuPaCaN8on4WjGaQ==}
     engines: {node: '>=22'}
 
   teeny-request@11.1.0:
@@ -10067,7 +10066,7 @@ snapshots:
       commander: 11.1.0
       debug: 4.4.3
       tarn: 3.1.2
-      tedious: 20.0.0(patch_hash=a3525998cbc92f3644ed90670fd54ebb8372d00cb804f3fcec1dc1083afb9b14)
+      tedious: 20.4.1
     transitivePeerDependencies:
       - supports-color
 
@@ -10859,7 +10858,7 @@ snapshots:
 
   tarn@3.1.2: {}
 
-  tedious@20.0.0(patch_hash=a3525998cbc92f3644ed90670fd54ebb8372d00cb804f3fcec1dc1083afb9b14):
+  tedious@20.4.1:
     dependencies:
       '@azure/core-auth': 1.11.0
       '@azure/identity': 4.13.2

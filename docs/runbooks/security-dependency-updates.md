@@ -64,14 +64,11 @@ lockfile. Old stores are removed before copying, rather than overlaid. Its
 unchanged migration inventory and signed TypeORM schema-plan checks remain
 mandatory; dependency compatibility must be proved by the bootstrap harness.
 
-The pnpm workspace applies a source patch to Tedious 20.0.0's five diagnostic
-callers and removes that driver's `sprintf-js` dependency. The owned bounded
-formatter implements only its fixed decimal/string/unsigned hexadecimal
-literals, rejecting precision and unbounded padding. Tedious keeps its original
-package identity and SQL Server protocol behavior; no advisory is suppressed.
-The patch is root-workspace composition, not an upstream fix. Consumers of
-standalone npm packages do not automatically inherit pnpm root patches. A
-driver upgrade must revisit this patch and qualify real SQL Server behavior.
+The workspace pins Tedious 20.4.1 through mssql 12.7.0 to address
+GHSA-2mw9-3rwf-qwcg. The driver now formats diagnostics without sprintf-js.
+Verify the native hexadecimal formatter, fixed call widths and real SQL Server
+behavior on upgrades. Standalone npm consumers must verify the driver version
+in their own lockfile because the workspace override applies only here.
 
 The host pins MSAL Node 7.1.0 and redirects Azure Identity 4.13.2's MSAL
 dependency to that same version. Azure Identity's declared range still selects

@@ -33,6 +33,7 @@
     "notes": []
   },
   "security": [
+    "The workspace pins Tedious 20.4.1 for SQL Server to address GHSA-2mw9-3rwf-qwcg. Standalone package consumers should check their own lockfiles.",
     "Template values are HTML-escaped before interpolation. SMTP message composition cannot read local files or fetch URLs."
   ],
   "documentation": [
