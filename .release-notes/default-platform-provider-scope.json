@@ -1,0 +1,57 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "default-platform-provider-scope",
+  "type": "fix",
+  "scope": "identity",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "administrators"
+  ],
+  "summary": "Fixed provider settings access from the dashboard on single-mode installations.",
+  "userImpact": [
+    "Platform administrators can open Identity providers from the default workspace without a tenant permissions error."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "Platform and tenant authorization checks remain in force. Pooled provider requests retain their tenant route."
+  ],
+  "documentation": [
+    "Use the platform Identity providers section to configure single-mode sign-in."
+  ],
+  "knownLimitations": [],
+  "rollback": [
+    "Redeploy the preceding compatible host images."
+  ],
+  "validation": [
+    "HTTP interceptor regression tests cover single and pooled routing for provider settings, secrets and SSO connections."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.26.1",
+      "newVersion": "0.26.2",
+      "impact": "patch"
+    }
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "documentation-maintainers",
+    "pages": [],
+    "reason": "Restores access from the existing settings menu without adding settings or changing setup steps."
+  }
+}

@@ -74,10 +74,13 @@ function isTenantScopedUrl(url: string): boolean {
     return false;
   }
 
-  // Provider administration is platform-scoped on the root settings page in
-  // single mode and tenant-scoped only from a canonical tenant route.
-  if (isIdentityProviderAdminUrl(url) && !window.location.pathname.match(/^\/t\/[^/]+(?:\/|$)/)) {
-    return false;
+  // Single-mode platform settings are also mounted under /t/default.
+  // Never infer platform scope from the slug alone on a pooled installation.
+  if (isIdentityProviderAdminUrl(url)) {
+    const path = window.location.pathname;
+    if (!/^\/t\/[^/]+(?:\/|$)/.test(path)) return false;
+    if (getTenancyCapabilities().mode === 'single'
+      && /^\/t\/default\/admin\/settings(?:\/|$)/.test(path)) return false;
   }
 
   // Check if it's a tenant-scoped API
