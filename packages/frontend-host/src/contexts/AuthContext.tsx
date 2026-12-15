@@ -6,6 +6,7 @@ import { getTenancyCapabilities } from '../services/tenancy';
 import { useActivityMonitor } from '../shared/hooks/useActivityMonitor';
 import { ApiError } from '../shared/api/client';
 import type { User, LoginRequest, LoginResponse, ResetPasswordRequest, ChangePasswordRequest, CurrentUserPermissions } from '../shared/types/auth';
+import { accountPanels } from '../enterprise/accountPanels';
 import { USER_KEY } from '../constants/storageKeys';
 import { advanceBrowserSessionRevision, BrowserSessionChangedError } from '../utils/browserSession.js';
 import { captureRequestSession } from '../utils/httpInterceptor.js';
@@ -536,8 +537,11 @@ export function AuthProvider({ children, initialDashboardSession }: AuthProvider
     );
   }
 
+  const SessionExtension = user && !value.isLoading ? accountPanels()?.session : null;
   return (
     <AuthContext.Provider value={value}>
+      {SessionExtension && user && <SessionExtension key={user.id} accountId={user.id}
+        createdAt={user.createdAt} tenantId={user.session?.tenant.id} />}
       {children}
     </AuthContext.Provider>
   );

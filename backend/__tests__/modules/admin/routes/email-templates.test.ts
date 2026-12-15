@@ -38,7 +38,15 @@ vi.mock('@enterpriseglue/shared/services/platform-admin/PlatformSettingsSectionO
   },
 }));
 
-describe('GET /api/admin/email-platform-name', () => {
+const claim = vi.hoisted(() => vi.fn());
+vi.mock('@enterpriseglue/shared/services/platform-admin/AdminConfigObjectOwnershipService.js', () => ({
+  adminConfigObjectOwnershipService: {
+    listForObjectType: async () => [], findForObject: async () => undefined, claimManualMutation: claim,
+  },
+  adminConfigOwnershipFields: () => ({}),
+}));
+
+describe('email template administration', () => {
   let app: express.Application;
 
   beforeEach(() => {
@@ -49,6 +57,45 @@ describe('GET /api/admin/email-platform-name', () => {
     app.use(errorHandler);
     vi.clearAllMocks();
     (permissionService.hasPermission as unknown as Mock).mockResolvedValue(true);
+  });
+
+  it('keeps the editor, preview and reset on the delivery catalogue', async () => {
+    const row = {id:'sample', type:'invite', name:'Custom', isActive:true, variables:'["inviteUrl"]',
+      subject:'Invitation from {{inviterName}}',
+      htmlTemplate:'<a href="{{inviteUrl}}">Join {{tenantName}}</a>',
+      textTemplate:'Join {{tenantName}} {{inviteUrl}}',
+    };
+    const storage = {
+      getRepository: (entity:unknown) => entity===PlatformSettings
+        ? {findOne:async()=>({emailPlatformName:'Example'})}
+        : {find:async()=>[row],findOne:async()=>row,findOneBy:async()=>row,
+           update:async (_id:unknown,changes:unknown)=>Object.assign(row,changes)},
+    };
+    (getDataSource as Mock).mockResolvedValue({...storage,transaction:(fn:(manager:typeof storage)=>Promise<void>)=>fn(storage)});
+    const endpoint='/api/admin/email-templates/sample';
+    const custom=await request(app).post(endpoint+'/preview').send({variables:{
+      inviteUrl:'https://app.example.test/start?x=1&y=2',inviterName:'Morgan',tenantName:'A & B',
+    }}).expect(200);
+    expect(custom.body).toEqual({subject:'Invitation from Morgan',
+      html:'<a href="https://app.example.test/start?x=1&amp;y=2">Join A &amp; B</a>',
+      text:'Join A & B https://app.example.test/start?x=1&y=2'});
+    await request(app).post(endpoint+'/preview').send({variables:{inviteUrl:'javascript:invalid'}}).expect(400);
+    await request(app).post(endpoint+'/reset').send({}).expect(200);
+    expect(claim).toHaveBeenCalledWith(storage,'email_template','sample');
+    const one=await request(app).get(endpoint).expect(200);
+    const all=await request(app).get('/api/admin/email-templates').expect(200);
+    expect(all.body[0]).toEqual(one.body);
+    expect(one.body.variables).toContain('inviteLink');
+    expect(one.body.htmlTemplate).toContain('class="mail"');
+    const preview=await request(app).post(endpoint+'/preview').send({}).expect(200);
+    expect(preview.body.html).toContain('class="mail"');
+    expect(preview.body.text).toContain('Northwind Labs');
+    expect(preview.body.text).toContain('Order review');
+    expect(JSON.stringify(preview.body)).not.toContain('{{');
+    await request(app).patch(endpoint).send({subject:'Welcome to {{tenantName}}'}).expect(200);
+    expect(claim).toHaveBeenCalledTimes(2);
+    const edited=await request(app).post(endpoint+'/preview').send({}).expect(200);
+    expect(edited.body.subject).toBe('Welcome to Northwind Labs');
   });
 
   it('returns email platform name', async () => {

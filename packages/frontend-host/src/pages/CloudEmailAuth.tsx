@@ -13,12 +13,14 @@ import { parseApiError } from '../shared/api/apiErrorUtils';
 
 type Mode = 'request' | 'register' | 'signin' | 'continue';
 
-export default function CloudEmailAuth() {
+import { methodPresentation } from '../enterprise/accountPanels';
+type EmailView = { embedded?: { documentation: boolean; label: string; beforeSend: () => void }; settings?: boolean };
+export default function CloudEmailAuth({ embedded, settings }: EmailView = {}) {
   const location = useLocation();
   const path = location.pathname;
-  const documentation = isDocumentationIntent(location.search);
+  const documentation = embedded?.documentation ?? isDocumentationIntent(location.search);
   const intentQuery = documentation ? "?intent=documentation" : "";
-  const mode: Mode = path.endsWith('/passkey') ? 'register' : path.endsWith('/signin') ? 'signin'
+  const mode: Mode = settings ? 'continue' : embedded ? 'request' : path.endsWith('/passkey') ? 'register' : path.endsWith('/signin') ? 'signin'
     : path.endsWith('/continue') ? 'continue' : 'request';
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
@@ -30,7 +32,7 @@ export default function CloudEmailAuth() {
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [challengeAttempt, setChallengeAttempt] = useState(0);
   const supported = browserSupportsWebAuthn();
-  useEffect(() => { restoreEmailContinuation(new URLSearchParams(location.search).get('flow'), documentation); }, [location.search, documentation]);
+  useEffect(() => { if (!embedded && !settings) restoreEmailContinuation(new URLSearchParams(location.search).get('flow'), documentation); }, [location.search, documentation, embedded, settings]);
   const challengeUnavailable = useCallback(() => setError('Verification could not load. Reload this page or choose another sign-up method.'), []);
 
   useEffect(() => {
@@ -66,6 +68,7 @@ export default function CloudEmailAuth() {
     setBusy(true);
     setError(null);
     try {
+      embedded?.beforeSend();
       const flow = saveEmailContinuation(documentation);
       await apiClient.post('/api/auth/cloud-signup/email/request', {
         ...(flow ? { flow } : {}),
@@ -109,7 +112,7 @@ export default function CloudEmailAuth() {
     setError(null);
     try {
       await apiClient.post('/api/auth/cloud-signup/email/complete', {});
-      if (supported) setEmailSignedIn(true);
+      if (supported && !methodPresentation()?.offerEnrollmentInSettings) setEmailSignedIn(true);
       else window.location.assign(accountDestination(documentation));
     } catch (failure) {
       const { status, message } = parseApiError(failure);
@@ -130,9 +133,10 @@ export default function CloudEmailAuth() {
       const optionsJSON = await apiClient.post<PublicKeyCredentialCreationOptionsJSON>('/api/auth/cloud-passkey/register/options', {});
       const result = await startRegistration({ optionsJSON });
       await apiClient.post('/api/auth/cloud-passkey/register/complete', result);
+      if (settings) { setEmailSignedIn(true); return; }
       window.location.assign(accountDestination(documentation));
     } catch {
-      setError('We could not add a passkey. You can try again or continue to your account.');
+      setError(settings ? 'Sign in using an email link first, then try again in your account settings.' : 'We could not add a passkey. You can try again or continue to your account.');
     } finally { setBusy(false); }
   }
 
@@ -148,9 +152,15 @@ export default function CloudEmailAuth() {
       : mode === 'signin' ? 'Use the passkey you created for your EnterpriseGlue account.'
         : emailSignedIn ? 'A passkey is optional. Use it to log in with your device or password manager next time.'
           : documentation ? 'Confirm your sign-in to return to the guide.' : 'Confirm your sign-in to continue to EnterpriseGlue.';
-  return <PublicAuthShell layout="grid" title={title} description={description}>
+  if (settings) return supported ? <Stack gap={3}>
+    {emailSignedIn ? <p role="status">Passkey added.</p> :
+      <Button type="button" kind="tertiary" size="sm" disabled={busy} onClick={() => void enrollPasskey()}>Add a passkey</Button>}
+    {error && <p role="alert">{error}</p>}
+  </Stack> : null;
+  const content = (
     <Stack gap={5}>
       {error && <InlineNotification kind="error" lowContrast hideCloseButton title="Could not continue" subtitle={error} />}
+      {embedded && sent && <h2 className="eg-login-grid-subheading">{title}</h2>}
       {mode === 'request' ? sent
         ? <CloudInbox email={email} onChange={() => setSent(false)} />
         : <form onSubmit={(event) => void requestEmail(event)}>
@@ -160,7 +170,7 @@ export default function CloudEmailAuth() {
               {siteKey && <EmailSignupTurnstile key={challengeAttempt} siteKey={siteKey}
                 onToken={setChallengeToken} onError={challengeUnavailable} />}
               <Button type="submit" disabled={busy || siteKey === undefined || (!!siteKey && !challengeToken)}>
-                {busy ? 'Sending…' : 'Continue with email'}
+                {busy ? 'Sending…' : embedded?.label ?? 'Continue with email'}
               </Button>
             </Stack>
           </form>
@@ -181,10 +191,11 @@ export default function CloudEmailAuth() {
               {!options && <Button kind="ghost" onClick={() => void loadOptions()}>Try again</Button>}
               {mode === 'register' && !options && error && <CarbonLink as={Link} to={`/signup/email${intentQuery}`}>Request a new email link</CarbonLink>}
             </>}
-      {!emailSignedIn && <Button as={Link} kind="ghost" to={accountDestination(documentation)}>
+      {!embedded && !emailSignedIn && <Button as={Link} kind="ghost" to={accountDestination(documentation)}>
         Other login methods
       </Button>}
-      {mode === 'request' && !sent && <Button as={Link} kind="ghost" to={`/signup/email/signin${intentQuery}`}>Log in with a passkey</Button>}
+      {!embedded && mode === 'request' && !sent && <Button as={Link} kind="ghost" to={`/signup/email/signin${intentQuery}`}>Log in with a passkey</Button>}
     </Stack>
-  </PublicAuthShell>;
+  );
+  return embedded ? content : <PublicAuthShell layout="grid" title={title} description={description}>{content}</PublicAuthShell>;
 }

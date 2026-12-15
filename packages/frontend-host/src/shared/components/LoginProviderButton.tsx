@@ -24,7 +24,9 @@ export function getLoginProviderBrand(provider: PublicLoginProvider): ProviderBr
   }
 }
 
-export default function LoginProviderButton({ provider, primary, disabled, onClick, accountHints }: {
+export default function LoginProviderButton({ provider, primary, disabled, onClick, accountHints, actionLabel, badge }: {
+  actionLabel?: string | undefined;
+  badge?: string | undefined;
   accountHints?: Readonly<Record<string, string>> | undefined;
   provider: PublicLoginProvider;
   primary: boolean;
@@ -34,10 +36,10 @@ export default function LoginProviderButton({ provider, primary, disabled, onCli
   const brand = getLoginProviderBrand(provider);
   const hintId = useId();
   const hint = brand && accountHints?.[brand];
-  const label = brand === 'microsoft' ? 'Sign in with Microsoft'
+  const label = actionLabel || (brand === 'microsoft' ? 'Sign in with Microsoft'
     : brand === 'google' ? 'Continue with Google'
       : brand === 'apple' ? 'Continue with Apple'
-        : `Continue with ${provider.displayName}`;
+        : `Continue with ${provider.displayName}`);
   const organization = provider.organization?.trim();
   const supporting = organization && organization.toLowerCase() !== provider.displayName.trim().toLowerCase()
     && organization.toLowerCase() !== brand ? organization : null;
@@ -54,6 +56,7 @@ export default function LoginProviderButton({ provider, primary, disabled, onCli
     >
       <img src={brand === 'google' ? googleLogo : brand === 'apple' ? appleLogo : microsoftLogo} alt="" aria-hidden="true" className="eg-login-provider-logo" />
       <span className="eg-login-provider-button__action">{label}</span>
+      {badge && <small style={{ marginInlineStart: 'auto', padding: '2px 8px', borderRadius: '1rem', color: '#0043ce', background: '#d0e2ff' }}>{badge}</small>}
     </button> : <Button
       type="button"
       kind={primary ? 'primary' : 'tertiary'}

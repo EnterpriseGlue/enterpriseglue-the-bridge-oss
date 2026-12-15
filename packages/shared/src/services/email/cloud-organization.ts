@@ -31,9 +31,14 @@ export async function sendCloudOrganizationNotification(input: CloudOrganization
   const review = catalog.reviewPath + '?request=' + message.requestId;
   const { subject, detail, action } = fillMessage(catalog[message.kind], message);
   const links = message.kind === 'review_requested'
-    ? [{ label: catalog.review_requested.action, path: review + '&decision=approve' }, { label: catalog.review_requested.secondary, path: review + '&decision=decline' }]
+    ? [{ label: action, path: review + '&decision=approve' }, { label: catalog.review_requested.secondary, path: review + '&decision=decline' }]
     : [{ label: action, path: message.kind === 'ready' ? '/t/' + message.slug + '/login' : catalog.requestPath + '?request=' + message.requestId }];
   const destinations = links.map(link => ({ label: link.label, url: new URL(link.path, url).href }));
+  const guide = message.kind === 'review_requested' ? undefined : catalog[message.kind].guide;
+  if (guide && config.documentationOrigin) {
+    const docs = new URL(config.documentationOrigin);
+    if (docs.protocol === 'https:') destinations.push({label: guide.label, url: new URL(guide.path, docs.origin).href});
+  }
   const mail = renderCloudEmail({
     subject, detail, actions: destinations,
     facts: message.kind === 'review_requested'

@@ -3,10 +3,19 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import AcceptInvite from '@src/pages/AcceptInvite';
+import AcceptInvite, { invitationDestination } from '@src/pages/AcceptInvite';
 import { apiClient } from '@src/shared/api/client';
 import { redirectToApi, replaceAndReloadToInternalPath } from '@src/utils/redirect';
 vi.mock('@src/utils/redirect', () => ({ redirectToApi: vi.fn(), replaceAndReloadToInternalPath: vi.fn() }));
+
+it('returns a redeemed invitation to its project only when the tenant and project are valid', () => {
+  const invite = { tenantSlug: 'alpha', projectId: 'diagram-1', resourceType: 'project' } as NonNullable<Parameters<typeof invitationDestination>[0]>;
+  expect(invitationDestination(invite, 'alpha')).toBe('/t/alpha/starbase/project/diagram-1');
+  expect(invitationDestination(invite, 'other')).toBe('/t/alpha/');
+  expect(invitationDestination({ ...invite, projectId: '../other' })).toBe('/t/alpha/');
+  expect(invitationDestination({ ...invite, projectId: undefined })).toBe('/t/alpha/');
+  expect(invitationDestination({ ...invite, resourceType: 'tenant' })).toBe('/t/alpha/');
+});
 
 const navigateMock = vi.fn();
 const notifyMock = vi.fn();

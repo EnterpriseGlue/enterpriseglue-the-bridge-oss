@@ -1,4 +1,16 @@
 {
+  "projectInvitation": {
+    "projectId": "project-1",
+    "email": "invitee@example.com",
+    "tenantSlug": "alpha",
+    "resourceType": "project",
+    "resourceName": "Order review",
+    "resourceRole": "viewer",
+    "resourceRoles": ["viewer"],
+    "deliveryMethod": "email",
+    "expiresAt": 1800000000000,
+    "status": "pending"
+  },
   "acknowledgment": {
     "requiresPasswordSet": false,
     "enrollmentMode": "provider",

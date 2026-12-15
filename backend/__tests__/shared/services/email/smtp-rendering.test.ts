@@ -1,3 +1,6 @@
+import {sendPasswordResetEmail} from '@enterpriseglue/shared/services/email/password.js';
+import {sendContactAdminEmail} from '@enterpriseglue/shared/services/email/contact.js';
+import {sendWelcomeEmail} from '@enterpriseglue/shared/services/email/auth.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SendMailOptions, TransportOptions } from 'nodemailer';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
@@ -37,7 +40,9 @@ vi.mock('nodemailer', async (importOriginal) => {
 vi.mock('@enterpriseglue/shared/db/data-source.js', () => ({ getDataSource: vi.fn() }));
 vi.mock('@enterpriseglue/shared/config/index.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@enterpriseglue/shared/config/index.js')>();
-  return { ...actual, config: { ...actual.config, accountMessages: (await import('../../../fixtures/account-messages.js')).testMessages, tenancyCloudRequired: true,
+  return { ...actual, config: { ...actual.config, documentationOrigin:'https://docs.example.test', cloudOrganizationReviewEmail:'review@example.test',
+    accountMessages: ((messages) => ({...messages, ready:{...messages.ready,guide:{path:'/docs/first-project',label:'First project'}}}))(
+      (await import('../../../fixtures/account-messages.js')).testMessages), tenancyCloudRequired: true,
     cloudAccountIdentityEnabled: true, frontendUrl: 'https://app.example.test' } };
 });
 
@@ -73,6 +78,38 @@ describe('transactional emails over SMTP', () => {
         findOneBy: async () => entity === EmailSendConfig ? config : entity === User ? { email: inbox } : entity === Tenant ? { name: organizationName, slug: 'research' } : null,
       }),
     } as never);
+  });
+
+  it('sends consistent welcome, reset and support bodies with no missing fields', async () => {
+    await sendWelcomeEmail({to:inbox,temporaryPassword:'sample<&>'});
+    await sendPasswordResetEmail({to:inbox,resetToken:'one+two'});
+    await sendContactAdminEmail({userEmail:inbox,subject:'Help & support',message:'A < B'});
+    expect(messages).toHaveLength(3);
+    for (const raw of messages) {
+      expect(messageBody(raw,'text/html')).toContain('class="mail"');
+      for (const part of ['text/plain','text/html'] as const)
+        expect(messageBody(raw,part)).not.toMatch(/{{|undefined|localhost|linear-gradient/);
+    }
+    expect(messageBody(messages[0]!,'text/html')).toContain('sample&lt;&amp;&gt;');
+    expect(messageBody(messages[0]!,'text/plain')).toContain('https://app.example.test/login');
+    expect(messageBody(messages[1]!,'text/plain')).toContain('/password-reset?token=one%2Btwo');
+    expect(messageBody(messages[2]!,'text/html')).toContain('A &lt; B');
+  });
+
+  it('keeps approval and decline decisions and addresses distinct', async () => {
+    const requestId='51e4c1fd-08a0-4b13-b944-c7a8db607ef1';
+    const common={schemaName:'cloud-organization-notification',schemaVersion:1,requestId,accountId:'reader',name:organizationName,email:inbox,slug:'research'} as const;
+    await sendCloudOrganizationNotification({...common,kind:'review_requested'});
+    await sendCloudOrganizationNotification({...common,kind:'rejected',reason:'Choose a new name <please>'});
+    expect(messages[0]).toContain('To: review@example.test');
+    expect(messages[1]).toContain('To: '+inbox);
+    for(const decision of ['approve','decline']){
+      const prefix='https://app.example.test/example/review?request='+requestId;
+      expect(messageBody(messages[0]!,'text/plain')).toContain(prefix+'&decision='+decision);
+      expect(messageBody(messages[0]!,'text/html')).toContain(prefix+'&amp;decision='+decision);
+    }
+    expect(messageBody(messages[1]!,'text/html')).toContain('new name &lt;please&gt;');
+    expect(messageBody(messages[1]!,'text/plain')).not.toContain('decision=');
   });
 
   it('renders the signup email with EnterpriseGlue branding and a verification link', async () => {
@@ -114,11 +151,17 @@ describe('transactional emails over SMTP', () => {
     }
     expect(html).toContain(`<a href="${link}"`);
     expect(html).toContain(`>${action}</a>`);
-    expect(html.match(/<a href=/g)).toHaveLength(1);
+    expect([...html.matchAll(/<a href="([^"]+)"/g)].map(match=>match[1])).toEqual(
+      kind === 'ready' ? [link, 'https://docs.example.test/docs/first-project'] : [link],
+    );
     expect(html).toContain('<strong>EnterpriseGlue</strong> Test');
     const plain = messageBody(message, 'text/plain');
     expect(plain).toContain(organizationName);
     expect(plain).toContain(link);
+    if (kind === 'ready') {
+      expect(plain).toContain('https://docs.example.test/docs/first-project');
+      expect(html).toContain('href="https://docs.example.test/docs/first-project"');
+    }
     expect(plain).not.toContain('<p>');
   });
 

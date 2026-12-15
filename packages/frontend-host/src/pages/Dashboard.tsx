@@ -24,7 +24,7 @@ import { configuredDocumentationOrigin } from '../utils/documentationAccess'
 import { fetchList } from '../shared/api/fetchList';
 import { EngineSelector, useEngineSelection } from '../components/EngineSelector'
 import { useAuth } from '../shared/hooks/useAuth'
-import { ExtensionSlot } from '../enterprise/ExtensionSlot'
+import { AccountPanel } from '../enterprise/accountPanels'
 import { canReadDashboard, dashboardContextQuery, dashboardStatsQuery } from '../features/dashboard/dashboardQueries'
 import { EnginePermission, PlatformPermission } from '../shared/auth/permissions'
 import { getTenancyCapabilities } from '../services/tenancy'
@@ -405,13 +405,20 @@ export default function Dashboard() {
           />
         </div>
 
-      {showGettingStarted && (
-        <ExtensionSlot
-          name="dashboard-getting-started"
+      {(showGettingStarted || (tenantSlug && statsQuery.isSuccess)) && (
+        <AccountPanel
+          name="workspace"
           props={{
             tenantSlug,
             needsProject,
             needsEngine,
+            accountId: user?.id,
+            tenantId: user?.session?.tenant.id,
+            firstName: user?.firstName,
+            projectCount: statsQuery.isSuccess ? totalProjects : undefined,
+            diagramCount: statsQuery.isSuccess ? fileTypes.bpmn : undefined,
+            guideUrl: firstProjectGuide.data,
+            openProjects: () => safeNavigate(toTenantPath('/starbase')),
             canCreateProject,
             canConnectProject: evaluateActionSnapshot(permissions, 'project.create.git.create', { type: 'platform' }).allowed,
             canManageTenantSettings,

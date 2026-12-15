@@ -1,3 +1,4 @@
+import { defaultTemplates } from '../services/email/template-catalogue.js';
 import { In, IsNull, MigrationExecutor, QueryRunner, Table, TableColumn, TableIndex } from 'typeorm';
 import type { DataSource } from 'typeorm';
 import { getDataSource, adapter } from './data-source.js';
@@ -1000,60 +1001,17 @@ export async function seedInitialData() {
   // Seed default email templates
   try {
     const emailTemplateRepo = dataSource.getRepository(EmailTemplate);
-    await emailTemplateRepo.upsert([
-      {
-        id: 'tpl-invite',
-        type: 'invite',
-        name: 'User Invitation',
-        subject: "You've been invited to {{platformName}}",
-        htmlTemplate: '<h1>Welcome to {{platformName}}</h1><p>You have been invited by {{inviterName}} to join {{platformName}}.</p><p><a href="{{inviteLink}}">Accept Invitation</a></p><p>This invitation expires in {{expiresIn}}.</p>',
-        textTemplate: 'Welcome to {{platformName}}\n\nYou have been invited by {{inviterName}} to join {{platformName}}.\n\nAccept your invitation: {{inviteLink}}\n\nThis invitation expires in {{expiresIn}}.',
-        variables: '["platformName", "inviterName", "inviteLink", "expiresIn"]',
-        isActive: true,
-        createdAt: now,
-        updatedAt: now,
-      },
-      {
-        id: 'tpl-password-reset',
-        type: 'password_reset',
-        name: 'Password Reset',
-        subject: 'Reset your {{platformName}} password',
-        htmlTemplate: '<h1>Password Reset Request</h1><p>We received a request to reset your password for {{platformName}}.</p><p><a href="{{resetLink}}">Reset Password</a></p><p>If you didn\'t request this, you can safely ignore this email.</p><p>This link expires in {{expiresIn}}.</p>',
-        textTemplate: 'Password Reset Request\n\nWe received a request to reset your password for {{platformName}}.\n\nReset your password: {{resetLink}}\n\nIf you didn\'t request this, you can safely ignore this email.\n\nThis link expires in {{expiresIn}}.',
-        variables: '["platformName", "resetLink", "expiresIn"]',
-        isActive: true,
-        createdAt: now,
-        updatedAt: now,
-      },
-      {
-        id: 'tpl-welcome',
-        type: 'welcome',
-        name: 'Welcome Email',
-        subject: 'Welcome to {{platformName}}!',
-        htmlTemplate: '<h1>Welcome to {{platformName}}!</h1><p>Hi {{userName}},</p><p>Your account has been created successfully.</p><p><a href="{{loginLink}}">Login to get started</a></p>',
-        textTemplate: 'Welcome to {{platformName}}!\n\nHi {{userName}},\n\nYour account has been created successfully.\n\nLogin to get started: {{loginLink}}',
-        variables: '["platformName", "userName", "loginLink"]',
-        isActive: true,
-        createdAt: now,
-        updatedAt: now,
-      },
-      {
-        id: 'tpl-email-verification',
-        type: 'email_verification',
-        name: 'Email Verification',
-        subject: 'Verify your email for {{platformName}}',
-        htmlTemplate: '<h1>Verify Your Email</h1><p>Hi {{userName}},</p><p>Please verify your email address by clicking the link below:</p><p><a href="{{verifyLink}}">Verify Email</a></p><p>This link expires in {{expiresIn}}.</p>',
-        textTemplate: 'Verify Your Email\n\nHi {{userName}},\n\nPlease verify your email address: {{verifyLink}}\n\nThis link expires in {{expiresIn}}.',
-        variables: '["platformName", "userName", "verifyLink", "expiresIn"]',
-        isActive: true,
-        createdAt: now,
-        updatedAt: now,
-      },
-    ], {
-      conflictPaths: ['id'],
-      // Oracle's MERGE change detection compares the HTML and text CLOBs.
-      skipUpdateIfNoValuesChanged: dataSource.options.type !== 'oracle',
-    });
+    // Never replace an administrator's saved template during initialization.
+    const existing = new Set((await emailTemplateRepo.find({ select: ['type'] })).map(row => row.type));
+    for (const [type, id] of Object.entries({
+      invite: 'tpl-invite', password_reset: 'tpl-password-reset', welcome: 'tpl-welcome',
+      email_verification: 'tpl-email-verification',
+    })) {
+      if (existing.has(type) || (type === 'email_verification' && existing.has('verification'))) continue;
+      await emailTemplateRepo.insert({
+        id, type, ...defaultTemplates[type]!, isActive: true, createdAt: now, updatedAt: now,
+      });
+    }
     console.log('  ✅ email_templates seeded');
   } catch (error: any) {
     console.log('  Note: email_templates:', error.message);

@@ -1,6 +1,7 @@
 import { AccountConnections } from '../shared/components/AccountConnections';
 import { accountEntry } from '../enterprise/accountEntry';
-import { useCallback, useEffect, useState } from 'react';
+import { methodPresentation } from '../enterprise/accountPanels';
+import { lazy, Suspense, useRef, useCallback, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Button, InlineLoading, InlineNotification, Stack, TextInput } from '@carbon/react';
 import PublicAuthShell from '../shared/components/PublicAuthShell';
@@ -9,6 +10,7 @@ import { apiClient } from '../shared/api/client';
 import { useAuth } from '../shared/hooks/useAuth';
 import { clearDocumentationRequest, configuredDocumentationOrigin, documentationAccountLink, documentationTitle, getDocumentationRequest } from '../utils/documentationAccess';
 
+const EmailView = lazy(() => import('./CloudEmailAuth'));
 type Provider = { id: string; displayName: string; protocol: 'oidc' | 'saml' };
 export default function DocumentationAccess({ onboardingPath }: { onboardingPath?: string } = {}) {
   const location = useLocation();
@@ -34,6 +36,8 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
     } catch { /* This flag only preserves a view; it grants no access. */ }
   }, [accountView, isAuthenticated]);
   const [request] = useState(() => getDocumentationRequest(location.search));
+  const presentation = methodPresentation();
+  const preferred = accountView ? presentation?.pendingMethod?.() : undefined;
   const guide = accountView ? undefined : documentationTitle(request);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [loadingProviders, setLoadingProviders] = useState(true);
@@ -61,6 +65,13 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
       window.location.assign(callback.toString());
     } catch { setBusy(false); setError('We could not open documentation. Try again, or return to the documentation site to restart sign-in.'); }
   }, [request]);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!presentation?.resumeGuide || opened.current || !request || accountView || isLoading ||
+        !isAuthenticated || user?.isEmailVerified !== true || user.mustResetPassword) return;
+    opened.current = true;
+    void continueToDocumentation();
+  }, [presentation, request, accountView, isLoading, isAuthenticated, user, continueToDocumentation]);
   useEffect(() => {
     if (isLoading || isAuthenticated || (!request && !accountView)) return;
     let active = true;
@@ -83,7 +94,7 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
     : documentationOrigin;
   return <PublicAuthShell layout="grid"
     title={guide ? (isAuthenticated ? guide : 'Sign in to read “' + guide + '”')
-      : isAuthenticated ? (accountView ? 'Your EnterpriseGlue account' : 'Documentation access') : 'Continue to EnterpriseGlue'}
+      : isAuthenticated ? (accountView ? 'Your EnterpriseGlue account' : 'Documentation access') : presentation?.title ?? 'Continue to EnterpriseGlue'}
     description={isAuthenticated || (!request && !accountView) ? undefined
       : guide ? accountEntry()?.guideIntro
         : accountEntry()?.libraryIntro}>
@@ -93,6 +104,14 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
         : isLoading ? <InlineLoading description="Checking your account session…" />
         : isAuthenticated && user?.mustResetPassword ? <Button as={Link} to="/reset-password">Complete required password reset</Button>
         : isAuthenticated && user?.isEmailVerified === false ? <Button as={Link} to="/resend-verification">Verify your email address</Button>
+        : isAuthenticated && preferred && user?.isEmailVerified === true && !user.session?.tenant?.id ? <>
+          <p>Signed in as {user.email}</p>
+          <AccountConnections key={user.id} preferred={preferred} onConnect={presentation?.clearPending} />
+          <Button kind="secondary" onClick={() => {
+            presentation?.clearPending?.();
+            window.location.assign(request ? '/documentation/access' : '/login');
+          }}>Skip for now</Button>
+        </>
         : isAuthenticated && accountView ? <form onSubmit={event => void saveProfile(event)}>
           <Stack gap={5}>
             <p style={{ overflowWrap: 'anywhere' }}>{user?.email}</p>
@@ -102,8 +121,10 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
             <Button type="submit" disabled={busy || (firstName === (user?.firstName || '') && lastName === (user?.lastName || ''))}>{busy ? 'Saving…' : 'Save profile'}</Button>
             {accountEntry() && user?.isEmailVerified === true && !user.session?.tenant?.id && <>
               <h2 className="cds--type-heading-compact-01">Sign-in methods</h2>
+              {presentation?.offerEnrollmentInSettings && <Suspense fallback={null}><EmailView settings /></Suspense>}
               <AccountConnections key={user.id} disabled={busy || firstName !== (user.firstName || '') || lastName !== (user.lastName || '')}/>
             </>}
+            {presentation && <Button type="button" onClick={() => window.location.assign(request ? '/documentation/access' : '/login')}>{request ? 'Continue reading' : 'Open EnterpriseGlue'}</Button>}
             {documentationLink && <Button as="a" href={documentationLink} kind="ghost">Back to documentation</Button>}
             {onboardingPath && hasPlatformPermission?.('platform:tenants:self-create') && <Button as={Link} to={onboardingPath + '?new=1'} kind="tertiary">{accountEntry()?.requestLabel}</Button>}
           </Stack>

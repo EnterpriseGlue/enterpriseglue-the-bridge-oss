@@ -201,6 +201,24 @@ Provider-neutral SSO callbacks are global:
 Tenant-scoped login pages pass tenant context through OAuth `state` or SAML
 `RelayState`; do not register `/api/t/:tenantSlug/...` callback URLs with Entra.
 
+### Transactional message templates
+
+The server uses the same rendering code for administrator previews and delivery.
+Default templates live in `services/email/template-catalogue.ts` in the shared
+package. Initialization inserts missing templates. It preserves saved edits
+and resolves unchanged historical defaults at read time. Reset explicitly
+replaces a saved template. Previews use sample addresses and credentials.
+
+Keep a quoted anchor destination in HTML and include the same URL in plain
+text. The fields `inviteLink`, `loginLink`, `resetLink` and `verifyLink` also
+accept their historical URL names. Missing fields or unusable action links
+select the complete built-in message. Never place a link or a credential in
+a subject. Credential and browser verification messages use dedicated
+renderers where required by the authentication flow.
+
+Run `pnpm --dir backend exec vitest run test/qualification/transactional-email-browser.test.ts`
+for local rendering checks. Use synthetic values for screenshots.
+
 ## Dev launcher behavior
 - `pnpm run dev` defaults to Postgres and can auto-create `.local/docker/env/docker.env` from `infra/docker/env/examples/docker.postgres.env.example`.
 - `pnpm run dev -- --db <db>` uses `.local/docker/env/docker.<db>.env` and auto-creates it from `infra/docker/env/examples/docker.<db>.env.example` if missing.

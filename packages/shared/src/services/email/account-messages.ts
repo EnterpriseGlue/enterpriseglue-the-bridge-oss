@@ -1,18 +1,24 @@
 import { z } from 'zod';
 
-// A deployment supplies plain text. The sender retains control of recipients,
-// origin, link lifetimes, actions, interpolation and HTML escaping.
+// Text only. A deployment may choose help paths within its configured documentation origin.
 const line = z.string().trim().min(1).max(500).regex(/^[^\r\n<>]+$/);
+const plain = line.regex(/^[^{}]+$/);
 const route = z.string().max(128).regex(/^\/[a-z][a-z0-9-]*(?:\/[a-z][a-z0-9-]*)*$/);
-const message = z.strictObject({ subject: line, detail: line, action: line });
+const format = line.refine(text => !/[{}]/.test(text.replace(/\{(name|email)\}/g, '')));
+const message = z.strictObject({ subject: format, detail: format, action: format });
+const withGuide = message.extend({
+  guide: z.strictObject({label: plain, path: z.union([z.literal('/'), route])}).optional(),
+});
 export const accountMessagesSchema = z.strictObject({
-  version: z.literal(1), edition: line.max(50), reviewPath: route, requestPath: route,
-  signIn: line, read: line, readSubject: line, confirm: line.refine(text => text.includes('{minutes}')),
-  existing: message, review_requested: message.extend({ secondary: line }), received: message,
-  approved: message, rejected: message, ready: message, joined: message, declined: message,
+  version: z.literal(1), edition: plain.max(50), reviewPath: route, requestPath: route,
+  signIn: plain, signInSubject: plain.optional(), read: plain, readSubject: plain,
+  confirm: line.refine(text => text.includes('{minutes}') && !/[{}]/.test(text.replace(/\{minutes\}/g, ''))),
+  existing: z.strictObject({subject:plain,detail:plain,action:plain}),
+  review_requested: message.extend({ secondary: plain }), received: withGuide,
+  approved: withGuide, rejected: withGuide, ready: withGuide, joined: message, declined: message,
 }).refine(value => value.requestPath !== value.reviewPath, 'Review and request routes must be distinct');
 
 export function fillMessage(template: z.infer<typeof message>, values: {name: string; email: string}) {
-  const format = (text: string) => text.replace(/\{(name|email)\}/g, (_, key: 'name' | 'email') => values[key]);
-  return {subject: format(template.subject), detail: format(template.detail), action: format(template.action)};
+  const resolve = (text: string) => text.replace(/\{(name|email)\}/g, (_, key: 'name' | 'email') => values[key]);
+  return {subject: resolve(template.subject), detail: resolve(template.detail), action: resolve(template.action)};
 }

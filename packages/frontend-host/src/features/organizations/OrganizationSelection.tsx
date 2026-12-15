@@ -13,6 +13,7 @@ import { safeOrganizationDestination, tenantSlugForPath } from './organizationPa
 type SelectionState = { destination?: string; switchOrganization?: boolean }
 
 import { accountEntry } from '../../enterprise/accountEntry';
+import { methodPresentation } from '../../enterprise/accountPanels';
 export function OrganizationSelection({ onboardingPath }: { onboardingPath?: string }) {
   const { user, logout, hasPlatformPermission, organizationChangedInAnotherTab } = useAuth()
   const { memberships, lastOrganization, openOrganization, transitioning } = useOrganizationSession()
@@ -40,23 +41,31 @@ export function OrganizationSelection({ onboardingPath }: { onboardingPath?: str
   })
   const options = Array.isArray(eligible.data) ? eligible.data : []
   const checkingDomain = Boolean(user?.id && onboardingPath && eligible.isPending)
-  const emptyDestination = canCreate && !options.length && !checkingDomain && !eligible.isError ? onboardingPath
-    : !noAccess && hasPlatformPermission('platform:tenants:view') ? '/admin/tenants' : undefined
+  // A domain suggestion disappears as soon as the join commits. Wait for the
+  // separate membership read before treating an empty list as a new account.
+  const joining = join.isPending || (join.isSuccess && memberships.isFetching)
+  const waitingForMembership = join.data?.state === 'accepted' && !joining &&
+    !memberships.data?.some(item => item.tenantSlug === join.variables?.tenantSlug)
+  const emptyDestination = noAccess || options.length || checkingDomain || eligible.isError ||
+    memberships.isFetching || !join.isIdle ? undefined
+    : canCreate ? onboardingPath : hasPlatformPermission('platform:tenants:view') ? '/admin/tenants' : undefined
   const active = memberships.data?.filter((item) => item.tenantStatus === 'active') ?? []
-  const knownOrganization = !organizationChangedInAnotherTab && !state?.switchOrganization && !noAccess
-    ? membership ?? (!destinationSlug ? (active.find((item) => item.tenantId === user?.session?.tenant.id)
-      ?? active.find((item) => item.verifiedDomain)
+  const matches = active.filter(item => item.verifiedDomain)
+  const promptForSelection = onboardingPath && methodPresentation()?.chooseBetweenMemberships && active.length > 1
+  const knownOrganization = !joining && !organizationChangedInAnotherTab && !state?.switchOrganization && !noAccess
+    ? membership ?? (!destinationSlug && !promptForSelection ? (active.find((item) => item.tenantId === user?.session?.tenant.id)
+      ?? (matches.length === 1 ? matches[0] : undefined)
       ?? (memberships.data?.length === 1 ? active[0] : undefined)) : undefined)
     : undefined
   const autoAttempt = useRef<string | null>(null)
   useEffect(() => {
     const option = options.length === 1 ? options[0] : undefined
-    if (!option || !option.autoAcceptMembers || option.pending || !memberships.data || memberships.data.length || destination || noAccess || state?.switchOrganization) return
+    if (!join.isIdle || memberships.isFetching || !option || !option.autoAcceptMembers || option.pending || !memberships.data || memberships.data.length || destination || noAccess || state?.switchOrganization) return
     const key = user?.id + '/' + option.tenantSlug
     if (autoAttempt.current === key) return
     autoAttempt.current = key
     join.mutate({ ...option, automatic: true })
-  }, [options, memberships.data, destination, noAccess, state?.switchOrganization, user?.id, join])
+  }, [options, memberships.data, memberships.isFetching, destination, noAccess, state?.switchOrganization, user?.id, join])
   const choosingKnown = knownOrganization?.tenantStatus === 'active'
   const lastActive = active.find((item) => item.tenantId === lastOrganization)
   const preloadSlug = !choosingKnown ? lastActive?.tenantSlug : undefined
@@ -94,7 +103,7 @@ export function OrganizationSelection({ onboardingPath }: { onboardingPath?: str
   }
 
   const loading = memberships.isPending || checkingDestination || (!memberships.isError && (
-    (checkingDomain && memberships.data?.length === 0) || (!error && !noAccess && (choosingKnown || Boolean(emptyDestination && memberships.data?.length === 0)))
+    ((checkingDomain || joining) && memberships.data?.length === 0) || (!error && !noAccess && (choosingKnown || Boolean(emptyDestination && memberships.data?.length === 0)))
   ))
 
   return (
@@ -103,7 +112,8 @@ export function OrganizationSelection({ onboardingPath }: { onboardingPath?: str
         : <Stack gap={5} className="eg-organization-picker">
           {user && <p className="cds--type-body-01">{user.email}</p>}
           {organizationChangedInAnotherTab && <InlineNotification kind="info" lowContrast hideCloseButton title="Your organization changed in another tab. Choose an organization to continue." />}
-          {noAccess && <InlineNotification kind="error" lowContrast hideCloseButton title="You don’t have access to that organization" />}
+          {noAccess && <InlineNotification kind="error" lowContrast hideCloseButton title="You don’t have access to that organization"
+            subtitle="Check that you signed in with the invited email address. Ask a member of the team for an invitation or choose an organization below." />}
           {membership && membership.tenantStatus !== 'active' && <InlineNotification kind="warning" lowContrast hideCloseButton title="This organization is currently unavailable" />}
           {error && <InlineNotification kind="error" lowContrast hideCloseButton title={error} />}
           {memberships.isError && <>
@@ -118,6 +128,10 @@ export function OrganizationSelection({ onboardingPath }: { onboardingPath?: str
             {option.pending ? <p role="status">Membership requested</p> : <Button kind="secondary" disabled={join.isPending}
               onClick={() => join.mutate(option)}>{option.autoAcceptMembers ? 'Join ' : 'Request to join '}{option.name}</Button>}
           </div>)}
+          {waitingForMembership && !memberships.isError && <div>
+            <p role="status">You’ve joined. Your organization hasn’t appeared yet.</p>
+            <Button kind="secondary" onClick={() => void memberships.refetch()}>Refresh organizations</Button>
+          </div>}
           {eligible.isError && <Button kind="ghost" onClick={() => void eligible.refetch()}>Check work-email organizations again</Button>}
           <div className="eg-organization-picker-actions">
             {accountEntry() && canCreate && onboardingPath && <Link as={RouterLink} to={onboardingPath + '?new=1'}>{accountEntry()?.requestLabel}</Link>}

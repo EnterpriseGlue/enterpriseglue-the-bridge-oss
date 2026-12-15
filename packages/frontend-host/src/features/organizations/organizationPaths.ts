@@ -9,7 +9,7 @@ export function isOrganizationSelectionPath(pathname: string) {
 }
 
 const pendingDestinationKey = 'eg.organization.destination'
-const pendingDestinationLifetime = 10 * 60_000
+const pendingDestinationLifetime = 15 * 60_000
 
 export function tenantSlugForPath(path: string): string | undefined {
   return /^\/t\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\/|$)/.exec(path)?.[1]

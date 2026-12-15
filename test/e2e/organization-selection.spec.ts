@@ -480,6 +480,64 @@ test.describe('Cloud organization selection @organization-selection @identity-li
     await expect(page.getByRole('link', { name: /other-organization/ })).toHaveCount(0)
   })
 
+  test('keeps an inaccessible deep link visible when there are no memberships', async ({ page }) => {
+    const session = await installAccount(page, [])
+    await signIn(page, '/t/other-organization/starbase/project/not-mine')
+    await expect(picker(page)).toBeVisible()
+    await expect(page.getByText('You don’t have access to that organization')).toBeVisible()
+    await expect(page.getByText(/Ask a member of the team for an invitation/)).toBeVisible()
+    expect(session.switches).toEqual([])
+  })
+
+  test('uses the single authorized domain match and rechecks membership before opening it', async ({ page }) => {
+    const memberships: typeof alpha[] = []
+    const session = await installAccount(page, memberships)
+    const releaseMembership = Promise.withResolvers<void>()
+    const refreshedOptions = Promise.withResolvers<void>()
+    await page.route('**/api/auth/my-tenants*', async route => {
+      if (memberships.length) await releaseMembership.promise
+      await route.fallback()
+    })
+    const joins: unknown[] = []
+    await page.route('**/api/auth/work-domain-organizations', route => {
+      if (route.request().method() === 'POST') {
+        joins.push(route.request().postDataJSON())
+        memberships.push(alpha)
+        return json(route, { state: 'accepted' })
+      }
+      if (memberships.length) refreshedOptions.resolve()
+      return json(route, memberships.length ? [] : [
+        { tenantSlug: alpha.tenantSlug, name: alpha.tenantName, autoAcceptMembers: true, pending: false },
+      ])
+    })
+    await signIn(page)
+    await refreshedOptions.promise
+    try {
+      await expect(page.getByRole('status', {name:'Finding your organization'})).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Create your organization' })).toHaveCount(0)
+    } finally { releaseMembership.resolve() }
+    await expect(dashboard(page)).toBeVisible()
+    await expect(page).toHaveURL(/\/t\/northwind\/$/)
+    expect(joins).toEqual([{ tenantSlug: 'northwind', automatic: true }])
+    expect(session.switches).toEqual(['northwind'])
+  })
+
+  test('offers multiple matching teams without choosing or joining one implicitly', async ({ page }) => {
+    const session = await installAccount(page, [])
+    const joins: unknown[] = []
+    await page.route('**/api/auth/work-domain-organizations', route => {
+      if (route.request().method() === 'POST') joins.push(route.request().postDataJSON())
+      return json(route, [alpha, bravo].map(team => ({
+        tenantSlug: team.tenantSlug, name: team.tenantName, autoAcceptMembers: team === alpha, pending: false,
+      })))
+    })
+    await signIn(page)
+    await expect(page.getByRole('button', { name: 'Join Northwind' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Request to join Westmere' })).toBeVisible()
+    expect(joins).toEqual([])
+    expect(session.switches).toEqual([])
+  })
+
   test('opens a newly approved organization while the empty membership list is still cached', async ({ page }) => {
     const memberships: typeof alpha[] = []
     const session = await installAccount(page, memberships)
@@ -508,6 +566,13 @@ test.describe('Cloud organization selection @organization-selection @identity-li
     await expect(page).toHaveURL(/\/t\/westmere\/$/)
     await expect(dashboard(page)).toBeVisible()
     await expect(picker(page)).toHaveCount(0)
+  })
+
+  test('asks the user to choose when two memberships match the same verified domain', async ({page}) => {
+    const session = await installAccount(page, [{...alpha, verifiedDomain:true}, {...bravo, verifiedDomain:true}])
+    await signIn(page)
+    await expect(picker(page)).toBeVisible()
+    expect(session.switches).toEqual([])
   })
 
   test('shows provisioning and suspended memberships without actionable links', async ({ page }) => {

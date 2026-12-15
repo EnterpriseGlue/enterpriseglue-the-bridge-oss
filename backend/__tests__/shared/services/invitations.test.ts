@@ -1,3 +1,4 @@
+import { Tenant } from '@enterpriseglue/shared/infrastructure/persistence/entities/Tenant.js';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { createHash } from 'crypto';
 import { InvitationService } from '@enterpriseglue/shared/services/invitations.js';
@@ -138,6 +139,7 @@ describe('InvitationService', () => {
 
     (getDataSource as unknown as Mock).mockResolvedValue({
       getRepository: (entity: unknown) => {
+        if (entity === Tenant) return { findOne: async () => ({name:'Northwind Labs'}) };
         if (entity === Invitation) return invitationRepo;
         if (entity === User) return userRepo;
         if (entity === AuthzGroupMembership) return membershipRepo;
@@ -194,6 +196,18 @@ describe('InvitationService', () => {
     expect(result.inviteUrl).toContain('/t/default/invite/');
   });
 
+  it.each(['engine', 'project'] as const)('uses the organization name distinct from the %s', async resourceType => {
+    invitationRepo.findOneByOrFail.mockResolvedValue({id:'inv-resource'});
+    vi.mocked(sendInvitationEmail).mockResolvedValue({success:true});
+    await service.createInvitation({
+      userId:'user-1', email:'member@example.test', tenantSlug:'northwind', resourceType,
+      resourceId:'r1', resourceName:'Order review', createdByUserId:'admin', invitedByName:'Morgan', deliveryMethod:'email',
+    });
+    expect(sendInvitationEmail).toHaveBeenCalledWith(expect.objectContaining({
+      tenantName:'Northwind Labs', resourceType, resourceName:'Order review',
+    }));
+  });
+
   it('creates an email invitation without exposing an OTP in the email payload or response', async () => {
     (generatePassword as unknown as Mock).mockReturnValue('EmailOtpShouldStayHidden123!');
     (hashPassword as unknown as Mock).mockResolvedValue('otp-hash');
@@ -223,6 +237,16 @@ describe('InvitationService', () => {
     }));
   });
 
+  it('returns an active project target only for project invitations', async () => {
+    const active = { email:'invitee@example.com', resourceId:'target-id', tenantSlug:'default',
+      resourceName:'Resource', resourceRole:'viewer', resourceRolesJson:'["viewer"]', deliveryMethod:'email',
+      expiresAt:String(now + 60000), status:'pending', revokedAt:null, completedAt:null };
+    invitationRepo.findOneBy.mockResolvedValueOnce({ ...active, resourceType:'project' })
+      .mockResolvedValueOnce({ ...active, resourceType:'engine' });
+    await expect(service.getInvitationInfo('project-invite')).resolves.toMatchObject({projectId:'target-id'});
+    await expect(service.getInvitationInfo('engine-invite')).resolves.not.toHaveProperty('projectId');
+  });
+
   it('reports expired invitations when fetching info', async () => {
     invitationRepo.findOneBy.mockResolvedValue({
       id: 'inv-1',
@@ -233,6 +257,7 @@ describe('InvitationService', () => {
       resourceRole: 'viewer',
       resourceRolesJson: JSON.stringify(['viewer']),
       deliveryMethod: 'email',
+      resourceId: 'target-id',
       // PostgreSQL exposes bigint columns as strings even though the entity
       // property is typed as a number.
       expiresAt: String(now - 1),
@@ -242,6 +267,7 @@ describe('InvitationService', () => {
       inviteTokenHash: hashToken('invite-token'),
     });
 
+    await expect(service.getInvitationInfo('invite-token')).resolves.not.toHaveProperty('projectId');
     await expect(service.getInvitationInfo('invite-token')).resolves.toEqual(expect.objectContaining({
       email: 'invitee@example.com',
       deliveryMethod: 'email',
