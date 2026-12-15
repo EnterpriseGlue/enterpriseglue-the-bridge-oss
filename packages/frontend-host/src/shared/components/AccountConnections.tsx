@@ -8,7 +8,7 @@ type Provider = AuthenticatedIdentityProviderLinks['providers'][number];
 
 // Account-level providers are deliberately independent of tenant federation.
 // A confirmation never supplies the target user, tenant, email or return URL.
-export function AccountConnections({disabled = false}: {disabled?: boolean}) {
+export function AccountConnections({disabled = false, preferred, onConnect}: {disabled?: boolean; preferred?: string; onConnect?: (() => void) | undefined}) {
   const [providers, setProviders] = useState<Provider[]>();
   const [selected, setSelected] = useState<Provider>();
   const [error, setError] = useState('');
@@ -19,10 +19,13 @@ export function AccountConnections({disabled = false}: {disabled?: boolean}) {
     setError('');
     void apiClient.get('/api/auth/me/identity-providers').then(value => {
       const result = AuthenticatedIdentityProviderLinksSchema.parse(value);
-      if (current) setProviders(result.providers);
+      if (current) {
+        setProviders(result.providers);
+        if (preferred) setSelected(result.providers.find(item => item.id === preferred && !item.linked));
+      }
     }).catch(() => { if (current) setError('We couldn’t load sign-in methods. Try again.'); });
     return () => { current = false; };
-  },[attempt]);
+  },[attempt, preferred]);
 
   async function connect(provider: Provider) {
     if (busy || disabled) return;
@@ -33,6 +36,7 @@ export function AccountConnections({disabled = false}: {disabled?: boolean}) {
       const result = await apiClient.post<{authorizationUrl: string}>(path, {confirm: true});
       const destination = new URL(result.authorizationUrl);
       if (destination.protocol !== 'https:' || destination.username || destination.password) throw Error();
+      onConnect?.();
       window.location.assign(destination.href);
     } catch (failure) {
       setBusy(false);

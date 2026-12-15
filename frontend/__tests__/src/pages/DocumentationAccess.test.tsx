@@ -2,6 +2,7 @@ import '../account-entry-fixture';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { installAccountPanels } from '@src/enterprise/accountPanels';
 import DocumentationAccess from '@src/pages/DocumentationAccess';
 import Signup from '@src/pages/Signup';
 import CloudEmailAuth from '@src/pages/CloudEmailAuth';
@@ -21,6 +22,40 @@ const auth = vi.mocked(useAuth, { partial: true });
 const browserRequest = `?state=${'s'.repeat(43)}&challenge=${'c'.repeat(43)}`;
 beforeEach(() => { vi.clearAllMocks(); sessionStorage.clear(); vi.mocked(apiClient.get).mockResolvedValue([{ id: 'google', displayName: 'Google', protocol: 'oidc' }]); vi.mocked(apiClient.post).mockResolvedValue({}); auth.mockReturnValue({ isAuthenticated: false, isLoading: false }); });
 describe('documentation-only account entry', () => {
+  it('only offers a suggested method from the signed-in provider list and still requires confirmation', async () => {
+    const methodHint = Object.assign(() => null, { presentation: {
+      title: 'Entry', emailLabel: 'Email', alternateLabel: 'Other', recoveryTitle: 'Confirm', passkeyLabel: 'Key',
+      providerLabel: (name: string) => name, pendingMethod: () => 'work',
+    } });
+    installAccountPanels({ methodHint });
+    try {
+      auth.mockReturnValue({ isAuthenticated: true, isLoading: false, user: reader });
+      vi.mocked(apiClient.get).mockResolvedValue({
+        providers: [{id:'work', displayName:'Work account', protocol:'oidc', linked:false, organization:null}],
+      });
+      render(<MemoryRouter initialEntries={['/documentation/access?view=account']}><DocumentationAccess /></MemoryRouter>);
+      const confirm = await screen.findByRole('button', {name:'Confirm and continue'});
+      expect(apiClient.post).not.toHaveBeenCalled();
+      await userEvent.click(confirm);
+      expect(apiClient.post).toHaveBeenCalledExactlyOnceWith('/api/auth/me/identity-providers/work/link', {confirm:true});
+    } finally { installAccountPanels(undefined); }
+  });
+
+  it('resumes a verified reader’s requested guide once and offers retry if the grant fails', async () => {
+    const methodHint = Object.assign(() => null, { presentation: {
+      title: 'Entry', emailLabel: 'Email', alternateLabel: 'Other', recoveryTitle: 'Confirm', passkeyLabel: 'Key',
+      providerLabel: (name: string) => name, resumeGuide: true,
+    } });
+    installAccountPanels({ methodHint });
+    try {
+      auth.mockReturnValue({ isAuthenticated: true, isLoading: false, user: reader });
+      vi.mocked(apiClient.post).mockRejectedValueOnce(new Error('offline'));
+      render(<MemoryRouter initialEntries={['/documentation/access' + browserRequest]}><DocumentationAccess /></MemoryRouter>);
+      await screen.findByText(/could not open documentation/i);
+      expect(apiClient.post).toHaveBeenCalledExactlyOnceWith('/api/auth/documentation/grant', {state:'s'.repeat(43), challenge:'c'.repeat(43)});
+      expect(screen.getByRole('button', {name:'Continue reading'})).toBeEnabled();
+    } finally { installAccountPanels(undefined); }
+  });
   it('lets a verified reader confirm a provider without submitting a profile or requesting a tenant', async () => {
     const user = userEvent.setup();
     auth.mockReturnValue({ isAuthenticated: true, isLoading: false, user: reader });

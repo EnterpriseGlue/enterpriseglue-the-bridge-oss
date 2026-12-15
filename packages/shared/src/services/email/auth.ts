@@ -1,13 +1,8 @@
-import { logger } from '@enterpriseglue/shared/utils/logger.js';
+import { config } from '@enterpriseglue/shared/config/index.js';
+import { renderAccountMail } from './account-mail.js';
+import { getActiveTemplateByType, getPlatformName } from './utils.js';
 import { sendEmailWithConfig } from './config.js';
-import { renderCloudEmail, unexpectedSignIn } from './cloud-template.js';
-import { MICROSOFT_SIGN_IN_MINUTES } from '../../schemas/auth/cloud-link-lifetimes.js';
-import {
-  getWelcomeEmailHtml,
-  getWelcomeEmailText,
-  getVerificationEmailHtml,
-  getVerificationEmailText,
-} from './default-templates.js';
+import { renderMicrosoftVerification } from './cloud-template.js';
 
 export interface WelcomeEmailParams {
   to: string;
@@ -21,23 +16,11 @@ export interface WelcomeEmailParams {
  * Send welcome email to new user with temporary password
  */
 export async function sendWelcomeEmail(params: WelcomeEmailParams): Promise<{ success: boolean; error?: string }> {
-  const { to, firstName, temporaryPassword, loginUrl = 'http://localhost:5173/login', tenantId } = params;
-
-  const result = await sendEmailWithConfig(
-    tenantId,
-    to,
-    'Welcome to EnterpriseGlue - Your Account Details',
-    getWelcomeEmailHtml({ to, firstName, temporaryPassword, loginUrl }),
-    getWelcomeEmailText({ to, firstName, temporaryPassword, loginUrl }),
-  );
-
-  if (result.success) {
-    logger.info(`✅ Welcome email sent to ${to}`);
-  } else {
-    logger.error(`❌ Failed to send welcome email to ${to}: ${result.error}`);
-  }
-
-  return result;
+  const { to, firstName, temporaryPassword, loginUrl, tenantId } = params;
+  const url = loginUrl || new URL('/login', config.frontendUrl).href;
+  const mail = renderAccountMail('welcome', {to, firstName, temporaryPassword, url, platformName: await getPlatformName()},
+    await getActiveTemplateByType('welcome'));
+  return sendEmailWithConfig(tenantId, to, mail.subject, mail.html, mail.text);
 }
 
 export interface VerificationEmailParams {
@@ -54,29 +37,12 @@ export interface VerificationEmailParams {
 export async function sendVerificationEmail(params: VerificationEmailParams): Promise<{ success: boolean; error?: string }> {
   const { to, firstName, verificationUrl, tenantId } = params;
   if (params.purpose === 'cloud-microsoft') {
-    const mail = renderCloudEmail({
-      subject: 'Finish Microsoft sign-in',
-      detail: 'Open this link in the same browser you used to sign in with Microsoft. You have ' +
-        MICROSOFT_SIGN_IN_MINUTES + ' minutes from the start of Microsoft verification. If time runs out, sign in with Microsoft again.',
-      actions: [{ label: 'Verify email address', url: verificationUrl }],
-      note: unexpectedSignIn,
-    });
+    const mail = renderMicrosoftVerification(verificationUrl);
     return sendEmailWithConfig(tenantId, to, mail.subject, mail.html, mail.text);
   }
 
-  const result = await sendEmailWithConfig(
-    tenantId,
-    to,
-    'Verify Your Email - EnterpriseGlue',
-    getVerificationEmailHtml({ firstName, verificationUrl }),
-    getVerificationEmailText({ firstName, verificationUrl }),
-  );
-
-  if (result.success) {
-    logger.info(`✅ Verification email sent to ${to}`);
-  } else {
-    logger.error(`❌ Failed to send verification email to ${to}: ${result.error}`);
-  }
-
-  return result;
+  const mail = renderAccountMail('email_verification', {
+    to, firstName, url: verificationUrl, platformName: await getPlatformName(),
+  }, await getActiveTemplateByType('email_verification'));
+  return sendEmailWithConfig(tenantId, to, mail.subject, mail.html, mail.text);
 }

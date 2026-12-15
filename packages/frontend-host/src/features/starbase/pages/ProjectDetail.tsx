@@ -1,5 +1,6 @@
 import React from 'react'
 import { useParams, useLocation, useSearchParams } from 'react-router-dom'
+import { AccountPanel } from '../../../enterprise/accountPanels'
 import { useTenantNavigate } from '../../../shared/hooks/useTenantNavigate'
 import { sanitizePathParam } from '../../../shared/utils/sanitize'
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
@@ -1526,6 +1527,29 @@ export default function ProjectDetail() {
     finally { operation.finish(); }
   }
 
+  const creatingFromTemplate = React.useRef(false)
+  async function createFromTemplate(name: string, xml: string) {
+    if (!canCreateFiles || !projectId || busy || creatingFromTemplate.current || folderId || !name.trim() || !xml.trim()) return
+    const scope = viewAuthority
+    creatingFromTemplate.current = true
+    setBusy(true)
+    try {
+      const file = await filesApi.create(projectId, { name, type: 'bpmn', folderId: null, xml })
+      await queryClient.invalidateQueries({ queryKey: ['contents', projectId] })
+      if (activeTemplateScope.current === scope && file?.id) tenantNavigate('/starbase/editor/' + encodeURIComponent(file.id))
+    } catch (error) {
+      if (activeTemplateScope.current === scope) showToast({ kind: 'error', title: 'Could not create diagram', subtitle: parseApiError(error, 'Try again.').message })
+    } finally {
+      creatingFromTemplate.current = false
+      setBusy(false)
+    }
+  }
+  const activeTemplateScope = React.useRef(viewAuthority)
+  React.useLayoutEffect(() => {
+    activeTemplateScope.current = viewAuthority
+    return () => { activeTemplateScope.current = '' }
+  }, [viewAuthority])
+
   async function submitCreateFile() {
     if (!canCreateFiles) return
     if (!projectId) return
@@ -1681,6 +1705,17 @@ export default function ProjectDetail() {
           />
         )}
 
+        {contentsQ.isSuccess && !folderId && projectId && user && (
+          <AccountPanel name="project" props={{
+            accountId: user.id, tenantId: user.session?.tenant.id, projectId, busy,
+            diagramCount: contentsQ.data.files.filter(file => file.type === 'bpmn').length,
+            memberCount: membersQ.isSuccess && canViewMembers ? activeMembers.length : undefined,
+            pendingCount: membersQ.isSuccess && canViewMembers ? pendingInvites.length : undefined,
+            createFromTemplate: canCreateFiles ? createFromTemplate : undefined,
+            createBlank: canCreateFiles ? () => createFileModal.openModal('bpmn') : undefined,
+            openMembers: canViewMembers && canOpenAddMember ? openProjectMembers : undefined,
+          }} />
+        )}
         {!contentsQ.isLoading && !contentsQ.isError && (
           <StarbaseTableShell>
             <ProjectContentsTable

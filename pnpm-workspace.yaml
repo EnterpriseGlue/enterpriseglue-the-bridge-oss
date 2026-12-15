@@ -36,7 +36,7 @@ overrides:
   # Pinned TypeORM peer metadata predates the Spanner 9 SDK. Qualified by the
   # Spanner database matrix and the actual dependency/capped-baggage regressions.
   'typeorm@0.3.31>@google-cloud/spanner': ^9.1.0
-  'tedious@20.0.0>sprintf-js': '-'
+  'mssql@12.7.0>tedious': 20.4.1
   undici: ^7.30.1
   'vite@7': ^7.3.7
   'vitest@4': 4.1.12
@@ -78,5 +78,4 @@ allowBuilds:
   oracledb: true
   protobufjs: true
 patchedDependencies:
-  tedious@20.0.0: patches/tedious@20.0.0.patch
   typeorm@0.3.31: patches/typeorm@0.3.31.patch

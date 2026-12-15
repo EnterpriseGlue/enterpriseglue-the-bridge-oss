@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ProjectDetail, { formatProjectInheritedRoleAssignmentSourceLineage, formatProjectRoleAssignmentSourceLineage } from '@src/features/starbase/pages/ProjectDetail'
+import { installAccountPanels } from '@src/enterprise/accountPanels'
 import { apiClient } from '@src/shared/api/client'
 
 let projectFileName = 'Alpha.bpmn'
@@ -170,6 +171,28 @@ function renderWithProviders() {
 }
 
 describe('ProjectDetail', () => {
+  it('only offers authorized template creation and ignores a second submit while saving', async () => {
+    installAccountPanels({ project: ({ createFromTemplate }) => {
+      if (typeof createFromTemplate !== 'function') return <span>Read-only project</span>
+      return <button onClick={() => {
+        void createFromTemplate('Diagram', '<definitions/>')
+        void createFromTemplate('Diagram', '<definitions/>')
+      }}>Create from template</button>
+    } })
+    try {
+      const view = renderWithProviders()
+      expect(await screen.findByText('Read-only project')).toBeVisible()
+      expect(screen.queryByText('Create from template')).toBeNull()
+      authMocks.hasProjectPermission.mockReturnValue(true)
+      vi.mocked(apiClient.post).mockResolvedValue({ id: 'template-file' })
+      view.rerender(view.tree())
+      await userEvent.click(await screen.findByText('Create from template'))
+      expect(apiClient.post).toHaveBeenCalledTimes(1)
+      expect(apiClient.post).toHaveBeenCalledWith('/starbase-api/projects/project-1/files',
+        { name: 'Diagram', type: 'bpmn', folderId: null, xml: '<definitions/>' })
+    } finally { installAccountPanels(undefined) }
+  })
+
   it('wires the real upload controller from project contents to a canonical file creation request', async () => {
     authMocks.projectId = '11111111-1111-4111-8111-111111111111';
     authMocks.hasProjectPermission.mockReturnValue(true);

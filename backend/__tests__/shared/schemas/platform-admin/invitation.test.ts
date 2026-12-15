@@ -36,6 +36,7 @@ describe('generic invitation contracts', () => {
     // OpenAPI initializes Zod's extension before loading its schema graph.
     const { PublicLoginMethodsResponseSchema } = await import('@enterpriseglue/shared/schemas/platform-admin/authz.js');
     const example = JSON.parse(readFileSync(new URL('../../../../test/fixtures/public-api/invitation-enrollment.json', import.meta.url), 'utf8'));
+    expect(InvitationInfoSchema.parse(example.projectInvitation)).toEqual(example.projectInvitation);
     expect(InvitationOnboardingResponseSchema.parse(example.acknowledgment)).toEqual(example.acknowledgment);
     expect(PublicLoginMethodsResponseSchema.parse(example.methods)).toEqual(example.methods);
   });
@@ -114,8 +115,12 @@ describe('generic invitation contracts', () => {
     });
     expect(invitationInfo).toMatchObject({
       type: 'object',
-      properties: { status: { type: 'string', enum: ['pending', 'expired', 'onboarding'] } },
+      properties: {
+        status: { type: 'string', enum: ['pending', 'expired', 'onboarding'] },
+        projectId: { type: 'string', minLength: 1, maxLength: 255 },
+      },
     });
+    expect(invitationInfo).not.toMatchObject({ required: expect.arrayContaining(['projectId']) });
     expect(otp?.requestBody?.content?.['application/json']?.schema).toMatchObject({
       type: 'object',
       properties: { oneTimePassword: { type: 'string', minLength: 1 } },

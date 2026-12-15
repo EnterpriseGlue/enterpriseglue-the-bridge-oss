@@ -1,3 +1,4 @@
+import { validateAccountPanels, installAccountPanels } from './accountPanels';
 import { installAccountEntry, validateAccountEntry } from './accountEntry';
 import type {
   TrustedSystemFrontendModuleDescriptorV1,
@@ -21,6 +22,8 @@ export async function loadTrustedSystemFrontendModules(
   loader: ModuleLoader = loadModuleScript,
 ): Promise<{ activeOwnerIds: string[]; failures: Array<{ ownerId: string; code: string }> }> {
   installAccountEntry(undefined);
+  installAccountPanels(undefined);
+  let panels: ReturnType<typeof validateAccountPanels>;
   let entry: TrustedSystemFrontendModuleV1['accountEntry'];
   const validated = validateTrustedSystemModuleDescriptors(descriptors);
   const activeOwnerIds: string[] = [];
@@ -35,7 +38,10 @@ export async function loadTrustedSystemFrontendModules(
       if (candidate !== undefined && (!descriptor.required || entry)) throw new Error('system_account_owner_invalid');
       const validatedEntry = candidate === undefined ? undefined : validateAccountEntry(candidate);
       const plugin = await module.activate(createFrontendPluginContext());
+      const candidatePanels = validateAccountPanels(plugin);
+      if (candidatePanels && !validatedEntry) throw new Error('system_account_panels_owner_invalid');
       registerFrontendPlugin(descriptor.ownerId, plugin, false);
+      if (candidatePanels) panels = candidatePanels;
       if (validatedEntry) entry = validatedEntry;
       activeOwnerIds.push(descriptor.ownerId);
     } catch {
@@ -45,6 +51,7 @@ export async function loadTrustedSystemFrontendModules(
     }
   }
   installAccountEntry(entry);
+  installAccountPanels(panels);
   return { activeOwnerIds, failures };
 }
 

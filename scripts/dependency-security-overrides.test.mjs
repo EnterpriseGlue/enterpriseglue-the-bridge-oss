@@ -304,47 +304,33 @@ test('Tedious Azure Identity propagates credential refusal without a fallback or
 test('the SQL Server driver retains its real package identity and no longer loads sprintf-js', async () => {
   const lock = await readFile(new URL('pnpm-lock.yaml', root), 'utf8')
   assert.doesNotMatch(lock, /^ {2}sprintf-js@/m)
-  assert.equal(tediousRequire('../package.json').version, '20.0.0')
+  assert.equal(tediousRequire('../package.json').version, '20.4.1')
+  assert.equal(tediousRequire('../package.json').dependencies['sprintf-js'], undefined)
   for (const name of ['value-parser', 'packet', 'login7-payload', 'metadata-parser', 'prelogin-payload']) {
-    const source = await readFile(tediousRequire.resolve(`./${name}.js`), 'utf8')
-    assert.doesNotMatch(source, /require\(["']sprintf-js["']\)/)
-    assert.match(source, /require\(["']\.\/bounded-format["']\)/)
+    const source = await readFile(tediousRequire.resolve('./' + name + '.js'), 'utf8')
+    assert.doesNotMatch(source, /require\(["'](?:sprintf-js|\.\/bounded-format)["']\)/)
   }
   assert.throws(() => tediousRequire('sprintf-js'), { code: 'MODULE_NOT_FOUND' })
 })
 
-test('bounded driver diagnostics preserve decimal, string and unsigned zero-padded hexadecimal output', () => {
-  const { sprintf } = tediousRequire('./bounded-format.js')
-  assert.equal(sprintf('type:0x%02X(%s), length:0x%04X', 4, 'RESPONSE', 42), 'type:0x04(RESPONSE), length:0x002A')
-  assert.equal(sprintf('TDS:0x%08X, ClientTimezone:%d', 1946157060, -60), 'TDS:0x74000004, ClientTimezone:-60')
-  assert.equal(sprintf('%08X %04X %02X', -1, 65536, 255), 'FFFFFFFF 10000 FF')
-  assert.equal(sprintf('Unrecognised type %s', '%.999999999f'), 'Unrecognised type %.999999999f')
-  assert.equal(sprintf('100%%'), '100%')
+test('native SQL Server diagnostics retain unsigned, padded hexadecimal output', () => {
+  const { formatHex } = tediousRequire('./format-hex.js')
+  assert.equal(formatHex(1946157060, 8), '74000004')
+  assert.equal(formatHex(-1, 8), 'FFFFFFFF')
+  assert.equal(formatHex(65536, 4), '10000')
+  assert.equal(formatHex(255, 2), 'FF')
+  assert.equal(formatHex(1, 8), '00000001')
 })
 
-test('bounded driver diagnostics reject precision, unsupported padding and malformed formats before allocation', () => {
-  const { sprintf } = tediousRequire('./bounded-format.js')
-  for (const format of ['%.101f', '%.999999999e', '%.0g', '%999999999s', '%09X', '%*s', '%(name)s', '%']) {
-    assert.throws(() => sprintf(format, 1), /Unsupported Tedious diagnostic format/)
-  }
-  assert.throws(() => sprintf('x'.repeat(4097)), /Unsupported/)
-  assert.throws(() => sprintf('%d'), /Missing/)
-  assert.throws(() => sprintf('literal', 1), /Unexpected/)
-})
-
-test('every installed driver diagnostic literal is handled by the bounded formatter', async () => {
-  const { sprintf } = tediousRequire('./bounded-format.js')
+test('all driver hex diagnostics use small literal widths, never input-controlled padding', async () => {
   let count = 0
-  for (const name of ['value-parser', 'packet', 'login7-payload', 'metadata-parser', 'prelogin-payload']) {
-    const source = await readFile(tediousRequire.resolve(`./${name}.js`), 'utf8')
-    for (const match of source.matchAll(/_sprintfJs\.sprintf\)\((['"])(.*?)\1/g)) {
-      const tokens = [...match[2].matchAll(/%(?:0[1-8])?([dsX])/g)]
-      const args = tokens.map(token => token[1] === 's' ? 'fixture' : 1)
-      assert.equal(typeof sprintf(match[2], ...args), 'string')
-      count++
-    }
+  for (const name of ['packet', 'login7-payload', 'metadata-parser', 'prelogin-payload', 'value-parser']) {
+    const source = await readFile(tediousRequire.resolve('./' + name + '.js'), 'utf8')
+    const calls = source.split('formatHex.formatHex)(').slice(1)
+    for (const call of calls) assert.match(call, /^[^,\n]+, (?:2|4|8)\)/)
+    count += calls.length
   }
-  assert.equal(count, 12, 'all pinned driver call sites must remain covered')
+  assert.equal(count, 23, 'all native hexadecimal diagnostic calls must remain covered')
 })
 
 test('every Docker workspace install receives the source patch before dependency resolution', async () => {

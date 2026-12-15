@@ -21,6 +21,14 @@ import PublicAuthShell from '../shared/components/PublicAuthShell';
 import { redirectToApi, replaceAndReloadToInternalPath } from '../utils/redirect';
 import type { PublicLoginMethodsResponse, PublicLoginProvider } from '@enterpriseglue/shared/schemas/platform-admin/authz.js';
 
+export function invitationDestination(info: InvitationInfo | null, routeSlug?: string) {
+  const slug = info?.tenantSlug || routeSlug || 'default';
+  const root = '/t/' + encodeURIComponent(slug) + '/';
+  if (!info || !info.tenantSlug || (routeSlug && routeSlug !== slug) || info.resourceType !== 'project' || !info.projectId ||
+      !/^[a-zA-Z0-9_-]+$/.test(info.projectId)) return root;
+  return root + 'starbase/project/' + encodeURIComponent(info.projectId);
+}
+
 const PASSWORD_REQUIREMENTS = 'Use at least 8 characters with an uppercase letter, lowercase letter, number, and symbol (!@#$%^&*_+=).';
 
 function validateInvitationPassword(password: string): string | null {
@@ -98,7 +106,9 @@ export default function AcceptInvite() {
     }
     try {
       setCompleting(true);
-      redirectToApi(`${apiRoot}/auth/onboarding/providers/${encodeURIComponent(provider.id)}/start`);
+      const target = invitationDestination(inviteInfo, tenantSlug);
+      const query = inviteInfo?.projectId ? '?returnTo=' + encodeURIComponent(target) : '';
+      redirectToApi(`${apiRoot}/auth/onboarding/providers/${encodeURIComponent(provider.id)}/start${query}`);
     } catch {
       setCompleting(false);
       setFeedback({ title: 'Unable to start SSO', subtitle: 'Please retry the organization sign-in method.' });
@@ -115,7 +125,7 @@ export default function AcceptInvite() {
       });
       setDirectoryPassword('');
       if (onboardingStageKey) window.sessionStorage.removeItem(onboardingStageKey);
-      replaceAndReloadToInternalPath(`/t/${encodeURIComponent(inviteInfo?.tenantSlug || 'default')}/`);
+      replaceAndReloadToInternalPath(invitationDestination(inviteInfo, tenantSlug));
     } catch (error) {
       setDirectoryPassword('');
       setFeedback({ title: 'Unable to complete SSO enrollment', subtitle: parseApiError(error, 'Check your directory sign-in and invitation.').message });
@@ -206,7 +216,7 @@ export default function AcceptInvite() {
         window.sessionStorage.removeItem(onboardingStageKey);
       }
       setTimeout(() => {
-        replaceAndReloadToInternalPath(`/t/${encodeURIComponent(inviteInfo?.tenantSlug || 'default')}/`);
+        replaceAndReloadToInternalPath(invitationDestination(inviteInfo, tenantSlug));
       }, 1200);
     } catch (err) {
       const parsed = parseApiError(err, 'Failed to complete onboarding');

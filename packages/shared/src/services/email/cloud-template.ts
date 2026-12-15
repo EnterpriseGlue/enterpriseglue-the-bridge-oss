@@ -1,52 +1,56 @@
-import escapeHtml from 'escape-html';
+import { CLOUD_EMAIL_LINK_MINUTES, MICROSOFT_SIGN_IN_MINUTES } from '../../schemas/auth/cloud-link-lifetimes.js';
 import { config } from '@enterpriseglue/shared/config/index.js';
-
-interface CloudEmail {
-  cloud?: boolean;
-  subject: string;
-  detail: string;
-  facts?: ReadonlyArray<[string, string]>;
-  actions: ReadonlyArray<{ label: string; url: string }>;
-  note?: string;
-}
+import { renderMessage, type MessageContent } from './message-layout.js';
 
 export const unexpectedSignIn = 'If you didn’t request this link, you can ignore this email.';
 
-/** Use the same reading order and destinations in HTML and plain text. */
-export function renderCloudEmail({ subject, detail, facts = [], actions, note, cloud = true }: CloudEmail) {
-  const title = subject.replace(/[\r\n]+/g, ' ');
-  const suffix = cloud && config.accountMessages ? ' ' + config.accountMessages.edition : '';
-  const brand = 'EnterpriseGlue' + suffix;
-  // A single public asset for all recipients. Keep text for image-blocking clients.
+export function renderCloudEmail({ cloud = true, ...message }: MessageContent & { cloud?: boolean }) {
   const origin = cloud && URL.canParse(config.frontendUrl) ? new URL(config.frontendUrl) : null;
-  const mark = origin?.protocol === 'https:'
-    ? '<img alt="" width="34" height="16" style="vertical-align:middle;margin-right:8px" src="' +
-      escapeHtml(origin.origin) + '/favicon-light.png">'
-    : '';
-  const text = [
-    brand, title, detail,
-    ...facts.map(([label, value]) => label + '\n' + value),
-    ...actions.map(({ label, url }) => label + '\n' + url),
-    note,
-  ].filter(Boolean).join('\n\n');
-  const buttons = actions.map(({ label, url }, index) => {
-    if (!['https:', 'http:'].includes(new URL(url).protocol)) throw new Error('Invalid Cloud email destination');
-    const colors = index === 0 ? 'background:#0f62fe;color:#ffffff' : 'background:#ffffff;color:#0043ce';
-    return `<a href="${escapeHtml(url)}" style="display:inline-block;box-sizing:border-box;max-width:100%;margin:8px 8px 0 0;padding:12px 20px;font-size:16px;line-height:24px;border:1px solid #0f62fe;text-decoration:none;${colors}">${escapeHtml(label)}</a>`;
-  }).join(' ');
-  const details = facts.map(([label, value]) =>
-    `<p style="margin:0 0 12px"><strong style="display:block;color:#525252;font-size:14px">${escapeHtml(label)}</strong>${escapeHtml(value)}</p>`
-  ).join('');
-  const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title></head>
-<body style="margin:0;background:#f4f4f4;color:#161616;font-family:'IBM Plex Sans',Arial,sans-serif">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;table-layout:fixed">
-<tr><td style="padding:14px 20px;background:#000000;color:#ffffff;font-size:14px;line-height:20px">${mark}<strong>EnterpriseGlue</strong>${escapeHtml(suffix)}</td></tr>
-<tr><td style="padding:32px 24px;font-size:16px;line-height:24px;word-wrap:break-word;overflow-wrap:anywhere">
-<h1 style="margin:0 0 16px;font-size:26px;font-weight:500;line-height:34px">${escapeHtml(title)}</h1>
-<p style="margin:0 0 16px">${escapeHtml(detail)}</p>
-${details}<div>${buttons}</div>
-${note ? `<p style="border-top:1px solid #e0e0e0;margin:24px 0 0;padding-top:16px;font-size:14px;line-height:20px;color:#525252">${escapeHtml(note)}</p>` : ''}
-</td></tr></table></body></html>`;
-  return { subject: title, html, text };
+  return renderMessage({
+    ...message,
+    edition: cloud ? config.accountMessages?.edition : undefined,
+    markUrl: origin?.protocol === 'https:' ? origin.origin + '/favicon-light.png' : undefined,
+  });
+}
+export function renderSignIn(url: string, reading = false) {
+  const catalog = config.accountMessages;
+  const action = reading ? catalog?.read ?? 'Continue reading' : catalog?.signIn ?? 'Continue to EnterpriseGlue';
+  const subject = reading ? catalog?.readSubject ?? 'Continue reading your EnterpriseGlue guide' : catalog?.signInSubject ?? action;
+  return renderCloudEmail({
+    subject,
+    detail: catalog?.confirm.replace(/\{minutes\}/g, String(CLOUD_EMAIL_LINK_MINUTES)) ?? 'Open this one-time link and confirm your sign-in. The link expires in ' +
+      CLOUD_EMAIL_LINK_MINUTES + ' minutes. If you requested several links, use the latest one.',
+    actions: [{ label: action, url }],
+    note: unexpectedSignIn,
+  });
+}
+
+export function renderExistingAccount(url: string) {
+  return renderCloudEmail({
+    subject: config.accountMessages?.existing.subject ?? 'EnterpriseGlue account sign-in',
+    detail: config.accountMessages?.existing.detail ?? 'You already have an account with this email address. To log in, choose the method you used when you signed up.',
+    actions: [{ label: config.accountMessages?.existing.action ?? 'Choose a sign-in method', url }],
+    note: unexpectedSignIn,
+  });
+}
+
+export function renderMicrosoftVerification(url: string) {
+  return renderCloudEmail({
+    subject: 'Finish Microsoft sign-in',
+    detail: 'Open this link in the same browser. You have ' +
+      MICROSOFT_SIGN_IN_MINUTES + ' minutes from the start of Microsoft verification. If it expires, sign in with Microsoft again.',
+    actions: [{ label: 'Verify email address', url }],
+    note: unexpectedSignIn,
+  });
+}
+
+export function renderDiscovery(url: string, firstName?: string) {
+  const greeting = firstName?.trim() ? `Hi ${firstName.trim()},` : 'Hello,';
+  return renderCloudEmail({
+    cloud: Boolean(config.tenancyCloudRequired),
+    subject: 'Find your EnterpriseGlue organization',
+    detail: greeting + ' use this one-time link to choose an organization linked to your account. This link expires in 15 minutes.',
+    actions: [{ label: 'Choose an organization', url }],
+    note: unexpectedSignIn,
+  });
 }

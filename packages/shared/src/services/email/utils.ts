@@ -1,20 +1,12 @@
+import { PlatformSettings } from '@enterpriseglue/shared/infrastructure/persistence/entities/PlatformSettings.js';
+import { interpolate, isBuiltIn } from './template-catalogue.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { EmailTemplate } from '@enterpriseglue/shared/infrastructure/persistence/entities/EmailTemplate.js';
 
-export function escapeHtml(input: string): string {
-  return input
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+export { escapeHtml } from './template-catalogue.js';
 
 export function renderBracesTemplate(template: string, vars: Record<string, string>): string {
-  return template.replace(/{{\s*([a-zA-Z0-9_]+)\s*}}/g, (m, key) => {
-    const v = vars[String(key)];
-    return typeof v === 'string' ? v : m;
-  });
+  return interpolate(template, vars);
 }
 
 export async function getActiveTemplateByType(type: string): Promise<{
@@ -25,10 +17,11 @@ export async function getActiveTemplateByType(type: string): Promise<{
   try {
     const dataSource = await getDataSource();
     const repo = dataSource.getRepository(EmailTemplate);
-    const template = await repo.findOneBy({ type });
+    const template = await repo.findOneBy({ type }) ??
+      (type === 'email_verification' ? await repo.findOneBy({ type: 'verification' }) : null);
 
     if (!template) return null;
-    if (!template.isActive) return null;
+    if (!template.isActive || isBuiltIn(template.type || type, template)) return null;
 
     return {
       subject: template.subject,
@@ -38,4 +31,10 @@ export async function getActiveTemplateByType(type: string): Promise<{
   } catch {
     return null;
   }
+}
+
+export async function getPlatformName(): Promise<string> {
+  const source = await getDataSource();
+  const platform = await source.getRepository(PlatformSettings).findOneBy({ id: 'default' });
+  return platform?.emailPlatformName?.trim() || 'EnterpriseGlue';
 }

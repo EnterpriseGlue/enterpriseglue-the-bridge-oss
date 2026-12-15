@@ -500,6 +500,35 @@ rejection, bundled-tool execution, and disconnected import. Protected CI additio
 published backend and frontend image provenance, SBOMs, signatures, and attestations to the same
 release identity.
 
+## Account presentation in a trusted frontend module
+
+Only the required, integrity-checked module that supplies the validated
+`accountEntry` may also return `accountPanels` from activation. All entries
+are optional functions. The loader rejects unknown names, multiple account
+owners and contributions without the account entry. It clears these functions
+at startup and installs them only after module registration succeeds.
+
+- `methodHint` receives the public provider list and a recovery flag.
+  `onSelection` receives a method identifier. The host renders sign-in
+  controls and owns authentication. The optional `methodHint.presentation`
+  supplies labels and opts into inline email entry, deferred passkey setup,
+  guide resumption and membership selection. Without it the host keeps its
+  original behavior. A pending method ID may preselect an available provider
+  after authentication. It never authorizes linking or organization access.
+- `session` receives the signed-in account identifier, creation time and
+  current tenant identifier. A tenant can be absent.
+- `workspace` receives authorized dashboard counts, navigation callbacks
+  and a guide URL when configured. Without a panel, the default getting
+  started section and its existing extension slot continue to work.
+- `project` runs at the project root. It receives scoped callbacks for
+  creating a blank diagram or a diagram from XML and for opening members.
+  Missing permissions remove the corresponding callback. Creation uses
+  the normal file API and ignores late navigation after a context change.
+
+These panels do not grant permissions or expand legacy plugin override
+rights. Project invitation metadata can include a project identifier for
+navigation. The target tenant and project still require an authorized session.
+
 ## Public/private boundary
 
 Public OSS contains generic host code only. A private plugin does not become an OSS workspace

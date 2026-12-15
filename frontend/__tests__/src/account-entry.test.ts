@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { accountPanels } from '@src/enterprise/accountPanels';
 import { sampleEntry } from '../../../test/fixtures/account-entry';
 import { accountEntry, installAccountEntry, validateAccountEntry } from '@src/enterprise/accountEntry';
 import { loadTrustedSystemFrontendModules } from '@src/enterprise/trustedSystemFrontendModules';
@@ -15,6 +16,18 @@ const moduleFor = (id: string) => ({ownerId:id, accountEntry:sampleEntry, activa
 const request = '?request=00000000-0000-4000-8000-000000000001';
 afterEach(()=>installAccountEntry(undefined));
 describe('trusted account entry',()=>{
+  it('accepts only named panels from the required account owner and clears them for standalone use', async () => {
+    const session = () => null;
+    const activate = () => ({routes: [], accountPanels: { session }});
+    await loadTrustedSystemFrontendModules([descriptor], async () => ({...moduleFor(ownerId), activate}));
+    expect(accountPanels()?.session).toBe(session);
+    await loadTrustedSystemFrontendModules([]);
+    expect(accountPanels()).toBeUndefined();
+    await expect(loadTrustedSystemFrontendModules([descriptor], async () => ({ownerId, activate}))).rejects.toThrow('Required system');
+    await expect(loadTrustedSystemFrontendModules([descriptor], async () => ({...moduleFor(ownerId),
+      activate: () => ({routes: [], accountPanels:{login:session}})}))).rejects.toThrow('Required system');
+    expect(accountPanels()).toBeUndefined();
+  });
   it('does not recognize managed destinations or guide hints on standalone installations',async()=>{
     await loadTrustedSystemFrontendModules([]);
     expect(accountEntry()).toBeUndefined();
