@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.45.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.45.0...v0.45.1) (2026-12-15)
+
+### Changes
+
+- **email-delivery:** Keep message previews and delivery consistent and return invitees to their project.
+
+Full upgrade, compatibility and verification details: [v0.45.1 release notes](docs/releases/v0.45.1.md).
+
 ## [0.45.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.44.1...v0.45.0) (2026-12-14)
 
 ### Changes
