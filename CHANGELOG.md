@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.45.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.45.0...v0.45.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **account:** preserve invitation destinations and align sign-in and email rendering ([59f792a](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/59f792a250a169bb97b0814a4f259c71062f0ace))
+* **account:** preserve invitation destinations and align sign-in and email rendering ([466f5b1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/466f5b16ebde8e2228f1f4521423f15a4c260dcf))
+* **runtime:** align seed inventory and use the patched SQL Server driver ([708bcd2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/708bcd2788db9a99339e25d7440bc78a0352f851))
+
 ## [0.45.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.44.1...v0.45.0) (2026-12-14)
 
 ### Changes
