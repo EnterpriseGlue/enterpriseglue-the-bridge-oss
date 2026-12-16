@@ -127,3 +127,11 @@ The frozen bootstrap uses Wolfi's `nodejs-26=26.15.0-r0` package. Both Wolfi
 images require c-ares 1.34.9-r0 or later. These updates preserve the compiled
 bootstrap code and schema contract. Check upstream security advisories when
 distribution vulnerability metadata is incomplete.
+
+## Version parser
+
+For CVE-2026-137201, keep semver 6 consumers on 6.3.2 or a later 6.x
+patch and semver 7 consumers on 7.8.6 or a later 7.x patch. Check the
+resolved versions in both the application and bootstrap images before
+removing the scoped overrides. Run the dependency security contract after
+regenerating the workspace lockfile.

@@ -405,3 +405,13 @@ test('both Cosign builds require the patched JWK, YAML and compression modules',
     assert.ok(!source.includes('MaxRSAModulusBits'), 'the upstream RSA size bound must not be raised');
   }
 });
+
+test('both semver dependency lines meet the CVE-2026-137201 fix floors', async () => {
+  const lock = await readFile(new URL('pnpm-lock.yaml', root), 'utf8')
+  const versions = [...lock.matchAll(/^  semver@(\d+\.\d+\.\d+):$/gm)].map(match => match[1])
+  for (const minimum of [[6, 3, 2], [7, 8, 6]]) {
+    const line = versions.filter(version => parseVersion(version)[0] === minimum[0])
+    assert.ok(line.length > 0)
+    for (const version of line) assert.ok(isAtLeast(version, minimum), version)
+  }
+})
