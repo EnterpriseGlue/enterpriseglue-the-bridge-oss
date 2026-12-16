@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.45.2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.45.1...v0.45.2) (2026-12-16)
+
+### Changes
+
+- **identity:** Fixed provider settings access from the dashboard on single-mode installations.
+- **runtime-dependencies:** Update semver to 6.3.2 and 7.8.6 for CVE-2026-137201.
+
+Full upgrade, compatibility and verification details: [v0.45.2 release notes](docs/releases/v0.45.2.md).
+
 ## [0.45.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.45.0...v0.45.1) (2026-12-15)
 
 ### Changes
