@@ -59,6 +59,7 @@ const {
   AuthenticatedSessionLoginResponseSchema,
   AuthenticatedSessionOnboardingResponseSchema,
   AuthenticatedSessionUserSchema,
+  AccountVersionSchema,
   AuthenticatedIdentityProviderLinksSchema,
   RefreshAccessTokenResponseSchema,
   LogoutResponseSchema,
@@ -1133,7 +1134,7 @@ registry.registerPath({
   },
 });
 
-const ProcessInstanceErrorSchema = z.object({
+const AppErrorSchema = z.object({
   error: z.string(),
   code: z.string(),
   field: z.string().optional(),
@@ -1142,8 +1143,8 @@ const ProcessInstanceErrorSchema = z.object({
 const processInstanceErrorResponse = (description: string, code?: string) => ({
   description,
   content: { 'application/json': { schema: code
-    ? ProcessInstanceErrorSchema.extend({ code: z.literal(code) })
-    : ProcessInstanceErrorSchema } },
+    ? AppErrorSchema.extend({ code: z.literal(code) })
+    : AppErrorSchema } },
 });
 // These guarded reads share explicit tenant and tenant-host compatibility mounts.
 function registerProcessInstanceRead(config: Parameters<typeof registry.registerPath>[0]) {
@@ -1168,7 +1169,7 @@ function registerProcessInstanceRead(config: Parameters<typeof registry.register
         ...config.responses,
         400: {
           description: 'Missing or invalid engine selector, query or tenant context',
-          content: { 'application/json': { schema: z.union([ProcessInstanceErrorSchema, InvalidQueryParametersResponseSchema]) } },
+          content: { 'application/json': { schema: z.union([AppErrorSchema, InvalidQueryParametersResponseSchema]) } },
         },
         401: processInstanceErrorResponse('Authentication required or invalid credentials'),
         403: processInstanceErrorResponse('Tenant, engine or runtime-resource access denied', 'FORBIDDEN'),
@@ -4715,6 +4716,25 @@ registry.registerPath({
   path: '/api/auth/me',
   ...authzExemption('GET', '/api/auth/me'),
   responses: { 200: { description: 'Current user profile', content: { 'application/json': { schema: AuthenticatedSessionUserSchema } } }, 401: { description: 'Not authenticated' } },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/auth/me/version',
+  security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+  ...authzExemption('GET', '/api/auth/me/version'),
+  summary: 'Read the release of the backend serving the current account request',
+  description: 'Account and tenant sessions use the same path without a tenant selector.',
+  responses: {
+    200: {
+      description: 'Product release (X.Y.Z), development for a local build, or null when unavailable.',
+      headers: { 'Cache-Control': { schema: { type: 'string', enum: ['private, no-store'] } } },
+      content: { 'application/json': { schema: AccountVersionSchema, example: { version: '1.2.3' } } },
+    },
+    401: { description: 'Not authenticated', content: { 'application/json': { schema: AppErrorSchema } } },
+    403: { description: 'Account verification or session policy prevented access', content: { 'application/json': { schema: AppErrorSchema } } },
+    429: { description: 'API request limit reached', content: { 'application/json': { schema: z.object({ error: z.string() }) } } },
+  },
 });
 
 // PATCH /api/auth/me

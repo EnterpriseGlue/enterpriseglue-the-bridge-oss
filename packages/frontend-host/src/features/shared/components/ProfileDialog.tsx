@@ -12,6 +12,7 @@ import { ADMIN_NAV_PLATFORM_PERMISSIONS, hasAnyPlatformPermission } from '../../
 import { configuredDocumentationOrigin, documentationAccountLink } from '../../../utils/documentationAccess'
 import { accountEntry } from '../../../enterprise/accountEntry'
 import { AccountConnections } from '../../../shared/components/AccountConnections'
+import { AccountVersionDetails } from './AccountVersionDetails'
 import { redirectToApi } from '../../../utils/redirect'
 
 export function ProfileDialog({ open, onClose, isMultiTenant, tenantSlug }: {
@@ -130,6 +131,8 @@ export function ProfileDialog({ open, onClose, isMultiTenant, tenantSlug }: {
             {platformAdminMenuVisible ? 'Administrative features' : 'Standard features'}
           </Tag>
         </div>}
+
+        {open && !isMultiTenant && user && <AccountVersionDetails />}
 
         {documentationLinkQ.data && user?.isEmailVerified === true && !user.mustResetPassword && (
           <Button as="a" href={documentationLinkQ.data} kind="ghost" size="sm">Open documentation</Button>

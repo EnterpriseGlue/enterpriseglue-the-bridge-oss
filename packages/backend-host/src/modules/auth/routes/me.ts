@@ -26,11 +26,17 @@ import { buildUserCapabilities } from '@enterpriseglue/shared/services/capabilit
 import { config } from '@enterpriseglue/shared/config/index.js';
 import { createAuthenticatedSessionContext } from '@enterpriseglue/shared/utils/session-identity.js';
 import { getActivePlatformAdministratorUserIds } from '@enterpriseglue/shared/services/platform-admin/PlatformAdministratorMembershipService.js';
-import { AuthenticatedSessionUserSchema } from '@enterpriseglue/shared/schemas/auth/session.js';
+import { AccountVersionSchema, AuthenticatedSessionUserSchema } from '@enterpriseglue/shared/schemas/auth/session.js';
+import { productVersion } from '@enterpriseglue/shared/utils/release-version.js';
 
 const logger = createLogger('auth');
 
 const router = Router();
+
+router.get('/api/auth/me/version', apiLimiter, requireCloudAccountOrTenantAuth, (_req, res) => {
+  const version = productVersion(process.env.ENTERPRISEGLUE_RELEASE_VERSION, config.nodeEnv === 'development');
+  res.set('Cache-Control', 'private, no-store').json(AccountVersionSchema.parse({ version }));
+});
 
 /**
  * GET /api/auth/me

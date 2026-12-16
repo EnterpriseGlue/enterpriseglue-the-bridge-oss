@@ -47,20 +47,20 @@
   "packages": [
     {
       "name": "@enterpriseglue/backend-host",
-      "previousVersion": "0.30.1",
-      "newVersion": "0.30.2",
+      "previousVersion": "0.31.0",
+      "newVersion": "0.31.1",
       "impact": "patch"
     },
     {
       "name": "@enterpriseglue/frontend-host",
-      "previousVersion": "0.26.2",
-      "newVersion": "0.26.3",
+      "previousVersion": "0.27.0",
+      "newVersion": "0.27.1",
       "impact": "patch"
     },
     {
       "name": "@enterpriseglue/shared",
-      "previousVersion": "0.35.1",
-      "newVersion": "0.35.2",
+      "previousVersion": "0.36.0",
+      "newVersion": "0.36.1",
       "impact": "patch"
     }
   ],

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import request from 'supertest';
 import express from 'express';
 import meRouter from '../../../../../packages/backend-host/src/modules/auth/routes/me.js';
@@ -58,6 +58,26 @@ describe('GET /api/auth/me', () => {
     });
     app.use(meRouter);
     vi.clearAllMocks();
+  });
+
+  describe('GET /api/auth/me/version', () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it.each([
+      ['0.45.2', '0.45.2'],
+      [undefined, null],
+      ['', null],
+      ['internal-build@host', null],
+      ['1.2.3\nprivate', null],
+      ['01.2.3', null],
+    ])('only reports a release for a valid build value %j', async (value, version) => {
+      vi.stubEnv('ENTERPRISEGLUE_HOST_VERSION', '0.16.0');
+      vi.stubEnv('ENTERPRISEGLUE_RELEASE_VERSION', value);
+      const response = await request(app).get('/api/auth/me/version').expect(200);
+      expect(response.body).toEqual({ version });
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(getDataSource).not.toHaveBeenCalled();
+    });
   });
 
   it.each([undefined, { tenantId: 'org-northwind', tenantSlug: 'northwind' }])('returns the current profile with the verified tenant scope %j', async (scope) => {

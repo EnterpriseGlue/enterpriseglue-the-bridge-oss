@@ -236,6 +236,7 @@ jobs:
           BACKEND_TEMP_TAG: ${{ needs.prepare.outputs.backend_temp_tag }}
           FRONTEND_TEMP_TAG: ${{ needs.prepare.outputs.frontend_temp_tag }}
           HOST_VERSION: ${{ needs.prepare.outputs.host_version }}
+          IMAGE_VERSION: ${{ needs.prepare.outputs.image_version }}
           PLATFORM_ID: ${{ matrix.platform_id }}
         run: |
           set -euo pipefail
@@ -254,7 +255,14 @@ jobs:
             echo "image=$image"
             echo "temp_tag=$temp_tag"
             echo "file=$file"
-            echo "build_args=$build_args"
+            echo 'build_args<<BUILD_ARGS'
+            echo "$build_args"
+            # Only a release tag identifies the product. Non-release images
+            # have a plugin compatibility version but no application release.
+            if [[ "$IMAGE_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "ENTERPRISEGLUE_RELEASE_VERSION=${IMAGE_VERSION#v}"
+            fi
+            echo 'BUILD_ARGS'
             echo "cache_ref=${image}:buildcache-${COMPONENT}-${PLATFORM_ID}"
           } >> "$GITHUB_OUTPUT"
 
