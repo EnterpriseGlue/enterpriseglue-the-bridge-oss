@@ -2,7 +2,7 @@
 
 This project includes software developed by third parties. The following notices are provided for attribution purposes.
 
-Generated at: 2026-12-07T02:34:49.992Z
+Generated at: 2026-12-16T02:13:19.237Z
 
 Generated from:
 - third_party_licenses.json
@@ -106,7 +106,7 @@ Generated from:
 | react | 19.2.6 | MIT | https://github.com/facebook/react.git | frontend, packages/frontend-host |
 | reflect-metadata | 0.2.2 | Apache-2.0 | https://github.com/rbuckton/reflect-metadata.git | backend, packages/backend-host |
 | resend | 6.22.0 | MIT | git+https://github.com/resend/resend-node.git | backend, packages/backend-host |
-| semver | 7.8.5 | ISC | git+https://github.com/npm/node-semver.git | packages/plugin-runtime |
+| semver | 7.8.6 | ISC | git+https://github.com/npm/node-semver.git | packages/plugin-runtime |
 | simple-git | 4.0.2 | MIT | https://github.com/steveukx/git-js.git | backend, root |
 | sql.js | 1.14.2 | MIT | http://github.com/sql-js/sql.js.git | backend |
 | svg2pdf.js | 2.7.0 | MIT | git+https://github.com/yWorks/svg2pdf.js.git | packages/frontend-host |
