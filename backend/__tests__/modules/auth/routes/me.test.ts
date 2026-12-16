@@ -16,7 +16,8 @@ vi.mock('@enterpriseglue/shared/middleware/auth.js', () => ({
     next();
   },
   requireCloudAccountOrTenantAuth: (req: any, _res: any, next: any) => {
-    req.user = { userId: 'user-1', type: 'access', platformRole: 'user' };
+    req.user = { userId: 'user-1', type: 'access', platformRole: 'user',
+      ...(req.get('test-method') ? {sessionClass:'cloud_account',sessionId:'session',authenticationMethod:req.get('test-method')} : {}) };
     next();
   },
 }));
@@ -89,6 +90,15 @@ describe('GET /api/auth/me', () => {
       tenant: scope ? { id: scope.tenantId, slug: scope.tenantSlug } : { id: null },
     });
   });
+
+  it.each([['oidc',false],['passkey',false],['email_link',true]] as const)(
+    'shows passkey enrollment only to an eligible session (%s)', async (method, eligible) => {
+      const account = {id:'user-1',email:'user@example.test',isActive:true,isEmailVerified:true,createdAt:1000};
+      (getDataSource as unknown as Mock).mockResolvedValue({ getRepository: () => ({findOneBy:async()=>account}) });
+      const response = await request(app).get('/api/auth/me').set('test-method',method);
+      expect(response.status).toBe(200);
+      expect(response.body.capabilities.canEnrollPasskey).toBe(eligible);
+    });
 
   it('returns branding settings', async () => {
     const mockSettings = {

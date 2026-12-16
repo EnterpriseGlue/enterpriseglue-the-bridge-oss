@@ -64,7 +64,13 @@ router.get('/api/auth/me', apiLimiter, requireCloudAccountOrTenantAuth, asyncHan
     firstName: user.firstName,
     lastName: user.lastName,
     platformRole: platformAdministratorUserIds.has(user.id) ? 'admin' : 'user',
-    capabilities,
+    capabilities: {
+      ...capabilities,
+      ...(req.user!.sessionClass === 'cloud_account' ? {
+        canEnrollPasskey: req.user!.authenticationMethod === 'email_link' && !!req.user!.sessionId
+          && !platformAdministratorUserIds.has(user.id) && !user.mustResetPassword && Boolean(user.isEmailVerified),
+      } : {}),
+    },
     isActive: Boolean(user.isActive),
     isEmailVerified,
     mustResetPassword: Boolean(user.mustResetPassword),

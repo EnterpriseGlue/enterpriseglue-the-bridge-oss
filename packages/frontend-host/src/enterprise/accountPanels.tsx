@@ -9,6 +9,10 @@ type MethodPresentation = {
   emailLabel: string;
   alternateLabel: string;
   recoveryTitle: string;
+  review?: { title: string; intro: string; help: string; skip: string; recovery: string };
+  selectedMethod?: () => string | undefined;
+  existingHelp?: string;
+  connectionLabel?: (name: string) => string;
   passkeyLabel: string;
   providerLabel: (name: string) => string;
   offerEnrollmentInSettings?: boolean;

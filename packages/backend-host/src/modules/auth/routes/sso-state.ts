@@ -24,6 +24,7 @@ export interface AccountLinkContext {
   tenantId: string | null;
   authSessionVersion: number;
   sessionId: string;
+  subjectConstraint?: string;
 }
 
 function accountLinkProviderScopeMatches(accountLinkTenantId: string | null, providerTenantId?: string | null): boolean {
@@ -57,6 +58,11 @@ export function parseAccountLinkContext(value: unknown): AccountLinkContext | nu
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const context = value as Record<string, unknown>;
   const keys = ['userId', 'tenantId', 'authSessionVersion', 'sessionId'];
+  if (Object.prototype.hasOwnProperty.call(context, 'subjectConstraint')) {
+    if (context.tenantId !== null || typeof context.subjectConstraint !== 'string'
+      || !/^\d{13}\.[a-f0-9]{64}$/.test(context.subjectConstraint)) return null;
+    keys.push('subjectConstraint');
+  }
   if (Object.keys(context).length !== keys.length || !keys.every((key) => Object.prototype.hasOwnProperty.call(context, key))) return null;
   if (typeof context.userId !== 'string' || !PROVIDER_ID_PATTERN.test(context.userId)
     || (context.tenantId !== null && (typeof context.tenantId !== 'string' || !PROVIDER_ID_PATTERN.test(context.tenantId)))
@@ -67,6 +73,7 @@ export function parseAccountLinkContext(value: unknown): AccountLinkContext | nu
     tenantId: context.tenantId,
     authSessionVersion: Number(context.authSessionVersion),
     sessionId: context.sessionId,
+    ...(typeof context.subjectConstraint === 'string' ? {subjectConstraint: context.subjectConstraint} : {}),
   };
 }
 

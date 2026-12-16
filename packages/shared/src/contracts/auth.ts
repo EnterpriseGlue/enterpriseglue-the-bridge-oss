@@ -136,6 +136,7 @@ export interface CurrentUserPermissions {
 }
 
 export interface UserCapabilities {
+  canEnrollPasskey?: boolean;
   canViewAdminMenu: boolean;
   canAccessAdminRoutes: boolean;
   canManageUsers: boolean;

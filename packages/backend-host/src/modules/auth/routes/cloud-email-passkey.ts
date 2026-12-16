@@ -161,7 +161,10 @@ router.post('/api/auth/cloud-signup/email/request', apiLimiter, identityFlowLimi
     const user = await existingUser(email);
     if (user && !await isCloudEmailLinkAccount(user, await getDataSource())) {
       const signInPath = req.body.intent === 'documentation' ? '/documentation/access' : '/login';
-      const mail = renderExistingAccount(frontend + signInPath);
+      const destination = new URL(signInPath, frontend);
+      destination.searchParams.set('existing', '1');
+      if (req.body.flow) destination.searchParams.set('flow', req.body.flow);
+      const mail = renderExistingAccount(destination.href);
       const sent = await sendEmailWithConfig(undefined, email, mail.subject, mail.html, mail.text);
       if (!sent.success) throw Errors.serviceUnavailable('Cloud email delivery');
       res.status(202).json({ message: genericMessage });

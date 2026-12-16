@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { LessThan, MoreThan } from 'typeorm';
 import { z } from 'zod';
@@ -26,6 +26,7 @@ const proofSchema = z.object({
   mfaVerified: z.boolean(),
   cloudAdministratorMfaVerified: z.literal(true).optional(),
   destination: CloudMicrosoftEmailDestinationSchema,
+  flow: z.uuid().optional(),
 }).strict();
 
 type MicrosoftProof = z.infer<typeof proofSchema>;
@@ -57,7 +58,7 @@ async function pendingMicrosoftProof(req: Request) {
 }
 
 export async function beginMicrosoftEmailProof(res: Response, proof: MicrosoftProof) {
-  const validated = proofSchema.parse(proof);
+  const validated = proofSchema.parse({ ...proof, flow: randomUUID() });
   const repository = (await getDataSource()).getRepository(CloudEmailSignup);
   const token = randomBytes(32).toString('base64url');
   const now = Date.now();
@@ -69,7 +70,16 @@ export async function beginMicrosoftEmailProof(res: Response, proof: MicrosoftPr
   res.cookie(browserCookie, token, { ...cookieOptions(), maxAge: lifetimeMs });
   res.clearCookie(emailCookie, cookieOptions());
   res.setHeader('Cache-Control', 'no-store');
-  res.redirect(new URL(pagePath, config.frontendUrl).toString());
+  res.redirect(continuationUrl(validated).toString());
+}
+
+// Only navigation hints are indexed by this ID. Neither the verification
+// token nor an arbitrary return path is sent to the frontend.
+function continuationUrl(proof: MicrosoftProof) {
+  const url = new URL(pagePath, config.frontendUrl);
+  if (proof.flow) url.searchParams.set('flow', proof.flow);
+  if (proof.destination === '/documentation/access') url.searchParams.set('intent', 'documentation');
+  return url;
 }
 
 export async function requestMicrosoftEmailProof(req: Request, email: string) {
@@ -89,14 +99,15 @@ export async function requestMicrosoftEmailProof(req: Request, email: string) {
 export async function verifyMicrosoftEmailProof(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  const url = new URL(pagePath, config.frontendUrl);
+  let url = new URL(pagePath, config.frontendUrl);
   try {
-    const { row } = await pendingMicrosoftProof(req);
+    const { row, proof } = await pendingMicrosoftProof(req);
     const token = req.query.token;
     if (typeof token !== 'string' || !tokenPattern.test(token) || !row.email || row.tokenHash !== linkHash(token)) throw invalid();
     const maxAge = Number(row.expiresAt) - Date.now();
     if (maxAge <= 0) throw invalid();
     res.cookie(emailCookie, token, { ...cookieOptions(), maxAge });
+    url = continuationUrl(proof);
     url.searchParams.set('verified', '1');
   } catch (error) {
     if (!(error instanceof AppError && error.statusCode === 401 && req.accepts(['json', 'html']) === 'html')) throw error;

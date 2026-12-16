@@ -243,3 +243,23 @@ The Cloud account and tenant-authenticated entry points resolve an active, verif
 Membership decisions are scoped to the organization and user. A grant uses the native Member role. Active assignments, outstanding invitations, previous removals and tenant login policy are checked before issuing a new grant. The PostgreSQL runtime can update a decision to record removal. It cannot delete the decision. A rollback must retain both the migration ledger and the membership history. Verify compatibility with schema epoch v6 before replacing a host image.
 
 Operator mail opens a named review route. A GET request can select the organization and propose an action. Applying the decision requires a separately authenticated operator mutation. Tenant-neutral Cloud sessions carry only their approved account-level permissions.
+
+## Account verification and optional provider connections
+
+A mailbox verification redirect can include a random flow UUID. It indexes
+short-lived browser navigation hints only. It never authenticates the visitor.
+The verifier requires both browser and mail cookies. Completing a proof consumes
+it even when the response is HTTP 409. Clients must offer a new sign-in using an
+existing method. The email and passkey booleans in that response are display
+hints and confer no permissions.
+
+Connection requires an explicit same-origin POST, CSRF validation, recent
+authentication and a callback bound to that exact session. Where a preceding
+conflict supplied a subject constraint, the signed callback state must match
+the original provider, subject, directory and normalized account email. No
+provider assertion alone grants access to an existing account. Redirect flags
+control presentation only. Request review still checks permissions separately.
+
+The provider list reports the exact active global session and tenant-visible
+links. A negative flag for other global methods is inconclusive under tenant
+row isolation. Offer a fresh connection check without exposing identity rows.
