@@ -41,6 +41,8 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store,sharing=locked \
 
 COPY frontend frontend
 COPY packages packages
+ARG ENTERPRISEGLUE_RELEASE_VERSION
+ENV VITE_ENTERPRISEGLUE_RELEASE_VERSION=${ENTERPRISEGLUE_RELEASE_VERSION}
 RUN pnpm --filter plugin-sdk run build \
     && pnpm --filter plugin-runtime run build \
     && pnpm run build:frontend-host \

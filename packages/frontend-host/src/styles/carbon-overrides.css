@@ -2883,6 +2883,97 @@
   white-space: normal;
 }
 
+.eg-account-version {
+  border-block-start: 1px solid var(--cds-border-subtle-01);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--cds-text-secondary);
+}
+
+.eg-account-version__summary,
+.eg-account-version dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.25rem 1rem;
+}
+
+.eg-profile-dialog .eg-account-version {
+  border-block-end: 1px solid var(--cds-border-subtle-01);
+}
+
+.eg-profile-dialog .eg-account-version__summary,
+.eg-profile-dialog .eg-account-version dl > div {
+  padding-inline: 0;
+}
+
+.eg-profile-dialog .eg-account-version .cds--btn {
+  margin-block-end: 0.5rem;
+}
+
+.eg-account-version__summary {
+  min-block-size: 3rem;
+  inline-size: 100%;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.eg-account-version__summary:is(:hover, [aria-expanded="true"]) {
+  color: var(--cds-text-primary);
+}
+
+.eg-account-version__summary:hover {
+  background: var(--cds-layer-hover-01);
+}
+
+.eg-account-version__summary:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
+}
+
+.eg-account-version__summary[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.eg-account-version__warning {
+  display: flex;
+  gap: 0.5rem;
+  margin-block-end: 0.5rem;
+  padding: 0.75rem;
+  border-inline-start: 3px solid var(--cds-support-warning);
+  background: var(--cds-notification-background-warning);
+  color: var(--cds-text-primary);
+}
+
+.eg-account-version__warning svg {
+  flex-shrink: 0;
+  margin-block-start: 0.125rem;
+}
+
+.eg-account-version dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.eg-account-version .cds--btn {
+  margin-block-start: 0.5rem;
+}
+
+.eg-account-version__manual textarea {
+  display: block;
+  inline-size: 100%;
+  padding: 0.5rem;
+  font: inherit;
+  color: var(--cds-text-primary);
+  background: var(--cds-field);
+}
+
 /* Per-engine People page */
 .eg-engine-access {
   display: grid;

@@ -11,6 +11,7 @@ import { OrganizationList } from './OrganizationList'
 import { OrganizationSessionProvider, useOrganizationSession, type OrganizationMembership } from './OrganizationSession'
 import { isOrganizationSelectionPath, ORGANIZATION_SELECTION_PATH, tenantSlugForPath } from './organizationPaths'
 import { WorkspaceHeaderContext } from './workspaceHeaderContext'
+import { AccountVersionDetails } from '../shared/components/AccountVersionDetails'
 
 const ProfileDialog = lazy(() => import('../shared/components/ProfileDialog').then(({ ProfileDialog }) => ({ default: ProfileDialog })))
 
@@ -129,6 +130,7 @@ function WorkspaceHeader({ onboardingPath }: { onboardingPath?: string }) {
                   <Button kind="ghost" size="sm" onClick={() => {
                     void logout().then(() => navigate('/login', { replace: true })).catch(() => setError('Could not sign out. Try again.'))
                   }}>Sign out</Button>
+                  <AccountVersionDetails />
                 </Stack>
               </section>}
             </HeaderPanel>}

@@ -126,6 +126,44 @@ const dashboard = (page: Page) => page.getByRole('heading', { name: 'Dashboard',
 const account = (page: Page) => header(page).getByRole('button', { name: 'Account menu' })
 
 test.describe('Cloud organization selection @organization-selection @identity-lifecycle', () => {
+  test('checks and copies release details only inside the signed-in account menu', async ({ page }) => {
+    await installAccount(page, [alpha], false, alpha)
+    await page.setViewportSize({ width: 390, height: 740 })
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async (value: string) => { sessionStorage.setItem('test-version-copy', value) } },
+      })
+    })
+    let checks = 0
+    await page.route('**/api/auth/me/version', route => {
+      checks += 1
+      return json(route, { version: checks === 1 ? '9.8.7' : null })
+    })
+    await page.goto('/t/northwind/')
+    await expect(account(page)).toBeVisible()
+    expect(checks).toBe(0)
+    await account(page).click()
+    const panel = page.getByRole('region', { name: 'Account settings' })
+    const summary = panel.getByRole('button', { name: /^(EnterpriseGlue|Frontend|Backend|Version unavailable)/ })
+    await expect(panel.getByText('v9.8.7', { exact: true })).toBeAttached()
+    const frontend = (await panel.locator('dl > div').filter({ hasText: 'Frontend' }).locator('dd').textContent())?.trim() ?? ''
+    expect(frontend).toMatch(/^(v\d+\.\d+\.\d+|Development|Unavailable)$/)
+    const differs = frontend.startsWith('v') && frontend !== 'v9.8.7'
+    await expect(summary).toHaveAttribute('aria-expanded', String(differs))
+    if (differs) await expect(panel.getByRole('status')).toContainText('Save your work')
+    else await summary.press('Enter')
+    await panel.getByRole('button', { name: 'Copy version info' }).click()
+    await expect(panel.getByText('Copied', { exact: true })).toBeVisible()
+    expect(await page.evaluate(() => sessionStorage.getItem('test-version-copy')))
+      .toBe(`EnterpriseGlue\nFrontend ${frontend}\nBackend v9.8.7`)
+    await page.keyboard.press('Escape')
+    await expect(account(page)).toBeFocused()
+    await account(page).click()
+    await expect(panel.getByText('Unavailable', { exact: true }).last()).toBeAttached()
+    await expect(panel.getByRole('status')).toHaveCount(0)
+    expect(checks).toBe(2)
+  })
+
   test('opens the self-hosted finder directly when Cloud account creation is unavailable', async ({ page }) => {
     await installAccount(page, [alpha])
     await page.route('**/api/auth/cloud-signup/providers', route => json(route, { error: 'Cloud signup unavailable' }, 404))

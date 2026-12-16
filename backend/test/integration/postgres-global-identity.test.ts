@@ -75,6 +75,7 @@ import { verifyPostgresTenantRls } from '@enterpriseglue/shared/db/postgres-tena
 import { userService } from '@enterpriseglue/shared/services/platform-admin/UserService.js';
 import { claimActivePlatformAdministratorMembership, PLATFORM_ADMINISTRATORS_GROUP_ID } from '@enterpriseglue/shared/services/platform-admin/PlatformAdministratorMembershipService.js';
 import loginRoutes from '@enterpriseglue/backend-host/modules/auth/routes/login.js';
+import meRoutes from '@enterpriseglue/backend-host/modules/auth/routes/me.js';
 import { Tenant } from '@enterpriseglue/shared/infrastructure/persistence/entities/Tenant.js';
 import { GitProvider } from '@enterpriseglue/shared/infrastructure/persistence/entities/GitProvider.js';
 import { getTenantDatabaseContext, runWithTenantDatabaseContext } from '@enterpriseglue/shared/services/tenant-database-context.js';
@@ -137,6 +138,7 @@ describe('verified global OIDC callback and renewable sessions under forced Post
     app.use(express.json(), express.urlencoded({ extended: false }));
     installBrowserRequestProtection(app);
     app.use(identityRoutes);app.use(refreshRoutes);app.use(tenantRoutes);app.use(cloudEmailRoutes);app.use(loginRoutes);
+    app.use(meRoutes);
     app.use(rateLimit({ windowMs: 60_000, limit: 50, standardHeaders: true, legacyHeaders: false }));
     app.get('/cloud-probe',requireCloudAccountOrTenantAuth,(req,res)=>res.json({userId:req.user!.userId,sessionClass:req.user!.sessionClass,
       tenantId:req.user!.tenantId, authenticationMethod:req.user!.authenticationMethod, mfaVerified:req.user!.mfaVerified}));
@@ -578,8 +580,11 @@ describe('verified global OIDC callback and renewable sessions under forced Post
   });
 
   it('derives a real tenant session from verified global identity and retains only its own global baseline on refresh', async()=>{
+    await request(server).get('/api/auth/me/version').expect(401);
     const {browser,callback}=await signIn('verified-tenant','verified-tenant@example.test');
     expect(callback.status,JSON.stringify(callback.body)).toBe(302);
+    const accountVersion = await browser.get('/api/auth/me/version').expect(200);
+    expect(Object.keys(accountVersion.body)).toEqual(['version']);
     const user=await runtime.getRepository(User).findOneByOrFail({email:'verified-tenant@example.test'});
     const target={id:'tenant-session-a',slug:'tenant-session-a',name:'Session tenant',status:'active' as const,
       placementKey:'fixture',placementEpoch:1,createdByUserId:null,createdAt:1,updatedAt:1};
@@ -592,6 +597,7 @@ describe('verified global OIDC callback and renewable sessions under forced Post
     const switched=await browserPost(browser, '/api/auth/switch-tenant', {tenantSlug:target.slug});
     expect(switched.status,JSON.stringify(switched.body)).toBe(200);
     expect(switched.body).toEqual({tenantId:target.id,tenantSlug:target.slug});
+    await browser.get('/api/auth/me/version').expect(200, accountVersion.body);
     const probe=await browser.get('/tenant-permissions-probe');
     expect(probe.status,JSON.stringify(probe.body)).toBe(200);
     expect(probe.body.tenantId).toBe(target.id);expect(probe.body.platform.length).toBeGreaterThan(0);

@@ -133,8 +133,10 @@ FROM runtime-base AS application
 USER root
 WORKDIR /app
 ARG ENTERPRISEGLUE_HOST_VERSION=0.16.0
+ARG ENTERPRISEGLUE_RELEASE_VERSION
 ENV NODE_ENV=production
 ENV ENTERPRISEGLUE_HOST_VERSION=${ENTERPRISEGLUE_HOST_VERSION}
+ENV ENTERPRISEGLUE_RELEASE_VERSION=${ENTERPRISEGLUE_RELEASE_VERSION}
 
 # The optional Compose/OpenShift config projection targets this directory. It
 # must exist and be readable by the non-root Chainguard runtime user.

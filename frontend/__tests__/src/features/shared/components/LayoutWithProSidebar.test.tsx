@@ -190,6 +190,7 @@ describe('LayoutWithProSidebar', () => {
 
   it('shows configured identity providers and their link state in My Profile', async () => {
     vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
+      if (url === '/api/auth/me/version') return { version: '2.1.4' };
       if (url === '/api/auth/me/identity-providers') {
         return { providers: [
           { id: 'microsoft-provider', displayName: 'Microsoft', organization: 'EnterpriseGlue', protocol: 'oidc', linked: false },
@@ -210,6 +211,8 @@ describe('LayoutWithProSidebar', () => {
     expect(screen.getAllByText('Google')).toHaveLength(2);
     expect(screen.getByText('Connected')).toBeInTheDocument();
     expect(apiClient.get).toHaveBeenCalledWith('/api/auth/me/identity-providers');
+    expect(await screen.findByText('v2.1.4')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'My profile' })).toContainElement(screen.getByText('v2.1.4'));
   });
 
   it('does not render an empty Enterprise navigation group in OSS', async () => {
@@ -231,8 +234,13 @@ describe('LayoutWithProSidebar', () => {
 
     renderLayout('/t/acme/', true);
 
+    expect(vi.mocked(apiClient.get).mock.calls.some(([url]) => url === '/api/auth/me/version')).toBe(false);
     fireEvent.click(await screen.findByRole('button', { name: 'Account menu' }));
     expect(await screen.findByText('Acme')).toBeInTheDocument();
+    const account = screen.getByRole('region', { name: 'Account settings' });
+    expect(account).toContainElement(screen.getByText('Frontend'));
+    expect(account).toContainElement(screen.getByText('Backend'));
+    expect(apiClient.get).toHaveBeenCalledWith('/api/auth/me/version', undefined, expect.objectContaining({ cache: 'no-store' }));
     expect(screen.queryByRole('button', { name: 'Switch organization' })).not.toBeInTheDocument();
   });
 
