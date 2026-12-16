@@ -36,9 +36,9 @@ export function renderExistingAccount(url: string) {
 
 export function renderMicrosoftVerification(url: string) {
   return renderCloudEmail({
-    subject: 'Finish Microsoft sign-in',
+    subject: 'Verify your email for Microsoft sign-in',
     detail: 'Open this link in the same browser. You have ' +
-      MICROSOFT_SIGN_IN_MINUTES + ' minutes from the start of Microsoft verification. If it expires, sign in with Microsoft again.',
+      MICROSOFT_SIGN_IN_MINUTES + ' minutes from the start of Microsoft verification. If you already have an account, sign in with your usual method before connecting Microsoft.',
     actions: [{ label: 'Verify email address', url }],
     note: unexpectedSignIn,
   });

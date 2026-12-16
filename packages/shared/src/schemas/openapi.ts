@@ -424,7 +424,7 @@ const oidcCallbackForm = z.union([
 ]);
 
 const oidcCallbackResponses = {
-  302: { description: 'Redirect to the frontend after processing the provider response bound to the initiating browser cookies', headers: ssoRedirectHeaders },
+  302: { description: 'Redirect to the frontend after processing the provider response bound to the initiating browser cookies, including the account view for a completed or cancelled connection', headers: ssoRedirectHeaders },
   400: { description: 'Missing authorization code or invalid callback input' },
   401: { description: 'Authorization rejected, browser state invalid or expired, or session binding failed' },
   403: { description: 'Account or enrollment is forbidden' },
@@ -725,7 +725,7 @@ registry.registerPath({
   path: '/api/auth/me/identity-providers',
   ...authzExemption('GET', '/api/auth/me/identity-providers'),
   responses: {
-    200: { description: 'Sanitized tenant and eligible global Cloud OIDC providers for the current user account', content: { 'application/json': { schema: AuthenticatedIdentityProviderLinksSchema } } },
+    200: { description: 'Sanitized eligible OIDC providers. A positive link is established by the current tenant or exact account session. Other global providers require verification.', content: { 'application/json': { schema: AuthenticatedIdentityProviderLinksSchema } } },
     401: { description: 'Not authenticated' },
   },
 });
@@ -4457,7 +4457,7 @@ registry.registerPath({
   ...authzExemption('GET', '/api/auth/cloud-signup/providers'),
   responses: { 200: { description: 'Sanitized, explicitly enabled Cloud account identity methods', content: { 'application/json': { schema: z.array(z.object({ id: z.string(), displayName: z.string(), protocol: z.enum(['oidc', 'saml']) }).strict()) } } }, 404: { description: 'Cloud account identity is disabled' } },
 });
-const { CloudMicrosoftEmailRequestSchema, CloudMicrosoftEmailDestinationSchema, CloudMicrosoftEmailCompleteSchema } = await import('./auth/cloud-microsoft-email.js');
+const { CloudMicrosoftEmailConflictSchema, CloudMicrosoftEmailRequestSchema, CloudMicrosoftEmailDestinationSchema, CloudMicrosoftEmailCompleteSchema } = await import('./auth/cloud-microsoft-email.js');
 registry.registerPath({
   method: 'get',
   path: '/api/auth/cloud-signup/providers/{providerId}/start',
@@ -4480,7 +4480,7 @@ registry.registerPath({
   method: 'get', path: '/api/auth/cloud-signup/microsoft/email/verify',
   ...authzExemption('GET', '/api/auth/cloud-signup/microsoft/email/verify'),
   request: { query: z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }) },
-  responses: { 302: { description: 'A valid link sets a short-lived proof cookie in the initiating browser. Invalid HTML navigations redirect to recovery without setting a cookie.' },
+  responses: { 302: { description: 'A valid link sets a short-lived proof cookie in the initiating browser. A non-secret flow ID can restore local navigation in another tab. Invalid HTML navigations redirect to recovery without setting a cookie.' },
     401: { description: 'Invalid, replaced or expired proof' }, 404: { description: 'Cloud signup is disabled' } },
 });
 registry.registerPath({
@@ -4490,7 +4490,8 @@ registry.registerPath({
     200: { description: 'Consumes the proofs and issues a Cloud session', content: { 'application/json': { schema: CloudMicrosoftEmailCompleteSchema } } },
     401: { description: 'Missing, invalid, expired or consumed proof, or provider changed' },
     403: { description: 'Invalid browser CSRF token or deactivated account' }, 404: { description: 'Cloud signup or the provider is unavailable' },
-    409: { description: 'An existing account must link Microsoft from a signed-in session' },
+    409: { description: 'Proof consumed. Confirm the existing account before optional connection. Method availability is advisory. No session issued. No-store.',
+      content: { 'application/json': { schema: CloudMicrosoftEmailConflictSchema } } },
   },
 });
 const { CloudEmailSignupChallengeSchema, CloudEmailSignupRequestSchema } = await import('./auth/cloud-email-signup.js');

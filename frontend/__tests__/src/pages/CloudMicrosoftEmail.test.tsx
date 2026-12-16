@@ -1,9 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import CloudMicrosoftEmail from '@src/pages/CloudMicrosoftEmail';
-import { apiClient } from '@src/shared/api/client';
+import { getPublicAuthRoutePolicy } from '@src/utils/publicAuthRoute';
+import { apiClient, ApiError } from '@src/shared/api/client';
 
 vi.mock('@src/shared/api/client', async (importOriginal) => ({
   ...await importOriginal<typeof import('@src/shared/api/client')>(),
@@ -30,6 +31,36 @@ describe('Microsoft mailbox verification', () => {
     await user.click(screen.getByRole('button', { name: /Change email/ }));
     expect(screen.getByRole('textbox')).toHaveValue('Reader@Example.com');
     expect(apiClient.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a consumed proof and offers only existing-account recovery', async () => {
+    vi.mocked(apiClient.post).mockRejectedValue(new ApiError(409,'Conflict',JSON.stringify({
+      providerId:'work',email:false,passkey:true,error:'Confirm your existing account',
+    })));
+    function Recovery() {
+      const location = useLocation();
+      return <p>{location.search + ' ' + JSON.stringify(location.state.confirmed)}</p>;
+    }
+    render(<MemoryRouter initialEntries={['/signup/microsoft/email?verified=1&intent=documentation']}>
+      <Routes><Route path="/signup/microsoft/email" element={<CloudMicrosoftEmail />} />
+        <Route path="/login" element={<Recovery />} /></Routes>
+    </MemoryRouter>);
+    await userEvent.click(screen.getByRole('button',{name:'Continue'}));
+    expect(await screen.findByText(/account_link_required&intent=documentation/)).toHaveTextContent('"email":false,"passkey":true');
+    expect(screen.queryByRole('button',{name:'Continue'})).toBeNull();
+    expect(apiClient.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps expired proof recovery public without a retry or session refresh', async () => {
+    for (const path of ['/signup/microsoft/email','/signup/email/continue']) {
+      expect(getPublicAuthRoutePolicy(path)).toEqual({skipSessionBootstrap:true});
+      expect(getPublicAuthRoutePolicy(path+'/other')).toBeNull();
+    }
+    vi.mocked(apiClient.post).mockRejectedValue(new ApiError(401,'Expired','Expired'));
+    render(<MemoryRouter initialEntries={['/signup/microsoft/email?verified=1']}><CloudMicrosoftEmail /></MemoryRouter>);
+    await userEvent.click(screen.getByRole('button',{name:'Continue'}));
+    expect(await screen.findByRole('link',{name:'Back to login'})).toBeVisible();
+    expect(screen.queryByRole('button',{name:'Continue'})).toBeNull();
   });
 
   it('explains how to reopen a link without submitting a new proof', () => {

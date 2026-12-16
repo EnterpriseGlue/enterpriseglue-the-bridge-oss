@@ -185,10 +185,12 @@ describe('Cloud email-and-passkey signup', () => {
 
   it.each(['cloud', 'documentation'])('sends %s account guidance without a pending signup or linked identities', async (intent) => {
     users.set('existing', { id: 'existing', email: 'member@example.com' } as User);
-    const response = await request(app).post('/api/auth/cloud-signup/email/request').send({ email: 'MEMBER@example.com', intent });
+    const flow = '12345678-1234-4abc-8def-123456789abc';
+    const response = await request(app).post('/api/auth/cloud-signup/email/request').send({ email: 'MEMBER@example.com', intent, flow });
     expect(response.status).toBe(202);
     expect(sendEmailWithConfig).toHaveBeenCalledOnce();
     expect(vi.mocked(sendEmailWithConfig).mock.calls[0]![4]).toContain(`https://app.staging.enterpriseglue.ai${intent === 'documentation' ? '/documentation/access' : '/login'}`);
+    expect(vi.mocked(sendEmailWithConfig).mock.calls[0]![4]).toContain('existing=1&flow=' + flow);
     expect(vi.mocked(sendEmailWithConfig).mock.calls[0]![4]).not.toContain('token=');
     expect(pendingRepo.insert).not.toHaveBeenCalled();
     expect(credentials).toHaveLength(0);

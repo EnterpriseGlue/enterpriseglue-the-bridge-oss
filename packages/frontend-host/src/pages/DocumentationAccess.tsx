@@ -1,3 +1,5 @@
+import { isOrganizationReviewPath, readOrganizationDestination } from '../features/organizations/organizationPaths';
+import { restoreEmailContinuation } from '../utils/emailContinuation';
 import { AccountConnections } from '../shared/components/AccountConnections';
 import { accountEntry } from '../enterprise/accountEntry';
 import { methodPresentation } from '../enterprise/accountPanels';
@@ -15,6 +17,10 @@ type Provider = { id: string; displayName: string; protocol: 'oidc' | 'saml' };
 export default function DocumentationAccess({ onboardingPath }: { onboardingPath?: string } = {}) {
   const location = useLocation();
   const { user, isAuthenticated, isLoading, refreshUser, hasPlatformPermission } = useAuth();
+  const params = new URLSearchParams(location.search);
+  const guidance = params.get('existing') === '1';
+  const linked = params.get('linked') === '1';
+  const linkError = params.get('linkError') === '1';
   const [accountView] = useState(() => {
     const query = new URLSearchParams(location.search);
     if (query.has('state') || query.has('challenge')) {
@@ -35,9 +41,24 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
       else sessionStorage.setItem('enterpriseglue.documentation.account-view', 'true');
     } catch { /* This flag only preserves a view; it grants no access. */ }
   }, [accountView, isAuthenticated]);
-  const [request] = useState(() => getDocumentationRequest(location.search));
+  const [request, setRequest] = useState(() => getDocumentationRequest(location.search));
+  useEffect(() => {
+    if (!guidance) return;
+    restoreEmailContinuation(new URLSearchParams(location.search).get('flow'), true);
+    setRequest(getDocumentationRequest(''));
+  }, [guidance, location.search]);
   const presentation = methodPresentation();
   const preferred = accountView ? presentation?.pendingMethod?.() : undefined;
+  const destination = readOrganizationDestination();
+  const review = destination && isOrganizationReviewPath(destination) ? presentation?.review : undefined;
+  const resume = () => {
+    presentation?.clearPending?.();
+    window.location.replace(destination || !request ? '/login' : '/documentation/access');
+  };
+  useEffect(() => {
+    // The callback indicates when to resume, never which account is allowed.
+    if (linked && preferred && isAuthenticated && !isLoading) resume();
+  }, [linked, preferred, isAuthenticated, isLoading]);
   const guide = accountView ? undefined : documentationTitle(request);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [loadingProviders, setLoadingProviders] = useState(true);
@@ -100,17 +121,17 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
         : accountEntry()?.libraryIntro}>
     <Stack gap={5}>
       {error && <InlineNotification kind="error" lowContrast hideCloseButton title="Could not continue" subtitle={error} />}
+      {linkError && isAuthenticated && <InlineNotification kind="error" lowContrast hideCloseButton
+        title="We couldn’t connect that sign-in method" subtitle="Choose the same account you verified, or continue without connecting it." />}
+      {guidance && !isAuthenticated && <p>{presentation?.existingHelp}</p>}
       {!request && !accountView ? <><InlineNotification kind="info" lowContrast hideCloseButton title="Start from the documentation site" subtitle="Open the configured documentation site to begin a secure sign-in. Your account remains available without joining an organization." />{documentationLink && <Button as="a" href={documentationLink} kind="primary">Open documentation</Button>}</>
         : isLoading ? <InlineLoading description="Checking your account session…" />
         : isAuthenticated && user?.mustResetPassword ? <Button as={Link} to="/reset-password">Complete required password reset</Button>
         : isAuthenticated && user?.isEmailVerified === false ? <Button as={Link} to="/resend-verification">Verify your email address</Button>
         : isAuthenticated && preferred && user?.isEmailVerified === true && !user.session?.tenant?.id ? <>
           <p>Signed in as {user.email}</p>
-          <AccountConnections key={user.id} preferred={preferred} onConnect={presentation?.clearPending} />
-          <Button kind="secondary" onClick={() => {
-            presentation?.clearPending?.();
-            window.location.assign(request ? '/documentation/access' : '/login');
-          }}>Skip for now</Button>
+          <AccountConnections key={user.id} preferred={preferred} />
+          <Button kind="secondary" onClick={resume}>{review?.skip ?? (request && !destination ? 'Skip and continue reading' : 'Skip for now')}</Button>
         </>
         : isAuthenticated && accountView ? <form onSubmit={event => void saveProfile(event)}>
           <Stack gap={5}>
@@ -121,7 +142,7 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
             <Button type="submit" disabled={busy || (firstName === (user?.firstName || '') && lastName === (user?.lastName || ''))}>{busy ? 'Saving…' : 'Save profile'}</Button>
             {accountEntry() && user?.isEmailVerified === true && !user.session?.tenant?.id && <>
               <h2 className="cds--type-heading-compact-01">Sign-in methods</h2>
-              {presentation?.offerEnrollmentInSettings && <Suspense fallback={null}><EmailView settings /></Suspense>}
+              {presentation?.offerEnrollmentInSettings && user.capabilities?.canEnrollPasskey && <Suspense fallback={null}><EmailView settings /></Suspense>}
               <AccountConnections key={user.id} disabled={busy || firstName !== (user.firstName || '') || lastName !== (user.lastName || '')}/>
             </>}
             {presentation && <Button type="button" onClick={() => window.location.assign(request ? '/documentation/access' : '/login')}>{request ? 'Continue reading' : 'Open EnterpriseGlue'}</Button>}
@@ -132,7 +153,7 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
         : isAuthenticated ? <Button disabled={busy} onClick={() => void continueToDocumentation()}>{busy ? 'Opening documentation…' : 'Continue reading'}</Button>
         : <>
           {loadingProviders && <InlineLoading description="Loading sign-in methods…" />}
-          <CloudAccountMethods providers={providers} documentation />
+          <CloudAccountMethods providers={providers} documentation email={!guidance} />
         </>}
     </Stack>
   </PublicAuthShell>;

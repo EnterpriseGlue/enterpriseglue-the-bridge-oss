@@ -1,0 +1,73 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "account-continuation",
+  "type": "fix",
+  "scope": "identity",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "administrators"
+  ],
+  "summary": "Fixed recovery after verifying an address that already has an account.",
+  "userImpact": [
+    "Sign in with an existing method, then decide whether to connect another. Email tabs can resume the original destination."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "Verified mailbox conflicts can include method availability hints. Existing clients can continue treating the response as a conflict."
+    ]
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "Linking still requires a recent authenticated session, confirmation and a fresh provider callback. Browser navigation hints grant no access."
+  ],
+  "documentation": [
+    "docs/security/pooled-session-lineage.md"
+  ],
+  "knownLimitations": [
+    "Global methods outside the active session may require a fresh provider check."
+  ],
+  "rollback": [
+    "Redeploy the preceding compatible host images."
+  ],
+  "validation": [
+    "Identity route tests and browser checks cover verification, conflicts, expired links and safe return paths."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.31.0",
+      "newVersion": "0.31.1",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.27.0",
+      "newVersion": "0.27.1",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.36.0",
+      "newVersion": "0.36.1",
+      "impact": "patch"
+    }
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "documentation-maintainers",
+    "pages": [],
+    "reason": "Restores existing sign-in, connection and deep-link behavior without new settings."
+  }
+}

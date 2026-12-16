@@ -193,7 +193,7 @@ describe('transactional emails over SMTP', () => {
     await sendVerificationEmail({ to: inbox, purpose: 'cloud-microsoft', verificationUrl });
     for (const type of ['text/html', 'text/plain'] as const) {
       const body = messageBody(messages[0]!, type);
-      expect(body).toContain('Finish Microsoft sign-in');
+      expect(body).toContain('Verify your email for Microsoft sign-in');
       expect(body).toContain('same browser');
       expect(body).toContain('10 minutes from the start');
       expect(body).not.toContain('24 hours');

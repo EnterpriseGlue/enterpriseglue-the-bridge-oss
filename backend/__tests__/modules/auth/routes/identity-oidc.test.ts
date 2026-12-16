@@ -54,6 +54,7 @@ vi.mock('@enterpriseglue/shared/services/email/auth.js', () => ({ sendVerificati
 vi.mock('@enterpriseglue/shared/services/platform-admin/TenantService.js', () => ({ tenantService }));
 vi.mock('@enterpriseglue/shared/services/platform-admin/PlatformAdministratorMembershipService.js', () => ({
   getActivePlatformAdministratorUserIds: vi.fn().mockResolvedValue(new Set()),
+  isCloudEmailLinkAccount: vi.fn().mockResolvedValue(false),
 }));
 vi.mock('@enterpriseglue/shared/services/audit.js', () => ({ AuditActions: { LOGIN_SUCCESS: 'auth.login.success', LOGIN_FAILED: 'auth.login.failed' }, ...auditService }));
 vi.mock('@enterpriseglue/shared/auth/login-experience-metrics.js', () => ({ recordLoginExperienceMetric }));
@@ -66,6 +67,7 @@ vi.mock('@enterpriseglue/shared/db/data-source.js', () => ({ getDataSource: vi.f
         ? externalIdentityRepository
         : entity?.name === 'CloudEmailSignup'
           ? cloudEmailSignupRepository
+          : entity?.name === 'CloudPasskey' ? { findOne: async () => ({ id: 'key' }) }
           : refreshTokenRepository,
   transaction: async (work: any) => work({ getRepository: (entity: { name?: string }) => entity?.name === 'IdentityProvider' ? identityProviderRepository : refreshTokenRepository }),
 })) }));
@@ -246,7 +248,8 @@ describe('provider-neutral OIDC routes', () => {
     } finally { config.cloudAccountIdentityEnabled = originalCloudIdentity; }
   });
 
-  it.each(['organizations', 'common'])('verifies a first Microsoft %s login by email and returns by subject and directory', async (authority) => {
+  it.each([['organizations',false],['common',false],['organizations',true]] as const)(
+    'verifies a first Microsoft %s login by email (existing account %s)', async (authority, existing) => {
     const original = {
       tenancyMode: config.tenancyMode,
       tenancyCloudRequired: config.tenancyCloudRequired,
@@ -319,7 +322,55 @@ describe('provider-neutral OIDC routes', () => {
       expect(authSessionService.issue).not.toHaveBeenCalled();
       const opened = await request(app).get(link.pathname + link.search).set('Cookie', browserCookie).redirects(0);
       expect(opened.status).toBe(302);
+      const flow = new URL(first.headers.location).searchParams.get('flow');
+      expect(flow).toMatch(/^[a-f0-9-]{36}$/);
+      expect(new URL(opened.headers.location).searchParams.get('flow')).toBe(flow);
+      expect(opened.headers.location).not.toContain(verifiedEmail);
+      expect(opened.headers.location).not.toContain(link.searchParams.get('token'));
       const [mailCookie] = cookiesOf(opened);
+      if (existing) {
+        identityProviderProvisioningService.reconcileOidcLogin.mockRejectedValueOnce(new IdentityProviderAccountLinkRequiredError());
+        userRepository.findOneBy.mockResolvedValueOnce({id:'member',email:verifiedEmail,isActive:true});
+        const conflict = await request(app).post(emailRoute + '/complete').set('Cookie', [browserCookie, mailCookie]);
+        expect(conflict.status).toBe(409);
+        expect(conflict.body).toEqual({error:'Confirm your existing account', providerId:microsoft.id,email:false,passkey:true});
+        expect(cookiesOf(conflict).some(cookie => cookie.startsWith('identity_link_constraint='))).toBe(true);
+        expect(authSessionService.issue).not.toHaveBeenCalled();
+        expect(identityProviderProvisioningService.linkOidcIdentity).not.toHaveBeenCalled();
+        cloudEmailSignupRepository.delete.mockResolvedValueOnce({affected:0});
+        const replay = await request(app).post(emailRoute + '/complete').set('Cookie', [browserCookie, mailCookie]);
+        expect(replay.status).toBe(401);
+        expect(authSessionService.issue).not.toHaveBeenCalled();
+
+        // Sign in independently through the original account before connecting.
+        const member = {id:'member',email:verifiedEmail,isActive:true,isEmailVerified:true,authSessionVersion:7};
+        const sessionId = randomUUID();
+        const signedIn = 'accessToken=' + generateAccessToken(member,{sessionId,sessionClass:'cloud_account',authenticationMethod:'passkey',mfaVerified:true});
+        userRepository.findOneBy.mockResolvedValue(member);
+        refreshTokenRepository.findOneBy.mockResolvedValue({deviceInfo:JSON.stringify({sessionClass:'cloud_account',authenticatedAt:Date.now()})});
+        const csrf = await request(app).get('/api/csrf-token').set('Cookie',signedIn);
+        const restriction = cookiesOf(conflict).find(c => c.startsWith('identity_link_constraint='))!;
+        const connect = async (sub: string, tid: string) => {
+          const start = await request(app).post('/api/auth/me/identity-providers/' + microsoft.id + '/link')
+            .set('Origin',new URL(config.frontendUrl).origin).set('Cookie',[signedIn,restriction,...cookiesOf(csrf)])
+            .set('x-xsrf-token',csrf.body.csrfToken).send({confirm:true});
+          expect(start.status).toBe(200);
+          const state = genericOidcService.createAuthorizationRequest.mock.lastCall?.[1];
+          expect(parseSignedOidcState(state)?.accountLink?.subjectConstraint).toBeDefined();
+          genericOidcService.exchangeCode.mockResolvedValueOnce({sub,tid,email:verifiedEmail});
+          return request(app).get('/api/auth/identity/callback').query({state,code:'reauth'})
+            .set('Cookie',[signedIn,...cookiesOf(start)]).redirects(0);
+        };
+        expect((await connect('different',directory)).headers.location).toContain('linkError=1');
+        expect((await connect('subject-1',randomUUID())).headers.location).toContain('linkError=1');
+        expect(identityProviderProvisioningService.linkOidcIdentity).not.toHaveBeenCalled();
+        expect((await connect('subject-1',directory)).headers.location).toContain('linked=1');
+        expect(identityProviderProvisioningService.linkOidcIdentity).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({id:microsoft.id}),expect.objectContaining({sub:'subject-1',tid:directory}),
+          {userId:member.id,tenantId:null});
+        expect(authSessionService.issue).not.toHaveBeenCalled();
+        return;
+      }
       const completed = await request(app).post(emailRoute + '/complete').set('Cookie', [browserCookie, mailCookie]);
       expect(completed.status).toBe(200);
       expect(completed.body).toEqual({ destination: '/login' });
@@ -797,6 +848,11 @@ describe('provider-neutral OIDC routes', () => {
       const list=await request(app).get('/api/auth/me/identity-providers').set('Cookie',browser);
       expect(list.status).toBe(200);
       expect(list.body.providers.map((item:{id:string})=>item.id)).toEqual([global.id]);
+      refreshTokenRepository.findOneBy.mockResolvedValue({...currentSession,identityProviderId:global.id,providerSubjectId:'subject-1'});
+      const current=await request(app).get('/api/auth/me/identity-providers').set('Cookie',browser);
+      expect(current.body.providers[0].linked).toBe(true);
+      expect(JSON.stringify(current.body)).not.toContain('subject-1');
+      refreshTokenRepository.findOneBy.mockResolvedValue(currentSession);
       expect((await request(app).get(url).set('Cookie',browser)).status).toBe(401);
       const csrf=await request(app).get('/api/csrf-token').set('Cookie',browser);
       const cookies=(response: {headers: Record<string,unknown>})=>(response.headers['set-cookie'] as string[]).map(item=>item.split(';')[0]!);
@@ -821,8 +877,21 @@ describe('provider-neutral OIDC routes', () => {
       await callback(cookie(randomUUID()));
       expect(genericOidcService.exchangeCode).not.toHaveBeenCalled();
       expect(identityProviderProvisioningService.linkOidcIdentity).not.toHaveBeenCalled();
+      const cancelled=await request(app).get('/api/auth/identity/callback')
+        .query({error:'access_denied',state}).set('Cookie',[browser,...cookies(started)]);
+      expect(cancelled.headers.location).toBe(origin+'/documentation/access?view=account&linkError=1');
+      expect(identityProviderProvisioningService.linkOidcIdentity).not.toHaveBeenCalled();
       const done=await callback(browser);
-      expect(done.headers.location).toBe(origin+'/documentation/access?view=account');
+      expect(done.headers.location).toBe(origin+'/documentation/access?view=account&linked=1');
+      // A prior, verified provider conflict constrains the fresh callback.
+      const wrongSubject = 'identity_link_constraint=id-primary:' + (Date.now()+60000) + '.' + 'a'.repeat(64);
+      const constrained=await request(app).post(url).set('Origin',origin)
+        .set('Cookie',[browser,wrongSubject,...cookies(csrf)]).set('x-xsrf-token',csrf.body.csrfToken).send({confirm:true});
+      const constrainedState=genericOidcService.createAuthorizationRequest.mock.lastCall?.[1];
+      expect(parseSignedOidcState(constrainedState)?.accountLink?.subjectConstraint).toBeDefined();
+      const mismatch=await request(app).get('/api/auth/identity/callback')
+        .query({code:'different',state:constrainedState}).set('Cookie',[browser,...cookies(constrained)]);
+      expect(mismatch.headers.location).toBe(origin+'/documentation/access?view=account&linkError=1');
       expect(identityProviderProvisioningService.linkOidcIdentity).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({id:global.id,tenantId:null}),expect.objectContaining({sub:'subject-1'}),{userId:user.id,tenantId:null});
       expect(authSessionService.issue).not.toHaveBeenCalled();

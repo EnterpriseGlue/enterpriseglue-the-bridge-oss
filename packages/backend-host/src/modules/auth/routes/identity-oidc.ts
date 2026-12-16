@@ -2,7 +2,7 @@ import { ssoConnectionService } from '@enterpriseglue/shared/services/platform-a
 import { rotateXsrfToken } from '../../../utils/xsrf.js';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { apiLimiter } from '@enterpriseglue/shared/middleware/rateLimiter.js';
 import { authLimiter } from '@enterpriseglue/shared/middleware/rateLimiter.js';
 import { identityFlowLimiter } from '@enterpriseglue/shared/middleware/rateLimiter.js';
@@ -31,11 +31,14 @@ import { config, shouldUseSecureCookies } from '@enterpriseglue/shared/config/in
 import { createAuthenticatedSessionContext } from '@enterpriseglue/shared/utils/session-identity.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { RefreshToken } from '@enterpriseglue/shared/infrastructure/persistence/entities/RefreshToken.js';
-import { In, IsNull, type FindOptionsWhere } from 'typeorm';
+import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
+import { CloudPasskey } from '@enterpriseglue/shared/infrastructure/persistence/entities/CloudPasskey.js';
+import { isCloudEmailLinkAccount } from '@enterpriseglue/shared/services/platform-admin/PlatformAdministratorMembershipService.js';
+import { In, IsNull, MoreThan, type FindOptionsWhere } from 'typeorm';
 import { verifyFederatedLogoutState } from '@enterpriseglue/shared/utils/samlRelayState.js';
 import { getActivePlatformAdministratorUserIds } from '@enterpriseglue/shared/services/platform-admin/PlatformAdministratorMembershipService.js';
 import { AuthenticatedIdentityProviderLinksSchema, AuthenticatedSessionLoginResponseSchema } from '@enterpriseglue/shared/schemas/auth/session.js';
-import { CloudMicrosoftEmailCompleteSchema, CloudMicrosoftEmailDestinationSchema, CloudMicrosoftEmailRequestSchema } from '@enterpriseglue/shared/schemas/auth/cloud-microsoft-email.js';
+import { CloudMicrosoftEmailConflictSchema, CloudMicrosoftEmailCompleteSchema, CloudMicrosoftEmailDestinationSchema, CloudMicrosoftEmailRequestSchema } from '@enterpriseglue/shared/schemas/auth/cloud-microsoft-email.js';
 import { PublicLoginMethodsResponseSchema } from '@enterpriseglue/shared/schemas/platform-admin/authz.js';
 import { recordLoginExperienceMetric, type LoginExperienceMethod } from '@enterpriseglue/shared/auth/login-experience-metrics.js';
 import { runWithTenantDatabaseContext } from '@enterpriseglue/shared/services/tenant-database-context.js';
@@ -472,6 +475,21 @@ async function loginProviderById(req: Request, res: Response): Promise<void> {
   await authenticateMeasuredDirectLdap(req, res, provider);
 }
 
+// A conflict can only restrict a subsequent, explicitly confirmed connection.
+// This digest is never accepted as authentication or proof of email ownership.
+const constraintCookie = 'identity_link_constraint';
+const constraintOptions = () => ({ path: '/api/auth/me/identity-providers/', httpOnly: true,
+  secure: shouldUseSecureCookies(), sameSite: 'lax' as const });
+function subjectConstraint(expires: number, providerId: string, subject: string, directory: string, email: string) {
+  const value = JSON.stringify(['account-link-v1', expires, providerId, subject, directory, email.trim().toLowerCase()]);
+  return String(expires) + '.' + createHmac('sha256', config.jwtSecret).update(value).digest('hex');
+}
+function rememberConflict(res: Response, providerId: string, subject: string, directory: string, email: string) {
+  const maxAge = 15 * 60_000;
+  res.cookie(constraintCookie, encodeURIComponent(providerId) + ':' +
+    subjectConstraint(Date.now() + maxAge, providerId, subject, directory, email), { ...constraintOptions(), maxAge });
+}
+
 function isAccountSession(req: Request): boolean {
   return config.tenancyMode === 'pooled' && config.tenancyCloudRequired && config.cloudAccountIdentityEnabled
     && req.user?.sessionClass === 'cloud_account' && !!req.user.sessionId && !req.user.tenantId && !req.tenant;
@@ -490,7 +508,11 @@ router.post('/api/auth/me/identity-providers/:providerId/link', apiLimiter, iden
     if (!provider || provider.id !== providerId || provider.tenantId !== null || provider.protocol !== 'oidc') {
       throw Errors.notFound('Identity provider');
     }
+    const constraint = req.cookies?.[constraintCookie];
+    const prefix = encodeURIComponent(providerId) + ':';
     await startOidcLogin(req, res, provider, undefined, {
+      ...(typeof constraint === 'string' && constraint.startsWith(prefix)
+        ? { subjectConstraint: constraint.slice(prefix.length) } : {}),
       userId: req.user!.userId, tenantId: null, authSessionVersion: req.user!.authSessionVersion ?? 0,
       sessionId: req.user!.sessionId!,
     });
@@ -516,6 +538,15 @@ router.get('/api/auth/me/identity-providers', apiLimiter, requireCloudAccountOrT
     select: ['providerId'],
   });
   const linkedProviderIds = new Set(linked.map((identity) => identity.providerId));
+  // The exact active browser session can attest to its own provider. Do not
+  // broaden tenant RLS or query identities belonging to other accounts.
+  if (isAccountSession(req) && platformProviders.length) {
+    const current = await (await getDataSource()).getRepository(RefreshToken).findOneBy({
+      id: req.user!.sessionId!, userId: req.user!.userId, tenantId: IsNull(),
+      revokedAt: IsNull(), expiresAt: MoreThan(Date.now()),
+    });
+    if (current?.identityProviderId && current.providerSubjectId) linkedProviderIds.add(current.identityProviderId);
+  }
   res.json(AuthenticatedIdentityProviderLinksSchema.parse({
     providers: providers.map((candidate) => ({
       id: candidate.id,
@@ -633,9 +664,19 @@ async function completeOidcLogin(req: Request, res: Response): Promise<void> {
   const state = typeof callback?.state === 'string' ? callback.state : '';
   const parsed = parseSignedOidcState(state);
   const redirectRejected = typeof callback?.error === 'string';
+  let restrictConnection: (() => void) | undefined;
   const selectedProvider = { current: null as IdentityProvider | null };
   try {
-    if (redirectRejected) throw Errors.unauthorized('Identity provider authentication was rejected');
+    if (redirectRejected) {
+      if (parsed?.accountLink?.tenantId === null && state && req.cookies?.[stateCookie] === state
+        && req.user?.userId === parsed.accountLink.userId && req.user?.sessionId === parsed.accountLink.sessionId) {
+        res.clearCookie(stateCookie, {path:'/'});
+        res.clearCookie(verifierCookie, {path:'/'});
+        res.redirect(new URL('/documentation/access?view=account&linkError=1', config.frontendUrl).href);
+        return;
+      }
+      throw Errors.unauthorized('Identity provider authentication was rejected');
+    }
     if (typeof callback?.code !== 'string') throw Errors.validation('Missing authorization code');
     if (!state || req.cookies?.[stateCookie] !== state) throw Errors.unauthorized('Invalid identity provider state');
     const verifier = typeof req.cookies?.[verifierCookie] === 'string' ? req.cookies[verifierCookie] : '';
@@ -664,6 +705,19 @@ async function completeOidcLogin(req: Request, res: Response): Promise<void> {
       const verifiedClaims = await genericOidcService.exchangeCode(rawConfiguration, { code: callback.code as string, codeVerifier: verifier, nonce: parsed.nonce }, providerSecretContext(req, provider), {tenantId:provider.tenantId,expectedVersion:parsed.ssoConnectionVersion});
       if(parsed.ssoConnectionVersion&&(await ssoConnectionService.resolve(provider.tenantId)).version!==parsed.ssoConnectionVersion)throw Errors.unauthorized('SSO connection changed; restart sign-in');
       let claims = genericOidcService.withCallbackUser(rawConfiguration, verifiedClaims, callback?.user);
+      if (!parsed.accountLink && !parsed.enrollment && !provider.tenantId && config.tenancyMode === 'pooled'
+        && claims.email_verified === true && typeof claims.email === 'string') {
+        const {sub, tid, email} = claims;
+        restrictConnection = () => rememberConflict(res, provider.id, sub, tid ?? '', email);
+      }
+      const constraint = parsed.accountLink?.subjectConstraint;
+      if (constraint) {
+        const expires = Number(constraint.split('.')[0]);
+        const expected = subjectConstraint(expires, provider.id, claims.sub, claims.tid ?? '', req.user!.email);
+        if (expires <= Date.now() || !timingSafeEqual(Buffer.from(constraint), Buffer.from(expected))) {
+          throw Errors.forbidden('Sign in with the same account to connect this method');
+        }
+      }
       const assurance = genericOidcService.authenticationAssurance(rawConfiguration, claims);
       const evidence = {
         mfaVerified: assurance.mfaVerified,
@@ -716,7 +770,8 @@ async function completeOidcLogin(req: Request, res: Response): Promise<void> {
         recordLoginExperienceMetric({ method: 'oidc', event: 'succeeded', durationMs: stateDuration(parsed.timestamp) });
       }
       if (parsed.accountLink?.tenantId === null) {
-        res.redirect(new URL('/documentation/access?view=account', config.frontendUrl).href);
+        if (constraint) res.clearCookie(constraintCookie, constraintOptions());
+        res.redirect(new URL('/documentation/access?view=account&linked=1', config.frontendUrl).href);
         return;
       }
       res.redirect(getSsoRedirectUrl(parsed));
@@ -733,10 +788,15 @@ async function completeOidcLogin(req: Request, res: Response): Promise<void> {
       method: 'oidc', event: redirectRejected ? 'redirect_failed' : 'failed', durationMs: stateDuration(parsed?.timestamp),
     });
     if (redirectForAdministratorMfa(error, res)) return;
+    if (parsed?.accountLink?.tenantId === null && selectedProvider.current) {
+      res.redirect(new URL('/documentation/access?view=account&linkError=1', config.frontendUrl).href);
+      return;
+    }
     if (error instanceof IdentityProviderAccountLinkRequiredError && parsed) {
+      restrictConnection?.();
       const tenantPrefix = parsed.tenantSlug ? `/t/${encodeURIComponent(parsed.tenantSlug)}` : '';
       const message = encodeURIComponent('Use the method you signed up with, then connect this one from your profile.');
-      res.redirect(`${config.frontendUrl.replace(/\/$/, '')}${tenantPrefix}/login?error=account_link_required&message=${message}`);
+      res.redirect(`${config.frontendUrl.replace(/\/$/, '')}${tenantPrefix}/login?error=account_link_required&message=${message}${parsed.returnTo === '/documentation/access' ? '&intent=documentation' : ''}`);
       return;
     }
     throw error;
@@ -774,8 +834,24 @@ router.post('/api/auth/cloud-signup/microsoft/email/complete', apiLimiter, ident
         resourceId: provider.id, details: { providerKey: provider.key, protocol: 'oidc' } }));
       res.json(CloudMicrosoftEmailCompleteSchema.parse({ destination: proof.destination }));
     } catch (error) {
+      if (error instanceof CloudAdministratorMfaRequiredError) {
+        res.status(401).json({ error: error.code });
+        return;
+      }
       if (error instanceof IdentityProviderAccountLinkRequiredError) {
-        throw Errors.conflict('This email is already in use. Use the method you signed up with, then connect Microsoft from your profile.');
+        rememberConflict(res, proof.providerId, proof.subjectId, proof.directoryTenantId, proof.email);
+        // Only after the one-time, browser-bound mailbox proof. Never expose
+        // contact details, account identifiers, administrator roles or secrets.
+        const store = await getDataSource();
+        const account = await store.getRepository(User).findOneBy({ email: proof.email, isActive: true });
+        const email = !!account && await isCloudEmailLinkAccount(account, store);
+        const passkey = !!account && !!await store.getRepository(CloudPasskey).findOne({
+          where: { userId: account.id, revokedAt: IsNull() }, select: ['id'],
+        });
+        res.status(409).json(CloudMicrosoftEmailConflictSchema.parse({
+          error: 'Confirm your existing account', providerId: proof.providerId, email, passkey,
+        }));
+        return;
       }
       throw error;
     }
