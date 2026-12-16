@@ -159,7 +159,7 @@ test.describe('Cloud organization selection @organization-selection @identity-li
     await page.keyboard.press('Escape')
     await expect(account(page)).toBeFocused()
     await account(page).click()
-    await expect(panel.getByText('Unavailable', { exact: true }).last()).toBeAttached()
+    await expect(panel.locator('dl > div').filter({ hasText: 'Backend' }).locator('dd')).toHaveText('Unavailable')
     await expect(panel.getByRole('status')).toHaveCount(0)
     expect(checks).toBe(2)
   })

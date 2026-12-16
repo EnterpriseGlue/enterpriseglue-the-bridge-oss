@@ -1,3 +1,4 @@
+import { StrictMode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -8,9 +9,13 @@ const get = vi.hoisted(() => vi.fn())
 vi.mock('@src/shared/api/client', () => ({ apiClient: { get } }))
 
 function show() {
-  return render(<QueryClientProvider client={new QueryClient()}>
-    <AccountVersionDetails />
-  </QueryClientProvider>)
+  return render(
+    <StrictMode>
+      <QueryClientProvider client={new QueryClient()}>
+        <AccountVersionDetails />
+      </QueryClientProvider>
+    </StrictMode>,
+  )
 }
 
 describe('signed-in account versions', () => {
@@ -60,6 +65,16 @@ describe('signed-in account versions', () => {
     expect(await screen.findByText(version === 'development' ? 'Development' : 'Unavailable')).toBeVisible()
     expect(screen.queryByRole('status')).toBeNull()
     expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  it('makes one request per opening in Strict Mode and cancels pending reads on close', async () => {
+    get.mockReturnValue(new Promise(() => {}))
+    const view = show()
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1))
+    const { signal } = get.mock.calls[0][2]
+    expect(signal.aborted).toBe(false)
+    view.unmount()
+    expect(signal.aborted).toBe(true)
   })
 
   it('distinguishes local and unstamped production builds and rechecks on reopening', async () => {

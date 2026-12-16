@@ -46,6 +46,9 @@ export function AccountVersionDetails() {
   const query = useQuery({
     queryKey: ['auth', 'me', 'version'],
     queryFn: async ({ signal }) => {
+      // Let Strict Mode cancel its first mount before it sends an extra request.
+      await Promise.resolve()
+      signal.throwIfAborted()
       const result = await apiClient.get<AccountVersion>('/api/auth/me/version', undefined, {
         cache: 'no-store',
         signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
