@@ -19,12 +19,14 @@ The JavaScript runtime-dependency inventory is recorded separately in
 `third_party_licenses.json` and the repository-level
 `THIRD_PARTY_NOTICES.md`.
 
-The pinned Go 1.26.11 standard library fixes CVE-2026-97054 and retains the fixes for CVE-2026-111943, CVE-2026-78667 and
+The pinned Go 1.26.12 standard library fixes CVE-2026-97044, CVE-2026-97047,
+CVE-2026-97048, CVE-2026-97049 and CVE-2026-97053. It retains the fixes
+for CVE-2026-97054, CVE-2026-111943, CVE-2026-78667 and
 CVE-2026-97031. Its BSD-3-Clause license text is installed at
 `/usr/share/licenses/enterpriseglue-plugin-installer/Go-BSD-3-Clause.txt`.
 
-The embedded tools pin `golang.org/x/net` to 0.62.0, with the required
-`golang.org/x/crypto` 0.58.0 and `golang.org/x/text` 0.43.0 floors.
+The embedded tools pin `golang.org/x/net` to 0.64.0, with the required
+`golang.org/x/crypto` 0.60.0 and `golang.org/x/text` 0.44.0 floors.
 This fixes CVE-2026-78661 (GO-2026-6860) in the HTML parser and retains the
 CVE-2026-78669 (GO-2026-6611) HTTP/2 fix.
 These Go Authors modules use the retained BSD-3-Clause license.
