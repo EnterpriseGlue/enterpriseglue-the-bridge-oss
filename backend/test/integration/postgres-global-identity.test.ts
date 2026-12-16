@@ -824,7 +824,8 @@ describe('verified global OIDC callback and renewable sessions under forced Post
     expect(parsed.tenantSlug).toBeUndefined();
     protocol.setTokenClaims({sub:'confirmed-before-approval',email,email_verified:true,nonce:parsed.nonce});
     const callback = await browser.get('/api/auth/identity/callback').query({state,code:'verified-code'});
-    expect(callback.headers.location).toBe(new URL('/documentation/access?view=account',config.frontendUrl).href);
+    expect(callback.status).toBe(302);
+    expect(callback.headers.location).toBe(new URL('/documentation/access?view=account&linked=1',config.frontendUrl).href);
     expect((await browser.get('/cloud-probe')).body).toEqual(account);
     expect((await browser.get('/tenant-only-probe')).status).toBe(401);
     const returning = await signIn('confirmed-before-approval',email,'/login');
