@@ -6,13 +6,12 @@ This project follows [Semantic Versioning](https://semver.org/) and uses [Releas
 
 ## [0.45.2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.45.1...v0.45.2) (2026-12-16)
 
+### Changes
 
-### Bug Fixes
+- **identity:** Fixed provider settings access from the dashboard on single-mode installations.
+- **runtime-dependencies:** Update semver to 6.3.2 and 7.8.6 for CVE-2026-137201.
 
-* **identity:** keep default workspace provider settings on the platform API ([0ad023b](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/0ad023b0b9071c69a7e4dc0bb3111a2f5d08b5f3))
-* **identity:** keep default workspace provider settings on the platform API ([2c7ddca](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/2c7ddcadf65eb2f85a51640158d99c16614ef2fd))
-* **security:** patch both runtime semver versions for CVE-2026-137201 ([e61c4d8](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/e61c4d8878474479b1ae2b374a1005c212794530))
-* **security:** patch both semver runtime lines for CVE-2026-137201 ([35ed432](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/35ed432e645417b1ebdffe3682a81a40474f3ce3))
+Full upgrade, compatibility and verification details: [v0.45.2 release notes](docs/releases/v0.45.2.md).
 
 ## [0.45.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.45.0...v0.45.1) (2026-12-15)
 
