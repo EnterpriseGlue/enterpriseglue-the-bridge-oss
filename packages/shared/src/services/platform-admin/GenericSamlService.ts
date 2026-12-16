@@ -206,17 +206,13 @@ async function resolveSamlSecret(
   });
 }
 
-async function client(
+async function clientOptions(
   raw: Record<string, unknown>,
   expectedRequestId: string,
   secretContext?: { tenantId?: string | null; correlationId?: string },
-  loginResponse?: string,
-): Promise<{ config: GenericSamlProviderConfiguration; saml: any; unsignedResponse: boolean }> {
+) {
   if (!/^_[A-Za-z0-9_-]{32,160}$/.test(expectedRequestId)) throw new Error('SAML authentication request id is invalid');
   const config = configuration(raw);
-  // Authorization and logout always use the strict client.
-  const unsignedResponse = !config.requireSignedResponse && loginResponse !== undefined
-    && await isUnsignedLoginResponse(loginResponse, config);
   const certificate = await resolveSamlSecret(config.signingCertificateRef, 'saml.idp_signing_certificate', secretContext);
   if (!certificate) throw new Error('SAML signing certificate reference is unavailable');
   const requestSigningPrivateKey = config.requestSigningPrivateKeyRef
@@ -228,8 +224,7 @@ async function client(
   if (config.sloUrl && !requestSigningPrivateKey) throw new Error('SAML request-signing private key reference is unavailable');
   return {
     config,
-    unsignedResponse,
-    saml: new nodeSaml.SAML({
+    options: {
       issuer: config.entityId,
       callbackUrl: config.callbackUrl,
       entryPoint: config.ssoUrl,
@@ -242,14 +237,24 @@ async function client(
       generateUniqueId: () => expectedRequestId,
       acceptedClockSkewMs,
       wantAssertionsSigned: true,
-      wantAuthnResponseSigned: !unsignedResponse,
+      wantAuthnResponseSigned: true,
       ...(config.sloUrl ? { logoutUrl: config.sloUrl } : {}),
       ...(requestSigningPrivateKey ? { privateKey: requestSigningPrivateKey } : {}),
       ...(requestSigningCertificate ? { publicCert: normalizePemCertificate(requestSigningCertificate) } : {}),
       disableRequestedAuthnContext: config.requestedAuthnContext.length === 0,
       ...(config.requestedAuthnContext.length > 0 ? { authnContext: config.requestedAuthnContext } : {}),
-    }),
+    },
   };
+}
+
+/** Authorization and logout always use the strict client. */
+async function client(
+  raw: Record<string, unknown>,
+  expectedRequestId: string,
+  secretContext?: { tenantId?: string | null; correlationId?: string },
+) {
+  const { config, options } = await clientOptions(raw, expectedRequestId, secretContext);
+  return { config, saml: new nodeSaml.SAML(options) };
 }
 
 export class GenericSamlService {
@@ -262,7 +267,11 @@ export class GenericSamlService {
 
   async validatePostResponse(raw: Record<string, unknown>, samlResponse: string, expectedRequestId: string, secretContext?: { tenantId?: string | null; correlationId?: string }): Promise<SamlProfile> {
     try {
-      const { config, saml, unsignedResponse } = await client(raw, expectedRequestId, secretContext, samlResponse);
+      const { config, options } = await clientOptions(raw, expectedRequestId, secretContext);
+      // Only the saved sign-in policy permits an unsigned envelope. A signature
+      // present on an optional response still triggers strict verification.
+      const unsignedResponse = !config.requireSignedResponse && await isUnsignedLoginResponse(samlResponse, config);
+      const saml = new nodeSaml.SAML({ ...options, wantAuthnResponseSigned: !unsignedResponse });
       const { profile, loggedOut } = await saml.validatePostResponseAsync({ SAMLResponse: samlResponse });
       if (loggedOut) throw new Error('Unexpected SAML logout response');
       if (!profile) throw new Error('SAML assertion did not contain a profile');

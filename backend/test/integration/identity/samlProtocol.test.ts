@@ -66,6 +66,16 @@ describe('loopback SAML protocol mock', () => {
     }
   });
 
+  it('rejects empty or non-login POSTs even when response signing is optional', async () => {
+    process.env.EG_SAML_PROTOCOL_CERT = new MockSamlIdentityProvider().certificate();
+    const optional = { ...configuration, requireSignedResponse: false };
+    const logout = '<samlp:LogoutResponse xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"/>';
+    for (const response of ['', Buffer.from(logout).toString('base64')]) {
+      await expect(genericSamlService.validatePostResponse(optional, response, MOCK_SAML_REQUEST_ID))
+        .rejects.toMatchObject({ code: 'invalid_signature' });
+    }
+  });
+
   it('rejects invalid signatures and inconsistent unsigned envelopes even when response signing is optional', async () => {
     const provider = new MockSamlIdentityProvider();
     process.env.EG_SAML_PROTOCOL_CERT = provider.certificate();
