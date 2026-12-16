@@ -89,10 +89,10 @@ assert.doesNotMatch(
   /^  (?:push|pull_request|pull_request_target|release|schedule):/m,
 );
 for (const dockerfile of [installerDockerfile, managerDockerfile]) {
-  assert.match(dockerfile, /^FROM --platform=\$BUILDPLATFORM golang:1\.26\.11-alpine3\.23@sha256:23f198931d4bd83b4f5a613bd75656257ae8bf832dcbc2db80e1050b5219ca2a AS oras$/m);
+  assert.match(dockerfile, /^FROM --platform=\$BUILDPLATFORM golang:1\.26\.12-alpine3\.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef AS oras$/m);
   for (const binary of ['oras', 'cosign']) {
     assert.ok(
-      dockerfile.includes(`go version -m /out/${binary} | grep -E '^/out/${binary}: go1\\.26\\.11$'`),
+      dockerfile.includes(`go version -m /out/${binary} | grep -E '^/out/${binary}: go1\\.26\\.12$'`),
       `The emitted ${binary} binary must verify the patched Go compiler version`,
     );
   }
@@ -101,19 +101,19 @@ for (const dockerfile of [installerDockerfile, managerDockerfile]) {
   assert.doesNotMatch(dockerfile, /go install oras\.land\/oras\/cmd\/oras/);
   assert.match(dockerfile, /github\.com\/sigstore\/cosign\/v3\/cmd\/cosign@v3\.1\.3/);
   assert.equal(
-    [...dockerfile.matchAll(/golang\.org\/x\/crypto@v0\.58\.0/g)].length,
+    [...dockerfile.matchAll(/golang\.org\/x\/crypto@v0\.60\.0/g)].length,
     2,
     'Both embedded OCI tools must use the fixed x/crypto dependency floor',
   );
   assert.equal(
-    [...dockerfile.matchAll(/golang\.org\/x\/crypto\[\[:space:\]\]\+v0\\\.58\\\.0/g)].length,
+    [...dockerfile.matchAll(/golang\.org\/x\/crypto\[\[:space:\]\]\+v0\\\.60\\\.0/g)].length,
     2,
     'Both embedded OCI binaries must verify the fixed x/crypto dependency floor',
   );
-  assert.equal([...dockerfile.matchAll(/golang\.org\/x\/net@v0\.62\.0/g)].length, 2, 'Both OCI tools must resolve the patched x/net module');
-  assert.match(dockerfile, /golang\.org\/x\/net\[\[:space:\]\]\+v0\\.62\\.0/);
-  assert.match(dockerfile, /golang\.org\/x\/mod@v0\.41\.0/);
-  assert.match(dockerfile, /golang\.org\/x\/text@v0\.43\.0/);
+  assert.equal([...dockerfile.matchAll(/golang\.org\/x\/net@v0\.64\.0/g)].length, 2, 'Both OCI tools must resolve the patched x/net module');
+  assert.match(dockerfile, /golang\.org\/x\/net\[\[:space:\]\]\+v0\\.64\\.0/);
+  assert.match(dockerfile, /golang\.org\/x\/mod@v0\.42\.0/);
+  assert.match(dockerfile, /golang\.org\/x\/text@v0\.44\.0/);
   assert.match(dockerfile, /google\.golang\.org\/grpc@v1\.83\.2/);
   assert.match(dockerfile, /google\.golang\.org\/grpc\[\[:space:\]\]\+v1\\\.83\\\.2/);
   assert.equal(

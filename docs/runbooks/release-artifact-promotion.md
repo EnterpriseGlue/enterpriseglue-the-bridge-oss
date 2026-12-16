@@ -125,6 +125,28 @@ update, requires the mismatch to be visible, restores the baseline digest
 pair, and verifies unavailable candidate/registry inputs fail closed. It never
 writes an application release tag or production `latest` alias.
 
+## Checking the application release
+
+The image workflow derives the `ENTERPRISEGLUE_RELEASE_VERSION` build
+argument from the candidate's `image_version` (`vX.Y.Z` becomes `X.Y.Z`).
+Both production Dockerfiles receive that value. Vite embeds it in the loaded
+frontend bundle through `VITE_ENTERPRISEGLUE_RELEASE_VERSION`. The static
+archive inherits the same value. The backend reads the release from its
+image environment. Preserve this value when deploying the image.
+
+An authenticated account or tenant session can request
+`GET /api/auth/me/version`. The response is private and uncached. Its only
+field, `version`, contains the responding backend's release, `development`
+for a local development build, or `null` when the release is unavailable.
+Untagged production builds leave the release unset. The plugin host
+compatibility default and the npm package versions have separate lifecycles.
+
+When checking a rollout, compare both values under Account with the
+candidate tag. A tab opened before promotion can still run an older bundle.
+If a fresh tab still reports different releases, check the static asset
+deployment and the serving replicas against the promoted image digests.
+Version labels alone cannot verify artifact provenance.
+
 ## Runtime library security
 
 The backend, frontend, and managed-shard bootstrap runtimes install the signed

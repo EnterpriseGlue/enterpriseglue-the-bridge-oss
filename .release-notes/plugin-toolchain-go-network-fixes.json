@@ -1,0 +1,40 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "plugin-toolchain-go-network-fixes",
+  "type": "security",
+  "scope": "plugin-toolchain",
+  "breaking": false,
+  "audiences": ["operators", "security", "developers"],
+  "summary": "Rebuild ORAS and Cosign in the plugin installer and manager images with fixes for Go networking and HTTP handling.",
+  "userImpact": ["Plugin installation and signature verification retain their existing interfaces."],
+  "upgrade": {
+    "required": true,
+    "instructions": ["Deploy the updated installer and manager image digests once published."]
+  },
+  "configuration": [],
+  "api": {"compatibility": "none", "changes": []},
+  "database": {"migrations": [], "rollbackSupported": true, "notes": []},
+  "security": [
+    "Go 1.26.12 addresses CVE-2026-97044, CVE-2026-97047, CVE-2026-97048, CVE-2026-97049 and CVE-2026-97053. The builds also pin golang.org/x/net 0.64.0 for CVE-2026-97044 and CVE-2026-97047."
+  ],
+  "documentation": [
+    "packages/plugin-installer/CONTAINER_THIRD_PARTY_NOTICES.md",
+    "packages/plugin-manager/CONTAINER_THIRD_PARTY_NOTICES.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "runtime-maintainers",
+    "pages": [],
+    "reason": "The dependency patches leave installation, configuration and verification procedures unchanged."
+  },
+  "knownLimitations": [],
+  "rollback": ["Earlier images contain affected Go binaries. Use a qualified replacement image pair that retains the fixes."],
+  "validation": [
+    "Both image builds check the Go compiler version in ORAS and Cosign and the linked networking module in Cosign. The image gate scans both tools for high and critical vulnerabilities."
+  ],
+  "packages": [
+    {"name": "@enterpriseglue/plugin-installer", "previousVersion": "0.2.20", "newVersion": "0.2.21", "impact": "patch"},
+    {"name": "@enterpriseglue/plugin-manager", "previousVersion": "0.1.20", "newVersion": "0.1.21", "impact": "patch"}
+  ]
+}

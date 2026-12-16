@@ -1,0 +1,77 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "account-version-details",
+  "type": "feature",
+  "scope": "account",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "operators",
+    "developers"
+  ],
+  "summary": "Shows the EnterpriseGlue release under Account, with copyable frontend and backend versions and a warning when the releases differ.",
+  "userImpact": [
+    "Signed-in users can check both versions from the avatar without opening an administration page."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [
+    "Release builds pass the product version to both application images."
+  ],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "GET /api/auth/me/version returns the responding backend's release for authenticated account and tenant sessions."
+    ]
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "The copy action includes only the product name and the two labelled version values."
+  ],
+  "documentation": [
+    "docs/runbooks/release-artifact-promotion.md describes how the application images report their release."
+  ],
+  "customerDocumentation": {
+    "impact": "required",
+    "owner": "documentation-maintainers",
+    "pages": [
+      "account-version-details"
+    ]
+  },
+  "knownLimitations": [
+    "An older backend without version reporting appears as unavailable."
+  ],
+  "rollback": [
+    "Redeploy the previous frontend and backend images together. No data migration is required."
+  ],
+  "validation": [
+    "Local tests covered authenticated account and tenant reads on PostgreSQL, both account layouts, clipboard fallback, mixed releases and version reporting in both application images."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.30.1",
+      "newVersion": "0.31.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.26.2",
+      "newVersion": "0.27.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.35.1",
+      "newVersion": "0.36.0",
+      "impact": "minor"
+    }
+  ]
+}

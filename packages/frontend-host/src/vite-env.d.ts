@@ -3,6 +3,7 @@
 interface ImportMetaEnv {
   readonly [key: string]: string | boolean | undefined;
   readonly VITE_API_BASE_URL?: string;
+  readonly VITE_ENTERPRISEGLUE_RELEASE_VERSION?: string;
   // URL of a JSON document fetched at startup to configure the app at runtime
   // (currently `apiBaseUrl`). Empty/unset disables runtime config entirely.
   readonly VITE_RUNTIME_CONFIG_URL?: string;

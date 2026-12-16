@@ -185,6 +185,8 @@ export const AUTHZ_ROUTE_EXEMPTIONS: AuthzRouteExemption[] = [
     owner: 'platform-auth',
     reason: 'Authenticated users may update safe self-profile fields; admin-controlled fields are not accepted here.',
   },
+  tokenAuthenticatedRoute('GET', '/api/auth/me/version', 'low',
+    'Signed-in users can read the application release for support without accessing platform settings or tenant data.'),
   tokenAuthenticatedRoute('POST', '/api/auth/me/identity-providers/:providerId/link', 'high',
     'Only a recently verified account session can confirm a same-origin provider connection. Signed state and PKCE bind the callback to the same session and provider.'),
   tokenAuthenticatedRoute(
