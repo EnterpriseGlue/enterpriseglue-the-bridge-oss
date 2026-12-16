@@ -288,12 +288,20 @@ describe('IdentityProvidersSettingsTab', () => {
     expect(screen.getByText(/contact your platform operator to resolve the account conflict/)).toBeInTheDocument();
   });
 
-  it('collects the complete provider-neutral SAML runtime configuration', async () => {
+  it('defaults to requiring both SAML signatures and submits an explicit assertion-only choice', async () => {
+    const create = vi.fn();
+    server.use(http.post('/api/identity/providers', async ({ request }) => {
+      create(await request.json());
+      return HttpResponse.json({ ...identityProviderFixture, protocol: 'saml' }, { status: 201 });
+    }));
     renderTab();
     await waitFor(() => expect(screen.getByText('demo-oidc')).toBeInTheDocument());
     const workflow = await startProviderCreation('saml');
 
     expect(await within(workflow).findByRole('heading', { name: 'Connection' })).toBeInTheDocument();
+    const signatures = within(workflow).getByLabelText('Required sign-in signatures');
+    expect(signatures).toHaveValue('both');
+    fireEvent.change(signatures, { target: { value: 'assertion' } });
     expect(screen.getByLabelText('Identity provider SSO URL')).toBeInTheDocument();
     expect(screen.getByLabelText('Identity provider signing certificate reference')).toBeInTheDocument();
     expect(screen.getByLabelText('Subject attribute')).toHaveValue('nameID');
@@ -308,6 +316,46 @@ describe('IdentityProvidersSettingsTab', () => {
     expect(await within(workflow).findByRole('heading', { name: 'Membership' })).toBeInTheDocument();
     expect(screen.getByLabelText('Allow verified email account linking')).not.toBeChecked();
     expect(screen.getByText(/In pooled deployments, this option never links an existing shared account by email/)).toBeInTheDocument();
+    fireEvent.click(within(workflow).getByRole('button', { name: 'Continue' }));
+    expect(within(workflow).getByText('Assertion only')).toBeInTheDocument();
+    fireEvent.click(within(workflow).getByRole('button', { name: 'Create provider' }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      protocol: 'saml', configuration: expect.objectContaining({ requireSignedResponse: false }),
+    })));
+  });
+
+  it.each([undefined, false])('loads a SAML signature setting of %s and saves the strict policy', async (required) => {
+    const update = vi.fn();
+    const provider = {
+      ...identityProviderFixture, key: 'demo-saml', displayName: 'Demo SAML', protocol: 'saml', authenticationMode: 'direct',
+      configurationJson: JSON.stringify({
+        entityId: 'urn:enterpriseglue:test', idpEntityId: 'urn:idp:test', ssoUrl: 'https://idp.example.test/sso',
+        callbackUrl: 'https://app.example.test/saml/callback', signingCertificateRef: 'SAML_CERT', requireSignedResponse: required,
+      }),
+    };
+    server.use(
+      http.get('/api/identity/providers', () => HttpResponse.json([provider])),
+      http.put('/api/identity/providers/demo-saml', async ({ request }) => {
+        update(await request.json());
+        return HttpResponse.json(provider);
+      }),
+    );
+    renderTab();
+    await screen.findByText('demo-saml');
+    await openProviderActions();
+    fireEvent.click(providerMenuItem('Edit'));
+    const workflow = await screen.findByRole('region', { name: 'Edit identity provider' });
+    const advance = () => fireEvent.click(within(workflow).getByRole('button', { name: 'Continue' }));
+    advance();
+    const signatures = within(workflow).getByLabelText('Required sign-in signatures');
+    expect(signatures).toHaveValue(required === false ? 'assertion' : 'both');
+    if (required === false) fireEvent.change(signatures, { target: { value: 'both' } });
+    advance();
+    advance();
+    expect(within(workflow).getByText('Response and assertion')).toBeInTheDocument();
+    fireEvent.click(within(workflow).getByRole('button', { name: 'Save provider' }));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.calls[0][0].configuration.requireSignedResponse).toBe(required === false ? true : undefined);
   });
 
   it('exposes and submits the advanced OIDC and synchronization options shared with configuration bundles', async () => {
@@ -319,6 +367,7 @@ describe('IdentityProvidersSettingsTab', () => {
     renderTab();
     await screen.findByText('demo-oidc');
     const modal = await startProviderCreation('oidc', 'Advanced OIDC', 'advanced-oidc');
+    expect(within(modal).queryByLabelText('Required sign-in signatures')).not.toBeInTheDocument();
     fireEvent.change(within(modal).getByLabelText('Issuer URL'), { target: { value: 'https://login.example.test' } });
     fireEvent.change(within(modal).getByLabelText('Client ID'), { target: { value: 'enterpriseglue-web' } });
     fireEvent.change(within(modal).getByLabelText('Callback URL'), { target: { value: 'https://app.example.test/api/auth/identity/callback' } });

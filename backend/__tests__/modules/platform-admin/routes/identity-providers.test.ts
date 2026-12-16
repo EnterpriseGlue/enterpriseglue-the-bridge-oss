@@ -161,6 +161,27 @@ describe('identity provider routes', () => {
     expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'identity.provider.connection_test', resourceId: 'provider-1' }));
   });
 
+  it('accepts the SAML response policy on create and update without allowing assertion verification to be disabled', async () => {
+    const configuration = {
+      entityId: 'enterpriseglue', idpEntityId: 'https://idp.example.test', nameIdAttribute: 'nameID',
+      callbackUrl: 'http://localhost:5173/api/auth/providers/saml/callback', ssoUrl: 'https://idp.example.test/sso',
+      signingCertificateRef: 'SAML_CERT', requireSignedResponse: false,
+    };
+    const body = { key: 'saml', protocol: 'saml', configuration };
+    const endpoint = '/api/identity/providers';
+    await request(app).post(endpoint).send(body).expect(201);
+    expect(service.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      tenantId: 'tenant-1', configuration: expect.objectContaining({ requireSignedResponse: false }),
+    }));
+    service.getByKey.mockResolvedValue({ ...provider, key: 'saml', protocol: 'saml', configurationJson: JSON.stringify(configuration) });
+    await request(app).put(endpoint + '/saml').send({ configuration: { ...configuration, requireSignedResponse: true } }).expect(200);
+    expect(service.upsert).toHaveBeenLastCalledWith(expect.objectContaining({ configuration: expect.objectContaining({ requireSignedResponse: true }) }));
+    for (const invalid of [{ requireSignedResponse: 'false' }, { requireSignedResponse: null }, { wantAssertionsSigned: false }]) {
+      await request(app).post(endpoint).send({ ...body, configuration: { ...configuration, ...invalid } }).expect(400);
+    }
+    expect(service.upsert).toHaveBeenCalledTimes(2);
+  });
+
   it('tests SAML metadata and returns a sanitized descriptor count', async () => {
     service.getByKey.mockResolvedValue({ ...provider, protocol: 'saml', configurationJson: JSON.stringify({ entityId: 'enterpriseglue', idpEntityId: 'https://idp.example.test', callbackUrl: 'http://localhost:5173/api/auth/providers/saml/callback', metadataUrl: 'https://idp.example.test/metadata.xml' }) });
 

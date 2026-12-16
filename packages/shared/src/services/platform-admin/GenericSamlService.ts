@@ -6,6 +6,8 @@ import { validateIdentityProviderCallbackUrl, validateIdentityProviderEndpointUr
 
 const require = createRequire(import.meta.url);
 const nodeSaml = require('@node-saml/node-saml');
+const { parseDomFromString, xpath } = require('@node-saml/node-saml/lib/xml.js') as typeof import('@node-saml/node-saml/lib/xml.js');
+const acceptedClockSkewMs = 300_000;
 
 type SamlProfile = Record<string, unknown>;
 type SignatureAlgorithm = 'sha256' | 'sha512';
@@ -17,6 +19,7 @@ export interface GenericSamlProviderConfiguration {
   ssoUrl: string;
   signingCertificateRef: string;
   signatureAlgorithm: SignatureAlgorithm;
+  requireSignedResponse?: boolean;
   sloUrl?: string;
   logoutCallbackUrl?: string;
   requestSigningPrivateKeyRef?: string;
@@ -65,7 +68,10 @@ function first(profile: SamlProfile, ...keys: Array<string | undefined>): string
   return null;
 }
 
-function configuration(raw: Record<string, unknown>): GenericSamlProviderConfiguration {
+function configuration(raw: Record<string, unknown>): GenericSamlProviderConfiguration & { requireSignedResponse: boolean } {
+  if (raw.requireSignedResponse !== undefined && typeof raw.requireSignedResponse !== 'boolean') {
+    throw new Error('SAML requireSignedResponse must be a boolean');
+  }
   if (raw.signatureAlgorithm !== undefined && raw.signatureAlgorithm !== 'sha256' && raw.signatureAlgorithm !== 'sha512') {
     throw new Error('SAML signatureAlgorithm must be sha256 or sha512');
   }
@@ -88,6 +94,7 @@ function configuration(raw: Record<string, unknown>): GenericSamlProviderConfigu
     ssoUrl: validateIdentityProviderEndpointUrl(required(raw.ssoUrl, 'ssoUrl'), 'SAML ssoUrl', ['https:']).toString(),
     signingCertificateRef: required(raw.signingCertificateRef, 'signingCertificateRef'),
     signatureAlgorithm,
+    requireSignedResponse: raw.requireSignedResponse !== false,
     sloUrl,
     logoutCallbackUrl,
     requestSigningPrivateKeyRef,
@@ -112,13 +119,37 @@ function records(value: unknown): Array<Record<string, unknown>> {
 }
 
 /**
- * node-saml verifies XML signatures and assertion audience, but its POST
- * validator intentionally does not enforce the HTTP-POST recipient when
- * InResponseTo validation is disabled. Direct provider callbacks bind the
- * signed response to our configured ACS URL here, after signature validation
- * and without including raw assertion data in any error.
+ * With wantAuthnResponseSigned disabled, node-saml can fall back to a valid
+ * assertion even when the response signature is invalid. Use its own parser
+ * to allow only an absent signature. Never take claims from this unverified DOM.
  */
-function requireExpectedRecipientAndRequest(profile: SamlProfile, callbackUrl: string, expectedRequestId: string): void {
+async function isUnsignedLoginResponse(encoded: string, config: GenericSamlProviderConfiguration): Promise<boolean> {
+  const document = await parseDomFromString(Buffer.from(encoded, 'base64').toString('utf8'));
+  const response = document.documentElement;
+  const protocol = 'urn:oasis:names:tc:SAML:2.0:protocol';
+  if (response.localName !== 'Response' || response.namespaceURI !== protocol) {
+    throw new Error('Expected a SAML authentication response');
+  }
+  if (xpath.selectElements(response, "./*[local-name()='Signature']").length) return false;
+
+  if (response.hasAttribute('Destination') && response.getAttribute('Destination') !== config.callbackUrl) {
+    throw new Error('SAML response destination does not match the callback URL');
+  }
+  const issuers = xpath.selectElements(response, "./*[local-name()='Issuer']");
+  if (issuers.length > 1 || (issuers.length === 1 && issuers[0].textContent !== config.idpEntityId)) {
+    throw new Error('SAML response issuer does not match the configured identity provider');
+  }
+  const statuses = xpath.selectElements(response, "./*[local-name()='Status']");
+  const codes = xpath.selectElements(response, "./*[local-name()='Status']/*[local-name()='StatusCode']");
+  if (statuses.length !== 1 || statuses[0].namespaceURI !== protocol || codes.length !== 1
+    || codes[0].namespaceURI !== protocol || codes[0].getAttribute('Value') !== 'urn:oasis:names:tc:SAML:2.0:status:Success') {
+    throw new Error('Expected a successful SAML authentication response');
+  }
+  return true;
+}
+
+/** Bind the signed assertion to this ACS and request in the same subject confirmation. */
+function requireExpectedRecipientAndRequest(profile: SamlProfile, callbackUrl: string, expectedRequestId: string, unsignedResponse: boolean): void {
   if (profile.inResponseTo !== expectedRequestId) {
     throw new Error('SAML response does not match the issued authentication request');
   }
@@ -128,22 +159,21 @@ function requireExpectedRecipientAndRequest(profile: SamlProfile, callbackUrl: s
   const parsedAssertions = records(assertion).flatMap((entry) => records(entry.Assertion));
   const confirmations = parsedAssertions
     .flatMap((entry) => records(entry.Subject))
-    .flatMap((subject) => records(subject.SubjectConfirmation))
-    .flatMap((confirmation) => records(confirmation.SubjectConfirmationData));
-  const recipients = confirmations
-    .flatMap((data) => records(data.$))
-    .map((attributes) => attributes.Recipient)
-    .filter((recipient): recipient is string => typeof recipient === 'string' && Boolean(recipient));
-  if (!recipients.some((recipient) => recipient === callbackUrl)) {
-    throw new Error('SAML response recipient does not match the callback URL');
-  }
-  const requestIds = confirmations
-    .flatMap((data) => records(data.$))
-    .map((attributes) => attributes.InResponseTo)
-    .filter((requestId): requestId is string => typeof requestId === 'string' && Boolean(requestId));
-  if (!requestIds.some((requestId) => requestId === expectedRequestId)) {
-    throw new Error('SAML subject confirmation does not match the issued authentication request');
-  }
+    .flatMap((subject) => records(subject.SubjectConfirmation));
+  const now = Date.now();
+  const matches = confirmations.some((confirmation) => {
+    if (unsignedResponse && records(confirmation.$)[0]?.Method !== 'urn:oasis:names:tc:SAML:2.0:cm:bearer') return false;
+    return records(confirmation.SubjectConfirmationData).some((data) => {
+      const attributes = records(data.$)[0];
+      if (attributes?.Recipient !== callbackUrl || attributes.InResponseTo !== expectedRequestId) return false;
+      if (!unsignedResponse) return true;
+      // node-saml may have checked the timestamps of a different confirmation.
+      const { NotOnOrAfter, NotBefore } = attributes;
+      return typeof NotOnOrAfter === 'string' && Date.parse(NotOnOrAfter) > now - acceptedClockSkewMs
+        && (NotBefore === undefined || (typeof NotBefore === 'string' && Date.parse(NotBefore) <= now + acceptedClockSkewMs));
+    });
+  });
+  if (!matches) throw new Error('SAML subject confirmation does not match the callback URL and authentication request');
 }
 
 function requestCorrelationCache(expectedRequestId: string) {
@@ -180,9 +210,13 @@ async function client(
   raw: Record<string, unknown>,
   expectedRequestId: string,
   secretContext?: { tenantId?: string | null; correlationId?: string },
-): Promise<{ config: GenericSamlProviderConfiguration; saml: any }> {
+  loginResponse?: string,
+): Promise<{ config: GenericSamlProviderConfiguration; saml: any; unsignedResponse: boolean }> {
   if (!/^_[A-Za-z0-9_-]{32,160}$/.test(expectedRequestId)) throw new Error('SAML authentication request id is invalid');
   const config = configuration(raw);
+  // Authorization and logout always use the strict client.
+  const unsignedResponse = !config.requireSignedResponse && loginResponse !== undefined
+    && await isUnsignedLoginResponse(loginResponse, config);
   const certificate = await resolveSamlSecret(config.signingCertificateRef, 'saml.idp_signing_certificate', secretContext);
   if (!certificate) throw new Error('SAML signing certificate reference is unavailable');
   const requestSigningPrivateKey = config.requestSigningPrivateKeyRef
@@ -194,6 +228,7 @@ async function client(
   if (config.sloUrl && !requestSigningPrivateKey) throw new Error('SAML request-signing private key reference is unavailable');
   return {
     config,
+    unsignedResponse,
     saml: new nodeSaml.SAML({
       issuer: config.entityId,
       callbackUrl: config.callbackUrl,
@@ -205,9 +240,9 @@ async function client(
       requestIdExpirationPeriodMs: 10 * 60 * 1000,
       cacheProvider: requestCorrelationCache(expectedRequestId),
       generateUniqueId: () => expectedRequestId,
-      acceptedClockSkewMs: 300_000,
+      acceptedClockSkewMs,
       wantAssertionsSigned: true,
-      wantAuthnResponseSigned: true,
+      wantAuthnResponseSigned: !unsignedResponse,
       ...(config.sloUrl ? { logoutUrl: config.sloUrl } : {}),
       ...(requestSigningPrivateKey ? { privateKey: requestSigningPrivateKey } : {}),
       ...(requestSigningCertificate ? { publicCert: normalizePemCertificate(requestSigningCertificate) } : {}),
@@ -227,13 +262,13 @@ export class GenericSamlService {
 
   async validatePostResponse(raw: Record<string, unknown>, samlResponse: string, expectedRequestId: string, secretContext?: { tenantId?: string | null; correlationId?: string }): Promise<SamlProfile> {
     try {
-      const { config, saml } = await client(raw, expectedRequestId, secretContext);
+      const { config, saml, unsignedResponse } = await client(raw, expectedRequestId, secretContext, samlResponse);
       const { profile, loggedOut } = await saml.validatePostResponseAsync({ SAMLResponse: samlResponse });
       if (loggedOut) throw new Error('Unexpected SAML logout response');
       if (!profile) throw new Error('SAML assertion did not contain a profile');
       const normalizedProfile = profile as SamlProfile;
       if (normalizedProfile.issuer !== config.idpEntityId) throw new Error('SAML assertion issuer does not match the configured identity provider');
-      requireExpectedRecipientAndRequest(normalizedProfile, config.callbackUrl, expectedRequestId);
+      requireExpectedRecipientAndRequest(normalizedProfile, config.callbackUrl, expectedRequestId, unsignedResponse);
       return normalizedProfile;
     } catch (error) { throw classifyIdentityProviderFailure(error, 'invalid_signature'); }
   }

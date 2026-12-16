@@ -217,6 +217,50 @@ describe('identityProviderService', () => {
     await expect(identityProviderService.upsert({ key: 'nested-secret', protocol: 'oidc', configuration: { issuerUrl: 'https://idp.test', clientId: 'x', discovery: { apiKey: 'raw' } } })).rejects.toThrow('configuration.discovery.apiKey');
     await expect(identityProviderService.upsert({ key: 'ldap', protocol: 'ldap', configuration: { url: 'ldap://directory.test' } })).rejects.toThrow('ldaps://');
   });
+  it('stores the SAML response signing policy on the provider and rejects non-boolean settings', async () => {
+    const configuration = {
+      entityId: 'enterpriseglue', idpEntityId: 'https://idp.example.test',
+      callbackUrl: 'http://localhost:5173/api/auth/providers/saml/callback',
+      ssoUrl: 'https://idp.example.test/sso', signingCertificateRef: 'SAML_CERT',
+    };
+    const save = (requireSignedResponse: unknown) => identityProviderService.upsert({
+      tenantId: 'tenant-a', key: 'saml', protocol: 'saml', configuration: { ...configuration, requireSignedResponse },
+    });
+    await expect(save('false')).rejects.toThrow('SAML requireSignedResponse must be a boolean');
+    expect(insert).not.toHaveBeenCalled();
+    await save(false);
+    expect(insert.mock.calls[0][0].tenantId).toBe('tenant-a');
+    expect(JSON.parse(insert.mock.calls[0][0].configurationJson)).toEqual({ ...configuration, requireSignedResponse: false });
+  });
+
+  it('invalidates an enabled provider’s sessions only when its SAML signature policy changes', async () => {
+    const configuration = {
+      entityId: 'enterpriseglue', idpEntityId: 'https://idp.example.test',
+      callbackUrl: 'http://localhost:5173/api/auth/providers/saml/callback',
+      ssoUrl: 'https://idp.example.test/sso', signingCertificateRef: 'SAML_CERT',
+    };
+    const input = {
+      tenantId: 'tenant-a', key: 'saml', protocol: 'saml' as const, authenticationMode: 'direct' as const,
+      isEnabled: true, directoryTenantId: null, configuration,
+    };
+    findOne.mockResolvedValue({ ...input, id: 'saml-1', configurationJson: JSON.stringify(configuration) });
+    const revoke = vi.fn().mockResolvedValue({ affected: 1 });
+    const manager = { getRepository: (entity: unknown) => {
+      if (entity === IdentityProvider) return { findOne, update };
+      if (entity === RefreshToken) return { update: revoke };
+      if (entity === IdentityEntitlementMapping || entity === ExternalIdentity || entity === SsoNormalizedIdentity) {
+        return { find: vi.fn().mockResolvedValue([]), update: vi.fn().mockResolvedValue({ affected: 0 }) };
+      }
+      throw new Error('Unexpected repository');
+    } };
+    transaction.mockImplementation(async (work: (store: typeof manager) => Promise<unknown>) => work(manager));
+    await identityProviderService.upsert({ ...input, displayName: 'New label' });
+    expect(revoke).not.toHaveBeenCalled();
+    await identityProviderService.upsert({ ...input, configuration: { ...configuration, requireSignedResponse: false } });
+    expect(revoke).toHaveBeenCalledWith(expect.objectContaining({ identityProviderId: 'saml-1' }), { revokedAt: expect.any(Number) });
+    expect(update).toHaveBeenLastCalledWith({ id: 'saml-1' }, expect.objectContaining({ isEnabled: true }));
+  });
+
   it('rejects SHA-1 SAML provider configuration', async () => {
     await expect(identityProviderService.upsert({ key: 'saml', protocol: 'saml', configuration: {
       entityId: 'enterpriseglue', idpEntityId: 'https://idp.example.test', callbackUrl: 'http://localhost:5173/api/auth/providers/saml/callback', ssoUrl: 'https://idp.example.test/sso', signingCertificateRef: 'SAML_CERT', signatureAlgorithm: 'sha1',

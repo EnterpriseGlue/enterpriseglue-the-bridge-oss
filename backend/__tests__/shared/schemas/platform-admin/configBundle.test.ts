@@ -547,6 +547,13 @@ describe('EnterpriseGlue configuration bundle contracts', () => {
       },
     };
     expect(ConfigIdentityProvidersFileSchema.safeParse({ identityProviders: [provider] }).success).toBe(true);
+    const bundle = (requireSignedResponse: unknown) => ({ identityProviders: [{ ...provider, saml: { ...provider.saml, requireSignedResponse } }] });
+    for (const required of [true, false]) {
+      expect(ConfigIdentityProvidersFileSchema.parse(bundle(required)).identityProviders[0]).toMatchObject({ saml: { requireSignedResponse: required } });
+    }
+    for (const invalid of ['false', null, 0]) {
+      expect(ConfigIdentityProvidersFileSchema.safeParse(bundle(invalid)).success).toBe(false);
+    }
     expect(ConfigIdentityProvidersFileSchema.safeParse({ identityProviders: [{ ...provider, saml: { ...provider.saml, signingCertificateRef: undefined } }] }).success).toBe(false);
     expect(ConfigIdentityProvidersFileSchema.parse({ identityProviders: [{ ...provider, allowVerifiedEmailLinking: true }] }).identityProviders[0].allowVerifiedEmailLinking).toBe(true);
   });

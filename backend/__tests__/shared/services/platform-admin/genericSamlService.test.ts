@@ -159,6 +159,14 @@ describe('GenericSamlService', () => {
     }))).resolves.toMatchObject({ nameID: 'subject-1', sessionIndex: 'provider-session-1', issuer: provider.issuer });
   });
 
+  it('still requires a signed logout response when login response signing is optional', async () => {
+    process.env.EG_SAML_PROTOCOL_CERT = new MockSamlIdentityProvider().certificate();
+    const logout = '<samlp:LogoutResponse xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" InResponseTo="' + MOCK_SAML_REQUEST_ID + '"/>';
+    await expect(genericSamlService.validatePostLogoutResponse({
+      ...configuration, signingCertificateRef: 'EG_SAML_PROTOCOL_CERT', requireSignedResponse: false,
+    }, Buffer.from(logout).toString('base64'), MOCK_SAML_REQUEST_ID)).rejects.toMatchObject({ code: 'invalid_signature' });
+  });
+
   it('signs RP-initiated SAML LogoutRequest redirects and rejects unavailable signing keys', async () => {
     const provider = new MockSamlIdentityProvider();
     const serviceProvider = createSamlSigningMaterial();
