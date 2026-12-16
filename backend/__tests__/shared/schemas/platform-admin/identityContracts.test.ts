@@ -234,6 +234,52 @@ describe('provider-neutral identity shared contracts', () => {
 });
 
 
+describe('SAML signing policy OpenAPI contracts', () => {
+  const generateOpenApi = useOpenApiFixture();
+  const filePath = 'packages/backend-host/src/modules/platform-admin/routes/identity-providers.ts';
+  const content = readFileSync(new URL(`../../../../../${filePath}`, import.meta.url), 'utf8');
+  const routes = scanBackendAuthzRoutes([{ filePath, content }]).routes.filter(({ route, method }) =>
+    method !== 'DELETE' && /^\/api\/identity\/providers(?:\/:key)?$/.test(route));
+
+  it('covers provider reads and writes at the platform, tenant and compatibility mounts', () => {
+    const { paths } = generateOpenApi();
+    expect(routes.map(({ method, route }) => `${method} ${route}`).sort()).toEqual([
+      'GET /api/identity/providers', 'GET /api/identity/providers/:key',
+      'POST /api/identity/providers', 'PUT /api/identity/providers/:key',
+    ]);
+    // routes/index.ts prepends /api again inside the canonical tenant router.
+    for (const prefix of ['/api', '/api/t/{tenantSlug}', '/t/{tenantSlug}/api']) {
+      const scope = prefix === '/api' ? 'platform' : 'tenant';
+      for (const { method, normalizedRoute, authenticated } of routes) {
+        const path = prefix + normalizedRoute.slice('/api'.length);
+        const operation = paths[path]?.[method.toLowerCase()];
+        expect(operation, `${method} ${path}`).toBeDefined();
+        expect(authenticated).toBe(true);
+        const permission = method === 'GET' ? 'read' : 'manage';
+        expect(operation['x-enterpriseglue-authz'].actionId).toBe(`${scope}.sso.providers.${permission}`);
+        for (const [, name] of path.matchAll(/\{(\w+)\}/g)) {
+          expect(operation.parameters).toContainEqual(expect.objectContaining({ name, in: 'path', required: true }));
+        }
+        const result = operation.responses[method === 'POST' ? '201' : '200'].content['application/json'].schema;
+        const record = method === 'GET' && path.endsWith('/providers') ? result.items : result;
+        expect(record.properties.configurationJson.type).toBe('string');
+        if (method === 'GET') continue;
+
+        const body = operation.requestBody.content['application/json'].schema;
+        const variants = method === 'POST'
+          ? body.oneOf.map((item: typeof body) => item.properties.configuration)
+          : body.properties.configuration.anyOf;
+        const saml = variants.filter((schema: typeof body) => schema.properties.requireSignedResponse);
+        expect(saml).toHaveLength(1);
+        expect(saml[0].properties.requireSignedResponse.type).toBe('boolean');
+        expect(saml[0].required).toContain('signingCertificateRef');
+        expect(saml[0].required).not.toContain('requireSignedResponse');
+        expect(saml[0].properties).not.toHaveProperty('wantAssertionsSigned');
+      }
+    }
+  });
+});
+
 describe('SSO redirect OpenAPI contracts', () => {
   const generateOpenApi = useOpenApiFixture();
   const filePath = 'packages/backend-host/src/modules/auth/routes/identity-oidc.ts';

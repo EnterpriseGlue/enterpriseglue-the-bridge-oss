@@ -731,6 +731,34 @@ secret reference. The optional metadata URL is a bounded reachability check;
 runtime sign-in independently enforces issuer, request correlation, audience,
 recipient, and signature trust.
 
+For SAML HTTP POST sign-in, the provider API accepts the optional boolean
+`configuration.requireSignedResponse`. Bundles use `saml.requireSignedResponse`.
+Omitting the field or setting it to `true` requires signatures on both the
+response and assertion. Set it to `false` only for a provider that signs the
+assertion alone. A present response signature must still verify. An unsigned
+envelope cannot authenticate any data outside the signed assertion.
+
+The callback verifies the assertion against the configured certificate and
+checks the issuer, audience, validity interval, recipient and request ID.
+For unsigned responses, the signed bearer confirmation must include the
+expected recipient, request ID and expiry together. Browser binding and
+replay checks still apply. The setting has no effect on logout or direct LDAP.
+Changing the policy on an enabled provider invalidates linked sessions and
+removes provider-derived memberships until sign-in reconciles them again.
+Test with the target IdP before enforcing SSO-only access.
+
+The authenticated provider API uses `POST /api/identity/providers` (201) and
+`PUT /api/identity/providers/{key}` (200) outside pooled mode. Tenant requests
+use `/api/t/{tenantSlug}/identity/providers` or the compatibility prefix
+`/t/{tenantSlug}/api/identity/providers`, with the same key suffix for PUT.
+Writes require `platform.sso.providers.manage` or `tenant.sso.providers.manage`
+in the resolved scope. GET on either resource requires the corresponding
+read permission. The returned record stores the setting in `configurationJson`.
+When replacing `configuration`, send the full protocol configuration.
+Non-boolean values return 400, unauthenticated or unauthorized requests
+return 401 or 403, and unknown keys on update return 404. Keep provider
+records out of shared caches. SAML callback redirects use `Cache-Control: no-store`.
+
 <!-- enterpriseglue-config-schema: ConfigIdentityProvidersFileSchema -->
 ```json
 {
@@ -764,6 +792,7 @@ recipient, and signature trust.
         "groupAttribute": "groups",
         "signingCertificateRef": "env://CORPORATE_SAML_SIGNING_CERT",
         "signatureAlgorithm": "sha256",
+        "requireSignedResponse": true,
         "requestedAuthnContext": ["urn:oasis:names:tc:SAML:2.0:ac:classes:TimeSyncToken"],
         "mfaAuthnContextValues": ["urn:oasis:names:tc:SAML:2.0:ac:classes:TimeSyncToken"],
         "sloUrl": "https://idp.example.test/slo",

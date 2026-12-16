@@ -140,6 +140,14 @@ for (const client of sourceRealm.clients || []) {
     client.redirectUris = [...new Set([...(client.redirectUris || []), `${publicOrigin}/api/auth/providers/saml/callback`])];
   }
 }
+// Exercise both signing policies against the same disposable IdP and user.
+const samlClient = sourceRealm.clients.find((client) => client.clientId === 'enterpriseglue-local-saml');
+sourceRealm.clients.push({
+  ...samlClient,
+  clientId: 'enterpriseglue-local-saml-assertion',
+  name: 'EnterpriseGlue local signed assertion rehearsal',
+  attributes: { ...samlClient.attributes, 'saml.assertion.signature': 'true', 'saml.server.signature': 'false' },
+});
 fs.writeFileSync(realmImportFile, `${JSON.stringify(sourceRealm, null, 2)}\n`, { mode: 0o644 });
 NODE
 
@@ -315,6 +323,10 @@ run_compose exec -T backend node --input-type=module -e 'const r=await fetch("ht
 
 echo '[identity-protocol-rehearsal] Running signed SAML browser callback rehearsal.'
 env "${common_env[@]}" pnpm run test:saml:local-rehearsal 2>&1 | tee "$artifact_dir/saml-rehearsal.log"
+
+echo '[identity-protocol-rehearsal] Running assertion-only SAML browser callback rehearsal.'
+env "${common_env[@]}" LOCAL_SAML_ENTITY_ID=enterpriseglue-local-saml-assertion LOCAL_SAML_ASSERTION_ONLY=true \
+  pnpm run test:saml:local-rehearsal 2>&1 | tee "$artifact_dir/saml-assertion-only-rehearsal.log"
 
 echo '[identity-protocol-rehearsal] Running direct LDAP TLS/browser sign-in rehearsal.'
 env "${common_env[@]}" pnpm run test:ldap:local-rehearsal 2>&1 | tee "$artifact_dir/ldap-rehearsal.log"

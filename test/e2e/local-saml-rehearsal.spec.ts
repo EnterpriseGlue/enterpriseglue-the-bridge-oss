@@ -23,9 +23,19 @@ test.describe('Local SAML rehearsal', () => {
 
     await page.locator('input[name="username"]').fill(username);
     await page.locator('input[name="password"]').fill(password);
+    const callback = page.waitForRequest((request) =>
+      request.method() === 'POST' && new URL(request.url()).pathname === '/api/auth/providers/saml/callback');
     await page.getByRole('button', { name: /sign in/i }).click();
+    const response = new URLSearchParams((await callback).postData() || '').get('SAMLResponse');
 
     await expect(page).toHaveURL(new RegExp(`${baseUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/(?:$|[?#])`));
     await expect(page.getByRole('heading', { name: /dashboard/i })).toBeVisible();
+    // Assert the IdP actually sent the expected signature combination without logging the payload.
+    const signatures = await page.evaluate((encoded) => {
+      const xml = new DOMParser().parseFromString(atob(encoded || ''), 'application/xml');
+      return Array.from(xml.getElementsByTagNameNS('http://www.w3.org/2000/09/xmldsig#', 'Signature'),
+        (signature) => signature.parentElement?.localName);
+    }, response);
+    expect(signatures).toEqual(process.env.LOCAL_SAML_ASSERTION_ONLY === 'true' ? ['Assertion'] : ['Response', 'Assertion']);
   });
 });

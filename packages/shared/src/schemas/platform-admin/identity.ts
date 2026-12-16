@@ -130,6 +130,8 @@ export const SamlIdentityProviderConfigurationSchema = IdentityProviderAuthoriza
   groupAttribute: z.string().min(1).max(255).optional(),
   signingCertificateRef: IdentityProviderSecretReferenceSchema,
   signatureAlgorithm: z.enum(['sha256', 'sha512']).default('sha256'),
+  // Preserve the canonical representation of existing bundles when omitted.
+  requireSignedResponse: z.boolean().optional(),
   sloUrl: z.string().url().optional(),
   logoutCallbackUrl: z.string().url().optional(),
   requestSigningPrivateKeyRef: IdentityProviderSecretReferenceSchema.optional(),

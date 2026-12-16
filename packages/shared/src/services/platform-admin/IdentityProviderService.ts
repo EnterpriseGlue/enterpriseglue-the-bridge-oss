@@ -141,6 +141,9 @@ function ensureConfig(protocol: IdentityProviderProtocol, configuration: Record<
         }
       }
     } catch (error) { throw Errors.validation(error instanceof Error ? error.message : 'SAML endpoint configuration is invalid'); }
+    if (configuration.requireSignedResponse !== undefined && typeof configuration.requireSignedResponse !== 'boolean') {
+      throw Errors.validation('SAML requireSignedResponse must be a boolean');
+    }
     if (configuration.signatureAlgorithm !== undefined && configuration.signatureAlgorithm !== 'sha256' && configuration.signatureAlgorithm !== 'sha512') {
       throw Errors.validation('SAML signatureAlgorithm must be sha256 or sha512');
     }
