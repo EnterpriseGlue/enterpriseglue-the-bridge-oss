@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.46.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.45.2...v0.46.0) (2026-12-16)
+
+
+### Features
+
+* **account:** show frontend and backend versions under Account ([2faa973](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/2faa9735cade84556569b1326ea696404d23cd95))
+* **account:** show frontend and backend versions under Account ([b9e31df](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/b9e31dfc53dfba771c7537e11dd234268558db69))
+
+
+### Bug Fixes
+
+* **account:** avoid a duplicate version read on Strict Mode remount ([f2025e3](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/f2025e3a32adb36bdd44ad1e06c439c4b97c021c))
+* **identity:** resume verified account recovery across email tabs ([fdc2276](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/fdc2276249fc2385a7fb37a8f5ab8d2813acc949))
+* **identity:** resume verified account recovery across email tabs ([b534a88](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/b534a88f0b10f755b0afd4d891a6e17a09e236df))
+* **security:** patch Go and x/net in both plugin acquisition images ([7f8cd32](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/7f8cd3216f41b11b92974f19b77e7162c48f29df))
+* **security:** patch Go and x/net in the plugin acquisition images ([665e2f8](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/665e2f85ef9cdd98f54110913b649da570a6be37))
+
 ## [0.45.2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.45.1...v0.45.2) (2026-12-16)
 
 ### Changes
