@@ -45,6 +45,12 @@
   ],
   "packages": [
     {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.31.2",
+      "newVersion": "0.31.3",
+      "impact": "patch"
+    },
+    {
       "name": "@enterpriseglue/enterprise-plugin-api",
       "previousVersion": "0.7.0",
       "newVersion": "0.8.0",
