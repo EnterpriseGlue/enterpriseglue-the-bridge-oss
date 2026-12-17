@@ -1,6 +1,22 @@
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
+// Use the schemas shipped in the same backend image as the setup process.
+import {
+  ConfigBundleRequestSchema, EnterpriseGlueConfigBundleSchema,
+  ConfigEnginesFileSchema, ConfigGroupsFileSchema, ConfigAssignmentsFileSchema,
+  ConfigIdentityProvidersFileSchema, ConfigIdentityMappingsFileSchema, ConfigPlatformSettingsFileSchema,
+} from '/app/dist/packages/shared/dist/schemas/platform-admin/config-bundle.js';
+
+const engineFiles = new Map([
+  ['./engines.json', ConfigEnginesFileSchema],
+  ['./groups.json', ConfigGroupsFileSchema],
+  ['./assignments.json', ConfigAssignmentsFileSchema],
+  ['./identity-providers.json', ConfigIdentityProvidersFileSchema],
+  ['./identity-mappings.json', ConfigIdentityMappingsFileSchema],
+]);
+const policyFiles = new Map([['./platform-settings.json', ConfigPlatformSettingsFileSchema]]);
+
 const bundlePath = '/opt/compose/bundle.json';
 const policyPath = '/opt/compose/policy.json';
 const configApi = '/api/authz/config-bundles';
@@ -49,9 +65,22 @@ async function readBundle(path, description) {
   try {
     const bytes = await readFile(path);
     if (bytes.length > 1024 * 1024) throw new Error('too large');
-    return JSON.parse(bytes.toString('utf8'));
+    const input = JSON.parse(bytes.toString('utf8'));
+    if (path === policyPath && input === null) return null;
+    const envelope = ConfigBundleRequestSchema.parse(input);
+    const bundle = EnterpriseGlueConfigBundleSchema.parse(envelope.bundle);
+    const schemas = path === policyPath ? policyFiles : engineFiles;
+    if (bundle.tenantKey !== 'default' || bundle.mode !== 'additive'
+        || bundle.imports.length !== Object.keys(envelope.files).length) throw new Error('Invalid manifest');
+    const files = {};
+    for (const name of bundle.imports) {
+      const schema = schemas.get(name);
+      if (!schema || !Object.hasOwn(envelope.files, name)) throw new Error('Unsupported file');
+      files[name] = schema.parse(envelope.files[name]);
+    }
+    return { bundle, files };
   } catch {
-    throw new Error(`Check the ${description} mount. Expected a readable JSON file of at most 1 MiB.`);
+    throw new Error(`Check the ${description} mount. Expected a valid additive Operaton bundle of at most 1 MiB.`);
   }
 }
 

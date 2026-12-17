@@ -159,6 +159,16 @@ def smoke_test(tag):
             return client, user["id"], engines[0]["id"]
 
         try:
+            # No backend is running. Reject extra local data before attempting sign-in.
+            invalid = json.loads(json.dumps(bundle))
+            invalid["bundle"]["imports"].append("./unexpected.json")
+            invalid["files"]["./unexpected.json"] = {"value": "fixture-must-not-be-logged"}
+            config_path = kit / "enterpriseglue-config.json"
+            config_path.write_text(json.dumps(invalid))
+            rejected = compose("run", "--rm", "--no-deps", "setup", capture_output=True, text=True)
+            assert rejected.returncode != 0 and "Check the EnterpriseGlue configuration bundle mount" in rejected.stderr
+            assert "fixture-must-not-be-logged" not in rejected.stdout + rejected.stderr
+            config_path.write_text(json.dumps(bundle))
             compose("up", "-d", "--wait", "--wait-timeout", "180", check=True)
             client, user_id, engine_id = sign_in()
             compose(

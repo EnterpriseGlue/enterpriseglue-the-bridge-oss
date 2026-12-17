@@ -56,6 +56,11 @@ existing installation, review the policy bundle's default deployment roles
 against the stored settings before applying it. The policy and engine apply
 commit separately, so the policy can remain active after a later setup failure.
 
+Before sign-in, setup validates the default tenant's additive bundle against
+the backend schemas. Only the imported engine, group, assignment, identity
+provider and identity mapping files shown in the examples are accepted.
+The optional policy mount accepts only the platform settings file.
+
 The backend seeds the local recovery account and becomes ready. The setup
 service then uses the recovery session to resolve that account's ID and apply
 an engine-scoped operator assignment alongside the configured roles. It checks
