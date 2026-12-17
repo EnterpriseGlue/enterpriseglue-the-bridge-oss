@@ -234,7 +234,7 @@ describe('provider-neutral identity shared contracts', () => {
 });
 
 
-describe('SAML signing policy OpenAPI contracts', () => {
+describe('Provider membership and SAML signing policy OpenAPI contracts', () => {
   const generateOpenApi = useOpenApiFixture();
   const filePath = 'packages/backend-host/src/modules/platform-admin/routes/identity-providers.ts';
   const content = readFileSync(new URL(`../../../../../${filePath}`, import.meta.url), 'utf8');
@@ -269,6 +269,11 @@ describe('SAML signing policy OpenAPI contracts', () => {
         const variants = method === 'POST'
           ? body.oneOf.map((item: typeof body) => item.properties.configuration)
           : body.properties.configuration.anyOf;
+        expect(variants).toHaveLength(3);
+        for (const variant of variants) {
+          expect(variant.properties.allowVerifiedEmailLinking.type).toBe('boolean');
+          expect(variant.properties.roleMappingMode.enum).toEqual(['combine', 'existing_only']);
+        }
         const saml = variants.filter((schema: typeof body) => schema.properties.requireSignedResponse);
         expect(saml).toHaveLength(1);
         expect(saml[0].properties.requireSignedResponse.type).toBe('boolean');

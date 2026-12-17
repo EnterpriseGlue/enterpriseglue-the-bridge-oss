@@ -1,0 +1,21 @@
+{
+  "identityProviders": [
+    {
+      "key": "identity.oidc.entra",
+      "type": "oidc",
+      "displayName": "Corporate sign-in",
+      "enabled": false,
+      "authenticationMode": "direct",
+      "allowVerifiedEmailLinking": true,
+      "roleMappingMode": "combine",
+      "sync": { "triggers": ["login"] },
+      "oidc": {
+        "issuerUrl": "https://login.example.test/workforce",
+        "clientId": "enterpriseglue-web",
+        "clientSecretRef": "env://CORPORATE_OIDC_CLIENT_SECRET",
+        "callbackUrl": "https://app.example.test/api/auth/identity/callback",
+        "scopes": ["openid", "profile", "email"]
+      }
+    }
+  ]
+}

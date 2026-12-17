@@ -279,14 +279,14 @@ describe('identity provider routes', () => {
       isEnabled: false,
       configuration: {
         issuerUrl: 'https://login.example.test', clientId: 'client-1', callbackUrl: 'https://app.example.test/api/auth/identity/callback', scopes: ['openid'],
-        allowVerifiedEmailLinking: true, authorizationAttributeKeys: ['department'], groupClaim: 'groups', expectedAudience: 'enterpriseglue',
+        allowVerifiedEmailLinking: true, roleMappingMode: 'existing_only', authorizationAttributeKeys: ['department'], groupClaim: 'groups', expectedAudience: 'enterpriseglue',
       },
       sync: { triggers: ['login', 'manual'], requiredForLogin: true, incompleteEntitlements: 'fail_closed', connectorCapability: 'claim_only', scheduled: false },
     });
     expect(response.status).toBe(200);
     expect(service.upsert).toHaveBeenCalledWith(expect.objectContaining({
       key: 'entra', protocol: 'oidc', isEnabled: false,
-      configuration: expect.objectContaining({ allowVerifiedEmailLinking: true, expectedAudience: 'enterpriseglue' }),
+      configuration: expect.objectContaining({ allowVerifiedEmailLinking: true, roleMappingMode: 'existing_only', expectedAudience: 'enterpriseglue' }),
       sync: expect.objectContaining({ triggers: ['login', 'manual'], requiredForLogin: true, incompleteEntitlements: 'fail_closed', connectorCapability: 'claim_only' }),
     }));
   });

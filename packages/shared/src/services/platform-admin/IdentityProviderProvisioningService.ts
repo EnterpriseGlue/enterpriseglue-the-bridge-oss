@@ -1,10 +1,13 @@
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { runWithPlatformDatabaseCapability } from '../platform-database-context.js';
 import { ExternalIdentity } from '@enterpriseglue/shared/infrastructure/persistence/entities/ExternalIdentity.js';
+import { AuditLog } from '@enterpriseglue/shared/infrastructure/persistence/entities/AuditLog.js';
 import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
 import { externalIdentityKey, externalIdentityService } from './ExternalIdentityService.js';
 import { authzGroupService } from './AuthzGroupService.js';
 import { lockIdentityProviderConfiguration } from './lock-identity-provider-configuration.js';
+import { providerCombinesRoles } from './identity-provider-policy.js';
+import { getActivePlatformAdministratorUserIds } from './PlatformAdministratorMembershipService.js';
 import { ssoNormalizedIdentityService } from './SsoNormalizedIdentityService.js';
 import { generateId } from '@enterpriseglue/shared/utils/id.js';
 import { IdentityProvider } from '@enterpriseglue/shared/infrastructure/persistence/entities/IdentityProvider.js';
@@ -194,7 +197,9 @@ class IdentityProviderProvisioningService {
 
   private oidcInput(provider: IdentityProvider, claims: OidcIdentityClaims): ProvisionIdentityInput {
     const email = requiredEmail(claims);
-    return { providerType: 'oidc', subjectId: claims.sub, email, emailVerified: claims.email_verified === true, displayName: typeof claims.name === 'string' ? claims.name : null, firstName: typeof claims.given_name === 'string' ? claims.given_name : null, lastName: typeof claims.family_name === 'string' ? claims.family_name : null, directoryTenantId: configuredOidcDirectoryTenant(provider, claims), claims: oidcClaimsWithConfiguredGroups(provider, claims) };
+    // email_verified attests to email only, never a preferred_username fallback.
+    const emailVerified = claims.email_verified === true && typeof claims.email === 'string' && claims.email.trim() !== '';
+    return { providerType: 'oidc', subjectId: claims.sub, email, emailVerified, displayName: typeof claims.name === 'string' ? claims.name : null, firstName: typeof claims.given_name === 'string' ? claims.given_name : null, lastName: typeof claims.family_name === 'string' ? claims.family_name : null, directoryTenantId: configuredOidcDirectoryTenant(provider, claims), claims: oidcClaimsWithConfiguredGroups(provider, claims) };
   }
 
   private async reconcileLogin(provider: IdentityProvider, input: ProvisionIdentityInput): Promise<ProvisionedIdentityUser> {
@@ -349,6 +354,29 @@ class IdentityProviderProvisioningService {
         if (recoveredUnlinkedIdentity && (!matchingEmailUser || !matchingEmailUser.isActive)) {
           throw new Error('External identity recovery requires an active local account with the verified provider email');
         }
+        if (matchingEmailUser) {
+          // A recycled address must not attach a second subject from this
+          // directory. The explicit recovery flow above proves the exact old subject.
+          const restoringSameUser = recoveredUnlinkedIdentity && externalIdentity?.userId === matchingEmailUser.id;
+          const eligible = matchingEmailUser.isActive && matchingEmailUser.isEmailVerified
+            && !matchingEmailUser.mustResetPassword && !(Number(matchingEmailUser.lockedUntil) > now)
+            && (restoringSameUser || (matchingEmailUser.authProvider === 'local' && matchingEmailUser.passwordHash));
+          const userId = matchingEmailUser.id;
+          if (!eligible || (await getActivePlatformAdministratorUserIds([userId], manager, now)).has(userId)) {
+            throw new Error('Existing account requires independent verification before linking');
+          }
+          const priorLink = !restoringSameUser && await externalIdentityRepo.findOneBy({
+            tenantId: provider.tenantId ?? IsNull(), providerId: provider.id, userId,
+          });
+          if (priorLink) throw new Error('Existing account requires independent verification before linking');
+          // Keep the link and its audit event atomic. Do not copy email or claims into the audit log.
+          const id = generateId();
+          await runWithPlatformDatabaseCapability({ kind: 'audit-append', rowId: id }, () => manager.getRepository(AuditLog).insert({
+            id, userId, tenantId: provider.tenantId ?? null, action: 'identity.provider.account_linked',
+            resourceType: 'identity_provider', resourceId: provider.id, createdAt: now,
+            details: JSON.stringify({ protocol: input.providerType, method: recoveredUnlinkedIdentity ? 'verified_recovery' : 'verified_email' }),
+          }));
+        }
         user = matchingEmailUser;
       }
       if (!user) {
@@ -400,6 +428,7 @@ class IdentityProviderProvisioningService {
         now,
       });
       const normalizedIdentity = await ssoNormalizedIdentityService.upsertIdentityWithManager(manager, {
+        combineRoles: providerCombinesRoles(provider),
         tenantId: provider.tenantId, providerId: provider.id, providerType: input.providerType, providerSubject: input.subjectId, subjectClaim: input.providerType === 'ldap' ? 'directory_id' : 'sub', providerTenantId: input.directoryTenantId || provider.directoryTenantId, userId: user.id, email, displayName: input.displayName || null, firstName: input.firstName || null, lastName: input.lastName || null, claims: input.claims, authorizationAttributeKeys: authorizationAttributeKeys(provider), now,
       });
       await authzGroupService.ensureAuthenticatedUserMembershipWithManager(manager, user.id);

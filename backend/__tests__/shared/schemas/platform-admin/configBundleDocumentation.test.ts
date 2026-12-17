@@ -1,6 +1,9 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+// Collect the runtime compiler once. Its cold module graph should not count
+// against the first example's test timeout.
+import { configBundlePreviewService } from '@enterpriseglue/shared/services/platform-admin/ConfigBundlePreviewService.js';
 import type { z } from 'zod';
 import {
   ConfigAssignmentSchema,
@@ -118,7 +121,7 @@ describe('published machine-readable JSON examples', () => {
   });
 
   for (const documentPath of DOCUMENTS) {
-    it(`${documentPath} stays synchronized with shared schemas`, async () => {
+    it(`${documentPath} stays synchronized with shared schemas`, () => {
       const markdown = readFileSync(resolve(repoRoot, documentPath), 'utf8');
       const matches = [...markdown.matchAll(taggedJsonBlock)];
 
@@ -137,9 +140,6 @@ describe('published machine-readable JSON examples', () => {
         expect(result.success, result.success ? undefined : JSON.stringify(result.error.issues, null, 2)).toBe(true);
 
         if (schemaName === 'ConfigBundleRequestSchema') {
-          const { configBundlePreviewService } = await import(
-            '@enterpriseglue/shared/services/platform-admin/ConfigBundlePreviewService.js'
-          );
           const compilation = configBundlePreviewService.compile(ConfigBundleRequestSchema.parse(example));
           expect(compilation.preview.valid, JSON.stringify(compilation.preview.errors, null, 2)).toBe(true);
         }
@@ -147,7 +147,7 @@ describe('published machine-readable JSON examples', () => {
     });
   }
 
-  it('compiles the optional local-user engine grant with the complete configuration pattern', async () => {
+  it('compiles the optional local-user engine grant with the complete configuration pattern', () => {
     const markdown = readFileSync(resolve(repoRoot, 'docs/how-to/common-configuration-use-case.md'), 'utf8');
     const examples = [...markdown.matchAll(taggedJsonBlock)].map(([, schemaName, source]) => ({
       schemaName, value: JSON.parse(source),
@@ -161,9 +161,6 @@ describe('published machine-readable JSON examples', () => {
     const assignments = ConfigAssignmentsFileSchema.parse(envelope.files['./assignments.json']);
     envelope.files['./assignments.json'] = { assignments: [...assignments.assignments, localGrant] };
 
-    const { configBundlePreviewService } = await import(
-      '@enterpriseglue/shared/services/platform-admin/ConfigBundlePreviewService.js'
-    );
     const compilation = configBundlePreviewService.compile(envelope);
     expect(compilation.preview.valid, JSON.stringify(compilation.preview.errors, null, 2)).toBe(true);
   });
@@ -196,7 +193,7 @@ describe('published machine-readable JSON examples', () => {
     expect(JSON.stringify(envelope)).not.toContain('"password":');
   });
 
-  it('keeps the complete headless platform-administration envelope executable', async () => {
+  it('keeps the complete headless platform-administration envelope executable', () => {
     const examplePath = resolve(repoRoot, 'docs/reference/headless-platform-administration.example.json');
     const envelope = JSON.parse(readFileSync(examplePath, 'utf8')) as {
       bundle: unknown;
@@ -221,9 +218,6 @@ describe('published machine-readable JSON examples', () => {
     expect(bundle.imports).toEqual(Object.keys(expectedFiles));
     for (const [path, schema] of Object.entries(expectedFiles)) schema.parse(envelope.files[path]);
 
-    const { configBundlePreviewService } = await import(
-      '@enterpriseglue/shared/services/platform-admin/ConfigBundlePreviewService.js'
-    );
     expect(configBundlePreviewService.compile(envelope).preview.valid).toBe(true);
     expect(JSON.stringify(envelope)).not.toMatch(/"(?:password|clientSecret|credential|token)"\s*:/);
   });
@@ -233,10 +227,7 @@ describe('standalone Operaton Compose bundle examples', () => {
   const directory = resolve(repoRoot, 'infra/docker/selfhost-operaton/examples');
 
   for (const filename of readdirSync(directory).filter((entry) => entry.endsWith('.json'))) {
-    it(`compiles ${filename} with the runtime bundle contract`, async () => {
-      const { configBundlePreviewService } = await import(
-        '@enterpriseglue/shared/services/platform-admin/ConfigBundlePreviewService.js'
-      );
+    it(`compiles ${filename} with the runtime bundle contract`, () => {
       const example = JSON.parse(readFileSync(resolve(directory, filename), 'utf8'));
       const { preview } = configBundlePreviewService.compile(ConfigBundleRequestSchema.parse(example));
       expect(preview.valid, JSON.stringify(preview.errors, null, 2)).toBe(true);

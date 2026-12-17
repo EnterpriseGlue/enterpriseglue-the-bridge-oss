@@ -7,6 +7,7 @@ import {
 import { Add } from '@carbon/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../../shared/api/client';
+import { getTenancyCapabilities } from '../../../services/tenancy';
 import { fetchList } from '../../../shared/api/fetchList';
 import { parseApiError } from '../../../shared/api/apiErrorUtils';
 import { useSafeDestructiveModalFocus } from '../../../shared/hooks/useSafeDestructiveModalFocus';
@@ -85,6 +86,7 @@ type FormState = {
   key: string; displayName: string; organization: string; displayOrder: string; isPreferred: boolean; loginDomains: string;
   protocol: Protocol; isEnabled: boolean; authenticationMode: AuthenticationMode; directoryTenantId: string;
   allowVerifiedEmailLinking: boolean;
+  roleMappingMode: 'combine' | 'existing_only';
   authorizationAttributeKeys: string;
   issuerUrl: string; clientId: string; clientAuthentication: OidcClientAuthentication; clientSecretRef: string; callbackUrl: string; scopes: string; groupClaim: string; expectedAudience: string; requestedAcrValues: string; mfaAmrValues: string; mfaAcrValues: string; postLogoutRedirectUrl: string;
   oidcClientSecretValue: string; appleTeamId: string; appleKeyId: string; applePrivateKeyRef: string; applePrivateKeyValue: string;
@@ -96,7 +98,7 @@ type FormState = {
   syncOnManual: boolean; syncScheduled: boolean; syncIntervalSeconds: string; syncConnectorCapability: 'claim_only' | 'ldap_directory';
 };
 
-const emptyForm = (): FormState => ({ key: '', displayName: '', organization: '', displayOrder: '0', isPreferred: false, loginDomains: '', protocol: 'oidc', isEnabled: false, authenticationMode: 'claims_only', directoryTenantId: '', allowVerifiedEmailLinking: false, authorizationAttributeKeys: '', issuerUrl: '', clientId: '', clientAuthentication: 'client_secret_post', clientSecretRef: '', oidcClientSecretValue: '', appleTeamId: '', appleKeyId: '', applePrivateKeyRef: '', applePrivateKeyValue: '', callbackUrl: '', scopes: 'openid profile email', groupClaim: '', expectedAudience: '', requestedAcrValues: '', mfaAmrValues: 'mfa, otp, hwk, swk, fido', mfaAcrValues: '', postLogoutRedirectUrl: '', entityId: '', idpEntityId: '', metadataUrl: '', metadataXmlRef: '', samlMetadataXmlValue: '', ssoUrl: '', signingCertificateRef: '', samlSigningCertificateValue: '', nameIdAttribute: 'nameID', emailAttribute: 'email', groupAttribute: 'groups', signatureAlgorithm: 'sha256', requireSignedResponse: true, sloUrl: '', logoutCallbackUrl: '', requestSigningPrivateKeyRef: '', samlRequestSigningPrivateKeyValue: '', requestSigningCertificateRef: '', samlRequestSigningCertificateValue: '', requestedAuthnContext: '', mfaAuthnContextValues: '', ldapUrl: '', ldapBindDn: '', ldapBindPasswordRef: '', ldapBindPasswordValue: '', ldapUserBaseDn: '', ldapUserSearchFilter: '(uid={username})', ldapUserEnumerationFilter: '(objectClass=person)', ldapPageSize: '200', ldapSubjectAttribute: 'entryUUID', ldapEmailAttribute: 'mail', ldapGroupBaseDn: '', ldapGroupIdAttribute: 'cn', ldapMembershipMode: 'memberOf', ldapNestedGroups: false, ldapTlsTrustRef: '', ldapTlsTrustValue: '', syncOnManual: false, syncScheduled: false, syncIntervalSeconds: '300', syncConnectorCapability: 'claim_only' });
+const emptyForm = (): FormState => ({ key: '', displayName: '', organization: '', displayOrder: '0', isPreferred: false, loginDomains: '', protocol: 'oidc', isEnabled: false, authenticationMode: 'claims_only', directoryTenantId: '', allowVerifiedEmailLinking: true, roleMappingMode: 'combine', authorizationAttributeKeys: '', issuerUrl: '', clientId: '', clientAuthentication: 'client_secret_post', clientSecretRef: '', oidcClientSecretValue: '', appleTeamId: '', appleKeyId: '', applePrivateKeyRef: '', applePrivateKeyValue: '', callbackUrl: '', scopes: 'openid profile email', groupClaim: '', expectedAudience: '', requestedAcrValues: '', mfaAmrValues: 'mfa, otp, hwk, swk, fido', mfaAcrValues: '', postLogoutRedirectUrl: '', entityId: '', idpEntityId: '', metadataUrl: '', metadataXmlRef: '', samlMetadataXmlValue: '', ssoUrl: '', signingCertificateRef: '', samlSigningCertificateValue: '', nameIdAttribute: 'nameID', emailAttribute: 'email', groupAttribute: 'groups', signatureAlgorithm: 'sha256', requireSignedResponse: true, sloUrl: '', logoutCallbackUrl: '', requestSigningPrivateKeyRef: '', samlRequestSigningPrivateKeyValue: '', requestSigningCertificateRef: '', samlRequestSigningCertificateValue: '', requestedAuthnContext: '', mfaAuthnContextValues: '', ldapUrl: '', ldapBindDn: '', ldapBindPasswordRef: '', ldapBindPasswordValue: '', ldapUserBaseDn: '', ldapUserSearchFilter: '(uid={username})', ldapUserEnumerationFilter: '(objectClass=person)', ldapPageSize: '200', ldapSubjectAttribute: 'entryUUID', ldapEmailAttribute: 'mail', ldapGroupBaseDn: '', ldapGroupIdAttribute: 'cn', ldapMembershipMode: 'memberOf', ldapNestedGroups: false, ldapTlsTrustRef: '', ldapTlsTrustValue: '', syncOnManual: false, syncScheduled: false, syncIntervalSeconds: '300', syncConnectorCapability: 'claim_only' });
 
 function sentence(value: string): string {
   const trimmed = value.trim();
@@ -129,14 +131,16 @@ function formForProvider(provider: IdentityProvider): FormState {
     ...emptyForm(),
     requireSignedResponse: typeof config.requireSignedResponse === 'boolean' ? config.requireSignedResponse : undefined,
     key: provider.key, displayName: provider.displayName || provider.key, organization: provider.organization || '', displayOrder: String(provider.displayOrder || 0), isPreferred: provider.isPreferred, loginDomains: parseLoginDomains(provider).join(', '), protocol: provider.protocol, isEnabled: provider.isEnabled, authenticationMode: provider.authenticationMode,
-    directoryTenantId: provider.directoryTenantId || '', allowVerifiedEmailLinking: config.allowVerifiedEmailLinking === true, authorizationAttributeKeys: Array.isArray(config.authorizationAttributeKeys) ? config.authorizationAttributeKeys.join(', ') : '', issuerUrl: String(config.issuerUrl || ''), clientId: String(config.clientId || ''), clientAuthentication: config.clientAuthentication === 'apple_private_key_jwt' ? 'apple_private_key_jwt' : 'client_secret_post', clientSecretRef: String(config.clientSecretRef || ''), appleTeamId: String(config.appleTeamId || ''), appleKeyId: String(config.appleKeyId || ''), applePrivateKeyRef: String(config.applePrivateKeyRef || ''), callbackUrl: String(config.callbackUrl || ''), scopes: Array.isArray(config.scopes) ? config.scopes.join(' ') : 'openid profile email', groupClaim: String(config.groupClaim || ''), expectedAudience: String(config.expectedAudience || ''), requestedAcrValues: Array.isArray(config.requestedAcrValues) ? config.requestedAcrValues.join(', ') : '', mfaAmrValues: Array.isArray(config.mfaAmrValues) ? config.mfaAmrValues.join(', ') : 'mfa, otp, hwk, swk, fido', mfaAcrValues: Array.isArray(config.mfaAcrValues) ? config.mfaAcrValues.join(', ') : '', postLogoutRedirectUrl: String(config.postLogoutRedirectUrl || ''), entityId: String(config.entityId || ''), idpEntityId: String(config.idpEntityId || ''), metadataUrl: String(config.metadataUrl || ''), metadataXmlRef: String(config.metadataXmlRef || ''), ssoUrl: String(config.ssoUrl || ''), signingCertificateRef: String(config.signingCertificateRef || ''), nameIdAttribute: String(config.nameIdAttribute || 'nameID'), emailAttribute: String(config.emailAttribute || 'email'), groupAttribute: String(config.groupAttribute || 'groups'), signatureAlgorithm: config.signatureAlgorithm === 'sha512' ? 'sha512' : 'sha256', sloUrl: String(config.sloUrl || ''), logoutCallbackUrl: String(config.logoutCallbackUrl || ''), requestSigningPrivateKeyRef: String(config.requestSigningPrivateKeyRef || ''), requestSigningCertificateRef: String(config.requestSigningCertificateRef || ''), requestedAuthnContext: Array.isArray(config.requestedAuthnContext) ? config.requestedAuthnContext.join(', ') : '', mfaAuthnContextValues: Array.isArray(config.mfaAuthnContextValues) ? config.mfaAuthnContextValues.join(', ') : '', ldapUrl: String(config.url || ''), ldapBindDn: String(config.bindDn || ''), ldapBindPasswordRef: String(config.bindPasswordRef || ''), ldapUserBaseDn: String(config.userBaseDn || ''), ldapUserSearchFilter: String(config.userSearchFilter || '(uid={username})'), ldapUserEnumerationFilter: String(config.userEnumerationFilter || '(objectClass=person)'), ldapPageSize: String(config.pageSize || 200), ldapSubjectAttribute: String(config.subjectAttribute || 'entryUUID'), ldapEmailAttribute: String(config.emailAttribute || 'mail'), ldapGroupBaseDn: String(config.groupBaseDn || ''), ldapGroupIdAttribute: String(config.groupIdAttribute || 'cn'), ldapMembershipMode: config.membershipMode === 'group_search' ? 'group_search' : 'memberOf', ldapNestedGroups: config.nestedGroups === true, ldapTlsTrustRef: String(config.tlsTrustRef || ''), syncOnManual: Array.isArray(sync.triggers) && sync.triggers.includes('manual'), syncScheduled: sync.scheduled === true || (Array.isArray(sync.triggers) && sync.triggers.includes('scheduled')), syncIntervalSeconds: String(sync.intervalSeconds || 300), syncConnectorCapability: sync.connectorCapability === 'ldap_directory' ? 'ldap_directory' : 'claim_only',
+    directoryTenantId: provider.directoryTenantId || '', allowVerifiedEmailLinking: config.allowVerifiedEmailLinking === true,
+    roleMappingMode: config.roleMappingMode === 'existing_only' ? 'existing_only' : 'combine',
+    authorizationAttributeKeys: Array.isArray(config.authorizationAttributeKeys) ? config.authorizationAttributeKeys.join(', ') : '', issuerUrl: String(config.issuerUrl || ''), clientId: String(config.clientId || ''), clientAuthentication: config.clientAuthentication === 'apple_private_key_jwt' ? 'apple_private_key_jwt' : 'client_secret_post', clientSecretRef: String(config.clientSecretRef || ''), appleTeamId: String(config.appleTeamId || ''), appleKeyId: String(config.appleKeyId || ''), applePrivateKeyRef: String(config.applePrivateKeyRef || ''), callbackUrl: String(config.callbackUrl || ''), scopes: Array.isArray(config.scopes) ? config.scopes.join(' ') : 'openid profile email', groupClaim: String(config.groupClaim || ''), expectedAudience: String(config.expectedAudience || ''), requestedAcrValues: Array.isArray(config.requestedAcrValues) ? config.requestedAcrValues.join(', ') : '', mfaAmrValues: Array.isArray(config.mfaAmrValues) ? config.mfaAmrValues.join(', ') : 'mfa, otp, hwk, swk, fido', mfaAcrValues: Array.isArray(config.mfaAcrValues) ? config.mfaAcrValues.join(', ') : '', postLogoutRedirectUrl: String(config.postLogoutRedirectUrl || ''), entityId: String(config.entityId || ''), idpEntityId: String(config.idpEntityId || ''), metadataUrl: String(config.metadataUrl || ''), metadataXmlRef: String(config.metadataXmlRef || ''), ssoUrl: String(config.ssoUrl || ''), signingCertificateRef: String(config.signingCertificateRef || ''), nameIdAttribute: String(config.nameIdAttribute || 'nameID'), emailAttribute: String(config.emailAttribute || 'email'), groupAttribute: String(config.groupAttribute || 'groups'), signatureAlgorithm: config.signatureAlgorithm === 'sha512' ? 'sha512' : 'sha256', sloUrl: String(config.sloUrl || ''), logoutCallbackUrl: String(config.logoutCallbackUrl || ''), requestSigningPrivateKeyRef: String(config.requestSigningPrivateKeyRef || ''), requestSigningCertificateRef: String(config.requestSigningCertificateRef || ''), requestedAuthnContext: Array.isArray(config.requestedAuthnContext) ? config.requestedAuthnContext.join(', ') : '', mfaAuthnContextValues: Array.isArray(config.mfaAuthnContextValues) ? config.mfaAuthnContextValues.join(', ') : '', ldapUrl: String(config.url || ''), ldapBindDn: String(config.bindDn || ''), ldapBindPasswordRef: String(config.bindPasswordRef || ''), ldapUserBaseDn: String(config.userBaseDn || ''), ldapUserSearchFilter: String(config.userSearchFilter || '(uid={username})'), ldapUserEnumerationFilter: String(config.userEnumerationFilter || '(objectClass=person)'), ldapPageSize: String(config.pageSize || 200), ldapSubjectAttribute: String(config.subjectAttribute || 'entryUUID'), ldapEmailAttribute: String(config.emailAttribute || 'mail'), ldapGroupBaseDn: String(config.groupBaseDn || ''), ldapGroupIdAttribute: String(config.groupIdAttribute || 'cn'), ldapMembershipMode: config.membershipMode === 'group_search' ? 'group_search' : 'memberOf', ldapNestedGroups: config.nestedGroups === true, ldapTlsTrustRef: String(config.tlsTrustRef || ''), syncOnManual: Array.isArray(sync.triggers) && sync.triggers.includes('manual'), syncScheduled: sync.scheduled === true || (Array.isArray(sync.triggers) && sync.triggers.includes('scheduled')), syncIntervalSeconds: String(sync.intervalSeconds || 300), syncConnectorCapability: sync.connectorCapability === 'ldap_directory' ? 'ldap_directory' : 'claim_only',
   };
 }
 
 function configuration(form: FormState): Record<string, unknown> {
   const authorizationAttributeKeys = Array.from(new Set(form.authorizationAttributeKeys.split(/[\n,]/).map((key) => key.trim()).filter(Boolean)));
   const list = (value: string) => Array.from(new Set(value.split(/[\n,]/).map((entry) => entry.trim()).filter(Boolean)));
-  const common = { allowVerifiedEmailLinking: form.allowVerifiedEmailLinking, ...(authorizationAttributeKeys.length > 0 ? { authorizationAttributeKeys } : {}) };
+  const common = { allowVerifiedEmailLinking: form.allowVerifiedEmailLinking, roleMappingMode: form.roleMappingMode, ...(authorizationAttributeKeys.length > 0 ? { authorizationAttributeKeys } : {}) };
   if (form.protocol === 'oidc') return { ...common, issuerUrl: form.issuerUrl.trim(), clientId: form.clientId.trim(), clientAuthentication: form.clientAuthentication, callbackUrl: form.callbackUrl.trim(), scopes: form.scopes.split(/\s+/).filter(Boolean), ...(form.clientAuthentication === 'apple_private_key_jwt' ? { appleTeamId: form.appleTeamId.trim(), appleKeyId: form.appleKeyId.trim(), applePrivateKeyRef: form.applePrivateKeyRef.trim() } : form.clientSecretRef.trim() ? { clientSecretRef: form.clientSecretRef.trim() } : {}), ...(form.groupClaim.trim() ? { groupClaim: form.groupClaim.trim() } : {}), ...(form.expectedAudience.trim() ? { expectedAudience: form.expectedAudience.trim() } : {}), ...(list(form.requestedAcrValues).length ? { requestedAcrValues: list(form.requestedAcrValues) } : {}), ...(list(form.mfaAmrValues).length ? { mfaAmrValues: list(form.mfaAmrValues) } : {}), ...(list(form.mfaAcrValues).length ? { mfaAcrValues: list(form.mfaAcrValues) } : {}), ...(form.postLogoutRedirectUrl.trim() ? { postLogoutRedirectUrl: form.postLogoutRedirectUrl.trim() } : {}) };
   if (form.protocol === 'saml') return { ...common, entityId: form.entityId.trim(), idpEntityId: form.idpEntityId.trim(), callbackUrl: form.callbackUrl.trim(), ssoUrl: form.ssoUrl.trim(), signingCertificateRef: form.signingCertificateRef.trim(), nameIdAttribute: form.nameIdAttribute.trim(), emailAttribute: form.emailAttribute.trim(), groupAttribute: form.groupAttribute.trim(), signatureAlgorithm: form.signatureAlgorithm, requireSignedResponse: form.requireSignedResponse, ...(form.metadataUrl.trim() ? { metadataUrl: form.metadataUrl.trim() } : {}), ...(form.metadataXmlRef.trim() ? { metadataXmlRef: form.metadataXmlRef.trim() } : {}), ...(form.sloUrl.trim() ? { sloUrl: form.sloUrl.trim(), logoutCallbackUrl: form.logoutCallbackUrl.trim(), requestSigningPrivateKeyRef: form.requestSigningPrivateKeyRef.trim() } : {}), ...(form.requestSigningCertificateRef.trim() ? { requestSigningCertificateRef: form.requestSigningCertificateRef.trim() } : {}), ...(list(form.requestedAuthnContext).length ? { requestedAuthnContext: list(form.requestedAuthnContext) } : {}), ...(list(form.mfaAuthnContextValues).length ? { mfaAuthnContextValues: list(form.mfaAuthnContextValues) } : {}) };
   return { ...common, url: form.ldapUrl.trim(), bindDn: form.ldapBindDn.trim(), bindPasswordRef: form.ldapBindPasswordRef.trim(), userBaseDn: form.ldapUserBaseDn.trim(), userSearchFilter: form.ldapUserSearchFilter.trim(), userEnumerationFilter: form.ldapUserEnumerationFilter.trim(), pageSize: Number(form.ldapPageSize), subjectAttribute: form.ldapSubjectAttribute.trim(), emailAttribute: form.ldapEmailAttribute.trim(), groupBaseDn: form.ldapGroupBaseDn.trim(), groupIdAttribute: form.ldapGroupIdAttribute.trim(), membershipMode: form.ldapMembershipMode, nestedGroups: form.ldapNestedGroups, ...(form.ldapTlsTrustRef.trim() ? { tlsTrustRef: form.ldapTlsTrustRef.trim() } : {}) };
@@ -320,6 +324,7 @@ export default function IdentityProvidersSettingsTab({
   onLoginPolicyChange,
 }: IdentityProvidersSettingsTabProps = {}) {
   const queryClient = useQueryClient();
+  const sharedAccounts = tenantAdminMode || getTenancyCapabilities().mode === 'pooled';
   const resource = useMemo(
     () => tenantAdminMode
       ? ({ type: 'tenant' as const, id: tenantId })
@@ -445,11 +450,12 @@ export default function IdentityProvidersSettingsTab({
     setEditing(null);
   }, []);
   const startCreate = () => {
-    const nextForm = emptyForm();
+    const nextForm = { ...emptyForm(), allowVerifiedEmailLinking: !sharedAccounts };
     setEditing(null); setProviderStep(1); setForm(nextForm); setInitialForm(nextForm); resetFormInteraction(); setError(null); setSaveError(null); setSavedSummary(null); setOpen(true);
   };
   const startEdit = (provider: IdentityProvider) => {
     const nextForm = formForProvider(provider);
+    if (sharedAccounts) nextForm.allowVerifiedEmailLinking = false;
     setEditing(provider); setProviderStep(1); setForm(nextForm); setInitialForm(nextForm); resetFormInteraction(); setError(null); setSaveError(null); setSavedSummary(null); setOpen(true);
   };
   const providerWorkflowDirty = open && !providerViewOnly
@@ -552,6 +558,10 @@ export default function IdentityProvidersSettingsTab({
     ? savedMembershipApplicationCopy(identityProviderName(replayProvider), replayResult.result)
     : null;
   const requiredSignatures = form.requireSignedResponse === false ? 'Assertion only' : 'Response and assertion';
+  const membershipPolicyItems = [
+    ['Automatic linking by verified email', form.allowVerifiedEmailLinking ? 'Enabled' : 'Disabled'],
+    ['SSO roles', form.roleMappingMode === 'combine' ? 'Combine existing and SSO-mapped roles' : 'Keep existing roles only'],
+  ];
   const providerReviewItems = [
     ['Sign-in name', form.displayName || 'Not entered'],
     ['Provider key', form.key || 'Not entered'],
@@ -559,6 +569,7 @@ export default function IdentityProvidersSettingsTab({
     ['Sign-in use', form.authenticationMode === 'direct' ? 'Users sign in through this provider' : 'Managed by a verified host integration'],
     ['Discovery domains', form.loginDomains || 'None'],
     ...(form.protocol === 'saml' ? [['Required sign-in signatures', requiredSignatures]] : []),
+    ...membershipPolicyItems,
     ['Membership refresh', form.syncConnectorCapability === 'ldap_directory' ? 'LDAP directory query' : 'Sign-in claims'],
     ['Initial status', form.isEnabled ? 'Enabled' : 'Disabled'],
   ];
@@ -620,7 +631,7 @@ export default function IdentityProvidersSettingsTab({
       title: 'Membership and ownership',
       items: [
         ['Directory tenant ID', configuredValue(form.directoryTenantId, 'None')],
-        ['Verified email account linking (single-tenant only)', form.allowVerifiedEmailLinking ? 'Enabled' : 'Disabled'],
+        ...membershipPolicyItems,
         ['Authorization attribute allowlist', configuredValue(form.authorizationAttributeKeys, 'None')],
         ['Membership source', form.syncConnectorCapability === 'ldap_directory' ? 'LDAP directory query' : 'Sign-in claims'],
         ['Manual membership refresh', form.syncOnManual ? 'Enabled' : 'Disabled'],
@@ -875,7 +886,25 @@ export default function IdentityProvidersSettingsTab({
           {providerStep === 3 && <section className="eg-settings-form-column" aria-labelledby="identity-provider-step-heading">
             <div className="eg-settings-step-introduction"><h3 id="identity-provider-step-heading" tabIndex={-1}>Membership</h3><p>Choose how identities link to accounts and how provider-managed access is refreshed.</p></div>
             <TextInput id="identity-provider-directory-tenant" labelText="Directory tenant ID (optional)" value={form.directoryTenantId} onChange={(event) => update('directoryTenantId', event.target.value)} />
-            <div><Toggle id="identity-provider-email-linking" aria-label="Allow verified email account linking" aria-describedby="identity-provider-email-linking-help" labelText="Allow verified email account linking" labelA="Disabled" labelB="Enabled" toggled={form.allowVerifiedEmailLinking} onToggle={(checked) => update('allowVerifiedEmailLinking', checked)} /><p id="identity-provider-email-linking-help" className="eg-settings-field-description">Single-tenant deployments only: enable only for trusted providers that verify email ownership. In pooled deployments, this option never links an existing shared account by email; independent account-control verification is required.</p></div>
+            <div>
+              <Toggle id="identity-provider-email-linking" aria-describedby="identity-provider-email-linking-help"
+                aria-label="Automatically link accounts by verified email" labelText="Automatically link accounts by verified email"
+                labelA="Disabled" labelB="Enabled" disabled={sharedAccounts} toggled={form.allowVerifiedEmailLinking}
+                onToggle={(checked) => update('allowVerifiedEmailLinking', checked)} />
+              <p id="identity-provider-email-linking-help" className="eg-settings-field-description">
+                {sharedAccounts
+                  ? 'Shared accounts require independent verification before linking.'
+                  : 'Only use a trusted provider that verifies email ownership. Eligible password users keep their account. Platform administrators and shared accounts require separate verification.'}
+              </p>
+            </div>
+            <Select id="identity-provider-role-mapping" labelText="SSO roles" value={form.roleMappingMode}
+              helperText={form.roleMappingMode === 'combine'
+                ? 'Add roles from configured mappings alongside existing access. Each mapping controls when its grants are removed.'
+                : 'Ignore this provider’s SSO mappings. Saving removes its mapped memberships and revokes its sessions. Other access stays in place.'}
+              onChange={(event) => update('roleMappingMode', event.target.value as FormState['roleMappingMode'])}>
+              <SelectItem value="combine" text="Combine existing and SSO-mapped roles" />
+              <SelectItem value="existing_only" text="Keep existing roles only" />
+            </Select>
             <TextInput id="identity-provider-authorization-attributes" labelText="Authorization attribute allowlist (optional)" value={form.authorizationAttributeKeys} onChange={(event) => update('authorizationAttributeKeys', event.target.value)} helperText="Comma-separated claim names retained for attribute-based mappings." />
             <Callout kind="info" lowContrast title="Memberships refresh at every sign-in" subtitle="EnterpriseGlue refreshes external groups, roles, and attributes before creating a session. Sign-in fails closed when refresh cannot complete." />
             <Toggle id="identity-provider-sync-manual" labelText="Allow manual membership refresh" labelA="Disabled" labelB="Enabled" toggled={form.syncOnManual} onToggle={(checked) => update('syncOnManual', checked)} />

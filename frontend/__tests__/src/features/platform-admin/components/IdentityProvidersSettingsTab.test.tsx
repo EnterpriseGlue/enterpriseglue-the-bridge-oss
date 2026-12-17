@@ -21,6 +21,12 @@ const authState = vi.hoisted(() => ({
 vi.mock('@src/shared/hooks/useAuth', () => ({ useAuth: () => authState }));
 
 function renderTab(props: ComponentProps<typeof IdentityProvidersSettingsTab> = {}) {
+  if (props.tenantAdminMode) {
+    server.use(http.get('/api/t/:tenantSlug/identity/sso-connection', () => HttpResponse.json({
+      connection: { mode: 'direct' }, profiles: [], requiredProxyProfileKey: null, version: 'test',
+      ownership: { ownershipMode: 'manual', sourceRef: null, driftStatus: null }, lastTest: null,
+    })));
+  }
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const initialPath = props.tenantAdminMode && props.tenantId
     ? `/t/${props.tenantId}/admin/settings/identity-providers`
@@ -314,13 +320,14 @@ describe('IdentityProvidersSettingsTab', () => {
     fireEvent.change(screen.getByLabelText('Identity provider signing certificate reference'), { target: { value: 'secret:saml-cert' } });
     fireEvent.click(within(workflow).getByRole('button', { name: 'Continue' }));
     expect(await within(workflow).findByRole('heading', { name: 'Membership' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Allow verified email account linking')).not.toBeChecked();
-    expect(screen.getByText(/In pooled deployments, this option never links an existing shared account by email/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Automatically link accounts by verified email')).toBeChecked();
+    expect(screen.getByLabelText('SSO roles')).toHaveValue('combine');
+    expect(screen.getByText(/Platform administrators and shared accounts require separate verification/)).toBeInTheDocument();
     fireEvent.click(within(workflow).getByRole('button', { name: 'Continue' }));
     expect(within(workflow).getByText('Assertion only')).toBeInTheDocument();
     fireEvent.click(within(workflow).getByRole('button', { name: 'Create provider' }));
     await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({
-      protocol: 'saml', configuration: expect.objectContaining({ requireSignedResponse: false }),
+      protocol: 'saml', configuration: expect.objectContaining({ allowVerifiedEmailLinking: true, roleMappingMode: 'combine', requireSignedResponse: false }),
     })));
   });
 
@@ -331,6 +338,7 @@ describe('IdentityProvidersSettingsTab', () => {
       configurationJson: JSON.stringify({
         entityId: 'urn:enterpriseglue:test', idpEntityId: 'urn:idp:test', ssoUrl: 'https://idp.example.test/sso',
         callbackUrl: 'https://app.example.test/saml/callback', signingCertificateRef: 'SAML_CERT', requireSignedResponse: required,
+        allowVerifiedEmailLinking: false, roleMappingMode: 'existing_only',
       }),
     };
     server.use(
@@ -351,11 +359,15 @@ describe('IdentityProvidersSettingsTab', () => {
     expect(signatures).toHaveValue(required === false ? 'assertion' : 'both');
     if (required === false) fireEvent.change(signatures, { target: { value: 'both' } });
     advance();
+    expect(within(workflow).getByLabelText('Automatically link accounts by verified email')).not.toBeChecked();
+    expect(within(workflow).getByLabelText('SSO roles')).toHaveValue('existing_only');
     advance();
+    expect(within(workflow).getByText('Keep existing roles only')).toBeInTheDocument();
     expect(within(workflow).getByText('Response and assertion')).toBeInTheDocument();
     fireEvent.click(within(workflow).getByRole('button', { name: 'Save provider' }));
     await waitFor(() => expect(update).toHaveBeenCalled());
     expect(update.mock.calls[0][0].configuration.requireSignedResponse).toBe(required === false ? true : undefined);
+    expect(update.mock.calls[0][0].configuration).toMatchObject({ allowVerifiedEmailLinking: false, roleMappingMode: 'existing_only' });
   });
 
   it('exposes and submits the advanced OIDC and synchronization options shared with configuration bundles', async () => {
@@ -377,6 +389,8 @@ describe('IdentityProvidersSettingsTab', () => {
     expect(within(modal).queryByRole('option', { name: 'Directory graph API' })).not.toBeInTheDocument();
     fireEvent.click(within(modal).getByRole('button', { name: 'Continue' }));
     expect(within(modal).getByText('Memberships refresh at every sign-in')).toBeInTheDocument();
+    fireEvent.click(within(modal).getByLabelText('Automatically link accounts by verified email'));
+    fireEvent.change(within(modal).getByLabelText('SSO roles'), { target: { value: 'existing_only' } });
     expect(within(modal).queryByLabelText('Synchronize on sign-in')).not.toBeInTheDocument();
     expect(within(modal).queryByLabelText('Synchronization required for sign-in')).not.toBeInTheDocument();
     fireEvent.click(within(modal).getByRole('button', { name: 'Continue' }));
@@ -384,7 +398,7 @@ describe('IdentityProvidersSettingsTab', () => {
 
     await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({
       key: 'advanced-oidc', displayName: 'Advanced OIDC', protocol: 'oidc',
-      configuration: expect.objectContaining({ groupClaim: 'groups', expectedAudience: 'enterpriseglue-web', scopes: ['openid', 'profile', 'email'] }),
+      configuration: expect.objectContaining({ allowVerifiedEmailLinking: false, roleMappingMode: 'existing_only', groupClaim: 'groups', expectedAudience: 'enterpriseglue-web', scopes: ['openid', 'profile', 'email'] }),
       sync: expect.objectContaining({ triggers: ['login'], connectorCapability: 'claim_only', requiredForLogin: true, incompleteEntitlements: 'fail_closed' }),
     })));
     expect(await screen.findByText('Identity provider created')).toBeInTheDocument();
@@ -424,6 +438,7 @@ describe('IdentityProvidersSettingsTab', () => {
     fireEvent.change(within(workflow).getByLabelText('Client secret value (optional)'), { target: { value: 'tenant-secret-value-sentinel' } });
     fireEvent.change(within(workflow).getByLabelText('Callback URL'), { target: { value: 'https://app.example.test/api/auth/identity/callback' } });
     fireEvent.click(within(workflow).getByRole('button', { name: 'Continue' }));
+    expect(within(workflow).getByLabelText('Automatically link accounts by verified email')).toBeDisabled();
     fireEvent.click(within(workflow).getByRole('button', { name: 'Continue' }));
     fireEvent.click(within(workflow).getByRole('button', { name: 'Create provider' }));
 
@@ -431,6 +446,7 @@ describe('IdentityProvidersSettingsTab', () => {
     await waitFor(() => expect(create).toHaveBeenCalled());
     const providerBody = create.mock.calls[0][0];
     expect(providerBody.configuration.clientSecretRef).toBe('ref:tenant-secret://v1/tenant-alpha/oidc.client_secret/version-1');
+    expect(providerBody.configuration).toMatchObject({ allowVerifiedEmailLinking: false, roleMappingMode: 'combine' });
     expect(JSON.stringify(providerBody)).not.toContain('tenant-secret-value-sentinel');
   });
 

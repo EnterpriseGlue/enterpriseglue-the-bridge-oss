@@ -313,11 +313,19 @@ if [[ "$database_profile" == oracle-nne ]]; then
   node "$root_dir/scripts/verify-oracle-session-encryption.mjs" "${project_name}-db-1" > "$artifact_dir/oracle-encryption-before.json"
 fi
 
+# Onboard both users before enabling SSO, while password invitations are
+# available. Each provider configuration must reuse the original account ID.
+prepare_password_user() {
+  NODE_EXTRA_CA_CERTS="$tls_dir/ca.crt" node test/fixtures/identity/prepare-password-user.mjs "$env_file" "$1"
+}
+oidc_user_id="$(prepare_password_user oidc-operator)"
+entra_user_id="$(prepare_password_user entra-operator)"
+
 echo '[identity-protocol-rehearsal] Running OIDC provider, configuration, mapping, and browser authorization rehearsal.'
-env "${common_env[@]}" pnpm run test:oidc:local-rehearsal 2>&1 | tee "$artifact_dir/oidc-rehearsal.log"
+env "${common_env[@]}" LOCAL_OIDC_PASSWORD_USER_ID="$oidc_user_id" pnpm run test:oidc:local-rehearsal 2>&1 | tee "$artifact_dir/oidc-rehearsal.log"
 
 echo '[identity-protocol-rehearsal] Running Entra-compatible OIDC provider/mapping/browser authorization rehearsal.'
-env "${common_env[@]}" pnpm run test:entra:local-rehearsal 2>&1 | tee "$artifact_dir/entra-oidc-rehearsal.log"
+env "${common_env[@]}" LOCAL_OIDC_PASSWORD_USER_ID="$entra_user_id" pnpm run test:entra:local-rehearsal 2>&1 | tee "$artifact_dir/entra-oidc-rehearsal.log"
 
 run_compose exec -T backend node --input-type=module -e 'const r=await fetch("http://127.0.0.1:28090/stats");const s=await r.json();if(s.connects<6)throw new Error("OIDC browser journeys did not use CONNECT");console.log("Verified OIDC browser traffic through CONNECT:",s.connects);'
 

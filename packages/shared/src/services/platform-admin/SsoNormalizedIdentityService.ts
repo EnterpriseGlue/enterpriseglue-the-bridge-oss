@@ -3,7 +3,7 @@ import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { AuthzGroupMembership } from '@enterpriseglue/shared/infrastructure/persistence/entities/AuthzGroupMembership.js';
 import { ExternalIdentity } from '@enterpriseglue/shared/infrastructure/persistence/entities/ExternalIdentity.js';
 import { IdentityEntitlementMapping } from '@enterpriseglue/shared/infrastructure/persistence/entities/IdentityEntitlementMapping.js';
-import type { IdentityProvider } from '@enterpriseglue/shared/infrastructure/persistence/entities/IdentityProvider.js';
+import { IdentityProvider } from '@enterpriseglue/shared/infrastructure/persistence/entities/IdentityProvider.js';
 import { IdentityReconciliationCheckpoint } from '@enterpriseglue/shared/infrastructure/persistence/entities/IdentityReconciliationCheckpoint.js';
 import { RefreshToken } from '@enterpriseglue/shared/infrastructure/persistence/entities/RefreshToken.js';
 import { SsoNormalizedIdentity } from '@enterpriseglue/shared/infrastructure/persistence/entities/SsoNormalizedIdentity.js';
@@ -11,12 +11,15 @@ import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities
 import { generateId } from '@enterpriseglue/shared/utils/id.js';
 import { externalIdentityService } from './ExternalIdentityService.js';
 import { lockIdentityProviderConfiguration } from './lock-identity-provider-configuration.js';
+import { providerCombinesRoles } from './identity-provider-policy.js';
 import { getIdentityProviderAdapter, type IdentityProviderType } from './IdentityProviderAdapter.js';
 import { identityEntitlementMappingService, isHumanIdentityEntitlementType, matchesIdentityEntitlement, type IdentityEntitlementMatchOperator } from './IdentityEntitlementMappingService.js';
 import { identityProviderMembershipSourceRefs } from './IdentityEntitlementMappingService.js';
 import type { IdentityClaims } from './IdentityClaims.js';
 
 export interface UpsertSsoNormalizedIdentityInput {
+  /** Resolved under the same provider lock as the sign-in or directory sync. */
+  combineRoles?: boolean;
   tenantId?: string | null;
   providerId: string;
   providerType: string;
@@ -340,7 +343,16 @@ class SsoNormalizedIdentityServiceClass {
           directoryTenantId: identity.providerTenantId,
           observedAt: identity.lastSeenAt,
         });
-        const change = await dataSource.transaction((manager) => identityEntitlementMappingService.syncMembershipsInStore(manager, identity.userId, identity.tenantId, normalized));
+        const change = await dataSource.transaction(async (manager) => {
+          const scope = { id: identity.providerId, tenantId: input.tenantId || IsNull(), isEnabled: true };
+          const provider = await manager.getRepository(IdentityProvider).findOneBy(scope);
+          if (!provider || !providerCombinesRoles(provider)) return { created: 0, removed: 0 };
+          // Do not let a queued replay restore grants after a policy change.
+          if (!await lockIdentityProviderConfiguration(manager, { ...scope, configurationJson: provider.configurationJson })) {
+            throw new Error('Identity provider changed during membership replay');
+          }
+          return identityEntitlementMappingService.syncMembershipsInStore(manager, identity.userId, identity.tenantId, normalized);
+        });
         result.created += change.created;
         result.removed += change.removed;
       } catch {
@@ -370,7 +382,12 @@ class SsoNormalizedIdentityServiceClass {
     const identities = await qb.orderBy('identity.lastSeenAt', 'ASC').addOrderBy('identity.id', 'ASC').take(limit + 1).getMany();
     const selected = identities.slice(0, limit);
     const tenantId = input.tenantId || null;
-    const mappings = await dataSource.getRepository(IdentityEntitlementMapping).find();
+    const provider = await dataSource.getRepository(IdentityProvider).findOneBy({
+      id: providerId, tenantId: tenantId || IsNull(), isEnabled: true,
+    });
+    const mappings = provider && providerCombinesRoles(provider)
+      ? await dataSource.getRepository(IdentityEntitlementMapping).find()
+      : [];
     const activeMappings = mappings.filter((mapping) => mapping.providerId === providerId && mapping.isActive && (mapping.tenantId || null) === tenantId);
     const memberships = selected.length === 0 || activeMappings.length === 0
       ? []
@@ -378,7 +395,7 @@ class SsoNormalizedIdentityServiceClass {
         where: {
           tenantId: tenantId || IsNull(),
           source: 'identity_provider',
-          sourceRef: In(activeMappings.map((mapping) => `identity_mapping:${mapping.id}`)),
+          sourceRef: In(activeMappings.flatMap((mapping) => identityProviderMembershipSourceRefs(providerId, mapping.id))),
           userId: In(selected.map((identity) => identity.userId)),
         },
       });
@@ -420,9 +437,8 @@ class SsoNormalizedIdentityServiceClass {
         });
         for (const mapping of activeMappings) {
           const summary = summaryByMappingId.get(mapping.id)!;
-          const sourceRef = `identity_mapping:${mapping.id}`;
-          const membershipKey = `${identity.userId}:${mapping.targetGroupId}:${sourceRef}`;
-          const existing = membershipKeys.has(membershipKey);
+          const existing = identityProviderMembershipSourceRefs(providerId, mapping.id).some((sourceRef) =>
+            membershipKeys.has(`${identity.userId}:${mapping.targetGroupId}:${sourceRef}`));
           const matches = isHumanIdentityEntitlementType(mapping.entitlementType) && matchesIdentityEntitlement({
             entitlementType: mapping.entitlementType,
             externalId: mapping.externalId,
@@ -499,7 +515,11 @@ class SsoNormalizedIdentityServiceClass {
       directoryTenantId: update.providerTenantId,
       observedAt: now,
     });
-    const membershipSync = await identityEntitlementMappingService.syncMembershipsInStore(store, update.userId, tenantId, normalized);
+    // The provider update transaction already revokes that provider's grants
+    // when the policy changes. Continue recording identity and login evidence.
+    const membershipSync = input.combineRoles === false
+      ? { created: 0, removed: 0 }
+      : await identityEntitlementMappingService.syncMembershipsInStore(store, update.userId, tenantId, normalized);
 
     if (existing) {
       await repo.update({ id: existing.id }, update);

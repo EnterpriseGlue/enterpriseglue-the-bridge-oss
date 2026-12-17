@@ -124,7 +124,7 @@ describe('ssoNormalizedIdentityService', () => {
     expect(persistedSnapshot).not.toContain('raw-private-key');
   });
 
-  it('updates an existing normalized identity snapshot by provider subject', async () => {
+  it.each([true, false])('updates the identity snapshot and respects combineRoles=%s', async (combineRoles) => {
     const getOne = vi.fn().mockResolvedValue({ id: 'identity-1' });
     const qb = {
       where: vi.fn(() => qb),
@@ -150,6 +150,7 @@ describe('ssoNormalizedIdentityService', () => {
     (getDataSource as unknown as Mock).mockResolvedValue(dataSource);
 
     const result = await ssoNormalizedIdentityService.upsertIdentity({
+      combineRoles,
       providerId: 'microsoft',
       providerType: 'microsoft',
       providerSubject: 'oid-1',
@@ -180,7 +181,8 @@ describe('ssoNormalizedIdentityService', () => {
     expect(externalRepo.update).toHaveBeenCalledWith({ id: 'external-identity-1' }, expect.objectContaining({
       providerId: 'microsoft', subjectId: 'oid-1', userId: 'user-1', lastSeenAt: 5678,
     }));
-    expect(syncMembershipsInStore).toHaveBeenCalledWith(manager, 'user-1', null, expect.objectContaining({ providerKey: 'microsoft', providerType: 'oidc' }));
+    if (combineRoles) expect(syncMembershipsInStore).toHaveBeenCalledWith(manager, 'user-1', null, expect.objectContaining({ providerKey: 'microsoft', providerType: 'oidc' }));
+    else expect(syncMembershipsInStore).not.toHaveBeenCalled();
   });
 
   it('replays stored normalized identities without contacting the external provider', async () => {
@@ -190,7 +192,8 @@ describe('ssoNormalizedIdentityService', () => {
     ]);
     const qb = { where: vi.fn(), andWhere: vi.fn(), orderBy: vi.fn(), addOrderBy: vi.fn(), take: vi.fn(), getMany } as any;
     qb.where.mockReturnValue(qb); qb.andWhere.mockReturnValue(qb); qb.orderBy.mockReturnValue(qb); qb.addOrderBy.mockReturnValue(qb); qb.take.mockReturnValue(qb);
-    const manager = { getRepository: vi.fn(() => ({ createQueryBuilder: vi.fn(() => qb) })) };
+    const providerRepo = { findOneBy: vi.fn().mockResolvedValue({ configurationJson: '{}' }), update: vi.fn().mockResolvedValue({ affected: 1 }) };
+    const manager = { getRepository: vi.fn((entity) => entity === IdentityProvider ? providerRepo : ({ createQueryBuilder: vi.fn(() => qb) })) };
     const dataSource = { ...manager, transaction: async (work: (store: typeof manager) => unknown) => work(manager) };
     (getDataSource as unknown as Mock).mockResolvedValue(dataSource);
     syncMembershipsInStore
@@ -202,6 +205,10 @@ describe('ssoNormalizedIdentityService', () => {
     expect(result).toMatchObject({ scanned: 1, created: 1, removed: 0, failed: 0, truncated: true, nextCursor: expect.any(String) });
     expect(qb.take).toHaveBeenCalledWith(2);
     expect(syncMembershipsInStore).toHaveBeenCalledWith(manager, 'user-1', 'tenant-a', expect.objectContaining({ providerKey: 'provider-1', entitlements: expect.any(Array) }));
+    providerRepo.findOneBy.mockResolvedValue({ configurationJson: '{"roleMappingMode":"existing_only"}' });
+    await expect(ssoNormalizedIdentityService.replayMemberships({ tenantId: 'tenant-a', providerIds: ['provider-1'], limit: 1 }))
+      .resolves.toMatchObject({ created: 0, removed: 0, failed: 0 });
+    expect(syncMembershipsInStore).toHaveBeenCalledTimes(1);
   });
 
   it('previews stored snapshot membership changes without persistence or identity details', async () => {
@@ -220,6 +227,7 @@ describe('ssoNormalizedIdentityService', () => {
     const dataSource = {
       getRepository: vi.fn((entity: unknown) => {
         if (entity === SsoNormalizedIdentity) return { createQueryBuilder: vi.fn(() => qb) };
+        if (entity === IdentityProvider) return { findOneBy: vi.fn().mockResolvedValue({ configurationJson: '{}' }) };
         if (entity === IdentityEntitlementMapping) return mappingRepo;
         if (entity === AuthzGroupMembership) return membershipRepo;
         throw new Error('Unexpected repository');

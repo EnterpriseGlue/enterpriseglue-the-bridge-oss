@@ -10,6 +10,7 @@ import { SsoNormalizedIdentity } from '@enterpriseglue/shared/infrastructure/per
 import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
 import { Errors } from '@enterpriseglue/shared/middleware/errorHandler.js';
 import { config } from '@enterpriseglue/shared/config/index.js';
+import { providerConfigurationChanged, resolveProviderConfiguration } from './identity-provider-policy.js';
 import {
   normalizeIdentityProviderSyncForMandatoryLogin,
   type IdentityProviderAuthenticationMode as SchemaIdentityProviderAuthenticationMode,
@@ -353,7 +354,7 @@ class IdentityProviderServiceClass {
       isEnabled: input.isEnabled ?? false,
       authenticationMode: input.authenticationMode ?? 'claims_only',
       directoryTenantId: normalized(input.directoryTenantId),
-      configurationJson: json(input.configuration),
+      configurationJson: json(resolveProviderConfiguration(input.configuration, existing)),
       syncJson: json(sync),
       ownershipMode: input.ownershipMode || 'manual',
       sourceRef: normalized(input.sourceRef),
@@ -366,7 +367,7 @@ class IdentityProviderServiceClass {
       const securityConfigurationChanged = existing.protocol !== values.protocol
         || existing.authenticationMode !== values.authenticationMode
         || existing.directoryTenantId !== values.directoryTenantId
-        || existing.configurationJson !== values.configurationJson;
+        || providerConfigurationChanged(existing.configurationJson, values.configurationJson);
       // A disable or trust-boundary edit revokes sessions and provider-owned
       // memberships in the same transaction. A still-enabled trust edit is
       // re-enabled by the values update and must be proven again by sign-in.
