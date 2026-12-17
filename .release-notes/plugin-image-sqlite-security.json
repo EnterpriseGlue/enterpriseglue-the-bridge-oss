@@ -1,0 +1,53 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "plugin-image-sqlite-security",
+  "type": "security",
+  "scope": "security",
+  "breaking": false,
+  "audiences": [
+    "operators",
+    "security"
+  ],
+  "summary": "Require the Alpine SQLite security update in the plugin installer and manager images.",
+  "userImpact": [
+    "Operators receive the patched SQLite runtime when upgrading the plugin acquisition images."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": [
+      "Deploy the qualified image digests through the standard release workflow."
+    ]
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "Both runtime images require sqlite-libs 3.54.1-r1 or later for CVE-2026-119586.",
+    "If Alpine 3.24 lacks the ARM64 fix, the build verifies the pinned SHA-256 and Alpine signature of sqlite-libs 3.55.0-r0 from Alpine edge. All other packages use the stable repositories."
+  ],
+  "documentation": [
+    "docs/runbooks/security-dependency-updates.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "runtime-maintainers",
+    "pages": [],
+    "reason": "The release uses the usual image deployment workflow."
+  },
+  "knownLimitations": [],
+  "rollback": [
+    "Apply the existing image compatibility and vulnerability policy when selecting a previous image."
+  ],
+  "validation": [
+    "Regression tests require the SQLite minimum version and verify that the ARM64 fallback checks the package checksum and signature before installation."
+  ],
+  "packages": []
+}
