@@ -135,6 +135,8 @@ describe('Frontend host contract conformance', () => {
       'Link',
       'ListItem',
       'NumberInput',
+      'ProgressIndicator',
+      'ProgressStep',
       'RadioButton',
       'RadioButtonGroup',
       'Stack',

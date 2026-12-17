@@ -210,6 +210,8 @@ exports[`Plugin API surface snapshot > frontend contract surface matches snapsho
   "NumberInput?: ComponentType<any>;",
   "RadioButton?: ComponentType<any>;",
   "RadioButtonGroup?: ComponentType<any>;",
+  "ProgressIndicator?: ComponentType<any>;",
+  "ProgressStep?: ComponentType<any>;",
   "Column: ComponentType<any>;",
   "Form: ComponentType<any>;",
   "Grid: ComponentType<any>;",

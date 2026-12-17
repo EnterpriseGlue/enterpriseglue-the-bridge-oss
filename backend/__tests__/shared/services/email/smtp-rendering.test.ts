@@ -131,7 +131,7 @@ describe('transactional emails over SMTP', () => {
   it.each([
     ['received', 'View request', '/example/join?request=51e4c1fd-08a0-4b13-b944-c7a8db607ef1'],
     ['approved', 'View request', '/example/join?request=51e4c1fd-08a0-4b13-b944-c7a8db607ef1'],
-    ['ready', 'Open Research &amp; &lt;Training&gt;', '/t/research/login'],
+    ['ready', 'Open Research &amp; &lt;Training&gt;', '/example/join?request=51e4c1fd-08a0-4b13-b944-c7a8db607ef1'],
   ] as const)('renders the organization %s email with a usable link', async (kind, action, path) => {
     await sendCloudOrganizationNotification({
       kind, schemaName: 'cloud-organization-notification', schemaVersion: 1,
@@ -147,6 +147,7 @@ describe('transactional emails over SMTP', () => {
     if (kind === 'ready') {
       for (const body of [html, messageBody(message, 'text/plain')]) {
         expect(body).toContain('Sign in as ' + inbox + ' to open your organization.');
+        expect(body).not.toContain('/t/research/login');
       }
     }
     expect(html).toContain(`<a href="${link}"`);

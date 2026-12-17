@@ -68,8 +68,9 @@ describe('Cloud organization notification transport', () => {
   it('sends the ready link only to the bound active verified requester', async () => {
     expect((await post().send({ ...input, kind: 'ready' })).status).toBe(204);
     expect(lookup).toHaveBeenCalledExactlyOnceWith({ id: input.accountId, isActive: true, isEmailVerified: true });
+    const requestUrl = 'https://app.example.test/example/join?request=' + input.requestId;
     expect(send).toHaveBeenCalledExactlyOnceWith(undefined, input.email, 'Test & Co is ready',
-      expect.stringContaining('https://app.example.test/t/test-co/login'), expect.stringContaining('https://app.example.test/t/test-co/login'));
+      expect.stringContaining(requestUrl), expect.stringContaining(requestUrl));
     lookup.mockResolvedValueOnce({ email: 'different@example.test' });
     expect((await post().send({ ...input, kind: 'ready' })).status).toBe(404);
     expect(send).toHaveBeenCalledTimes(1);
