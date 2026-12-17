@@ -386,6 +386,9 @@ test('both acquisition toolchains require the patched certificate verification s
     assert.ok(source.includes('brotli-libs>=1.2.1-r0'), `${relative} must retain Alpine's Brotli security floor`);
     assert.match(source, /FROM alpine:3\.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a/);
     assert.ok(source.includes("'nodejs>=24.24.0-r0'"), `${relative} must invalidate cached vulnerable Node packages`);
+    assert.ok(source.includes('source=scripts/plugin-toolchain-sqlite.sh,target=/tmp/sqlite.sh'));
+    assert.ok(source.includes('&& sh /tmp/sqlite.sh'));
+    assert.ok(source.includes("'sqlite-libs>=3.54.1-r1'"), `${relative} must install the patched SQLite runtime`);
     assert.ok(source.includes("process.versions.node.split('.')[0] !== '24'"), `${relative} must retain the supported Node major`);
     assert.ok(source.includes('^/out/oras: go1\\.26\\.12$'));
     assert.ok(source.includes('^/out/cosign: go1\\.26\\.12$'));
@@ -415,3 +418,12 @@ test('both semver dependency lines meet the CVE-2026-137201 fix floors', async (
     for (const version of line) assert.ok(isAtLeast(version, minimum), version)
   }
 })
+
+test('SQLite fallback is scoped to ARM64 and verified before installation', async () => {
+  const script = await readFile(new URL('scripts/plugin-toolchain-sqlite.sh', root), 'utf8');
+  assert.match(script, /apk --print-arch.*aarch64.*--simulate/);
+  assert.match(script, /sqlite-libs-3\.55\.0-r0\.apk/);
+  assert.match(script, /digest=[a-f0-9]{64}\n/);
+  assert.match(script, /sha256sum -c -[\s\S]*apk verify[\s\S]*apk add --no-cache "\$dir\/\$file"/);
+  assert.doesNotMatch(script, /--allow-untrusted|--repository|apk\/repositories/);
+});
