@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.47.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.46.0...v0.47.0) (2026-12-17)
+
+### Changes
+
+- **identity:** SAML providers can accept a signed assertion in an unsigned sign-in response. Both signatures remain required by default.
+- **docker-compose:** Add a standalone Compose package for EnterpriseGlue with a customer-provided Operaton engine, optional sidecar, and first-launch access configuration.
+
+Full upgrade, compatibility and verification details: [v0.47.0 release notes](docs/releases/v0.47.0.md).
+
 ## [0.46.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.45.2...v0.46.0) (2026-12-16)
 
 ### Changes
