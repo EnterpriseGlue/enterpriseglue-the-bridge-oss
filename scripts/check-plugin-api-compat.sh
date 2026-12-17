@@ -58,8 +58,10 @@ if [[ "$MODE" == "current" ]]; then
   assert_contains "$PKG_JSON" '"private": false' "non-private plugin-api package"
   # The optional account entry contract extends the existing Carbon controls in 0.7.
   assert_contains "$FRONTEND_DTS" "readonly accountEntry?: AccountEntryV1" "optional account entry contract"
+  assert_contains "$FRONTEND_DTS" "ProgressIndicator?:" "optional Carbon progress indicator"
+  assert_contains "$FRONTEND_DTS" "ProgressStep?:" "optional Carbon progress step"
   # Keep this explicit: a future minor must update its compatibility evidence.
-  if ! node ./scripts/check-plugin-api-version.mjs "$PKG_JSON" "0.7.0"; then
+  if ! node ./scripts/check-plugin-api-version.mjs "$PKG_JSON" "0.8.0"; then
     fail=1
   fi
 

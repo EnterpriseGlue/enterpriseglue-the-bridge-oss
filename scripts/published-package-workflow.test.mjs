@@ -63,10 +63,10 @@ test('the current plugin API guard pins the reviewed account entry and Carbon co
   const manifest = JSON.parse(await readFile(
     new URL('../packages/enterprise-plugin-api/package.json', import.meta.url), 'utf8',
   ));
-  assert.match(guard, /check-plugin-api-version\.mjs "\$PKG_JSON" "0\.7\.0"/);
-  assert.equal(isCompatiblePatchVersion(manifest.version, '0.7.0'), true);
-  assert.equal(isCompatiblePatchVersion('0.7.1', '0.7.0'), true);
-  for (const version of ['0.6.99', '0.8.0', '1.0.0', '0.7.1-beta.1']) {
-    assert.equal(isCompatiblePatchVersion(version, '0.7.0'), false, version);
+  assert.match(guard, /check-plugin-api-version\.mjs "\$PKG_JSON" "0\.8\.0"/);
+  assert.equal(isCompatiblePatchVersion(manifest.version, '0.8.0'), true);
+  assert.equal(isCompatiblePatchVersion('0.8.1', '0.8.0'), true);
+  for (const version of ['0.7.99', '0.9.0', '1.0.0', '0.8.1-beta.1']) {
+    assert.equal(isCompatiblePatchVersion(version, '0.8.0'), false, version);
   }
 });

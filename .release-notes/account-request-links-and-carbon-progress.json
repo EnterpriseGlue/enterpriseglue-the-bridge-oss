@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "id": "account-request-links-and-carbon-progress",
+  "type": "fix",
+  "scope": "account",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "developers"
+  ],
+  "summary": "Return organization notification recipients to their request and expose the standard Carbon step controls to extensions.",
+  "userImpact": [
+    "The ready email uses the configured request page so signed-out recipients can use the same sign-in methods as before."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "Trusted modules can detect ProgressIndicator and ProgressStep together on the host Carbon kit."
+    ]
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "The notification is still bound to the verified requester. Opening a request does not confer membership."
+  ],
+  "documentation": [
+    "docs/development/carbon-component-contracts.md describes compatibility with older hosts."
+  ],
+  "knownLimitations": [
+    "Previously delivered emails retain their original destination."
+  ],
+  "rollback": [
+    "Redeploy the prior compatible host image."
+  ],
+  "validation": [
+    "The notification transport, HTML and plain text links, host kit and plugin contract are covered by automated checks."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/enterprise-plugin-api",
+      "previousVersion": "0.7.0",
+      "newVersion": "0.8.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.28.0",
+      "newVersion": "0.28.1",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.37.0",
+      "newVersion": "0.37.1",
+      "impact": "patch"
+    }
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "documentation-maintainers",
+    "pages": [],
+    "reason": "The change restores existing sign-in choices. It requires no new setup or account action."
+  }
+}

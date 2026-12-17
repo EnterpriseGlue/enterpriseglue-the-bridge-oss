@@ -32,7 +32,7 @@ export async function sendCloudOrganizationNotification(input: CloudOrganization
   const { subject, detail, action } = fillMessage(catalog[message.kind], message);
   const links = message.kind === 'review_requested'
     ? [{ label: action, path: review + '&decision=approve' }, { label: catalog.review_requested.secondary, path: review + '&decision=decline' }]
-    : [{ label: action, path: message.kind === 'ready' ? '/t/' + message.slug + '/login' : catalog.requestPath + '?request=' + message.requestId }];
+    : [{ label: action, path: catalog.requestPath + '?request=' + message.requestId }];
   const destinations = links.map(link => ({ label: link.label, url: new URL(link.path, url).href }));
   const guide = message.kind === 'review_requested' ? undefined : catalog[message.kind].guide;
   if (guide && config.documentationOrigin) {

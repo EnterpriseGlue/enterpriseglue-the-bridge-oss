@@ -190,6 +190,9 @@ export interface PluginCarbonComponentsV1 {
   NumberInput?: ComponentType<any>;
   RadioButton?: ComponentType<any>;
   RadioButtonGroup?: ComponentType<any>;
+  /** Use the host’s Carbon progress controls together when available. */
+  ProgressIndicator?: ComponentType<any>;
+  ProgressStep?: ComponentType<any>;
   Column: ComponentType<any>;
   Form: ComponentType<any>;
   Grid: ComponentType<any>;

@@ -100,6 +100,11 @@ export const frontendPluginFixture: EnterpriseFrontendPlugin = {
       const radioGroup: NonNullable<typeof carbon.RadioButtonGroup> = carbon.RadioButtonGroup;
       void [checkbox, numberInput, radio, radioGroup];
     }
+    if (carbon?.ProgressIndicator && carbon.ProgressStep) {
+      const indicator: NonNullable<typeof carbon.ProgressIndicator> = carbon.ProgressIndicator;
+      const step: NonNullable<typeof carbon.ProgressStep> = carbon.ProgressStep;
+      void [indicator, step];
+    }
     void context.hooks.useAuth;
     void context.hooks.useModal;
     void context.hooks.useToast;

@@ -18,7 +18,7 @@ describe('trusted system frontend modules', () => {
       ownerId: descriptor.ownerId,
       async activate(context) {
         expect(context.runtime?.react.createElement).toBeTypeOf('function');
-        for (const name of ['Checkbox', 'NumberInput', 'RadioButton', 'RadioButtonGroup'] as const) {
+        for (const name of ['Checkbox', 'NumberInput', 'ProgressIndicator', 'ProgressStep', 'RadioButton', 'RadioButtonGroup'] as const) {
           expect(context.components.carbon?.[name]).toBeDefined();
         }
         return {
