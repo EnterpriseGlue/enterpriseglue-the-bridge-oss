@@ -31,7 +31,7 @@
   },
   "security": [
     "Both runtime images require sqlite-libs 3.54.1-r1 or later for CVE-2026-119586.",
-    "If Alpine 3.24 lacks the ARM64 fix, the build verifies the pinned SHA-256 and Alpine signature of sqlite-libs 3.55.0-r0 from Alpine edge. All other packages use the stable repositories."
+    "If Alpine 3.24 lacks the ARM64 fix, the build verifies the pinned SHA-256 and Alpine signature of sqlite-libs 3.55.0-r0 from Alpine edge."
   ],
   "documentation": [
     "docs/runbooks/security-dependency-updates.md"

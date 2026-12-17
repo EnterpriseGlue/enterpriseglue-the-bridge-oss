@@ -1,0 +1,52 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "plugin-image-busybox-security",
+  "type": "security",
+  "scope": "security",
+  "breaking": false,
+  "audiences": [
+    "operators",
+    "security"
+  ],
+  "summary": "Update BusyBox in the plugin installer and manager images.",
+  "userImpact": [
+    "The plugin images include a patched shell and TLS client."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": [
+      "Deploy the qualified image digests through the standard release workflow."
+    ]
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "Require busybox, busybox-binsh and ssl_client 1.37.0-r33 or later for CVE-2026-38754. If Alpine 3.24 lacks the ARM64 fix, verify the SHA-256 and Alpine signature of each pinned 1.38.0-r9 package from Alpine edge."
+  ],
+  "documentation": [
+    "docs/runbooks/security-dependency-updates.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "runtime-maintainers",
+    "pages": [],
+    "reason": "The release uses the usual image deployment workflow."
+  },
+  "knownLimitations": [],
+  "rollback": [
+    "Apply the existing image compatibility and vulnerability policy when selecting a previous image."
+  ],
+  "validation": [
+    "Tests cover both image definitions, the three minimum versions and package integrity checks."
+  ],
+  "packages": []
+}
