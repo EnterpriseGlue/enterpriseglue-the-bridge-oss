@@ -31,7 +31,8 @@ test('Spanner keeps additive peer compatibility while build and production use t
 test('the frontend runtime host belongs to its production graph', () => {
   assert.equal(frontend.dependencies['@enterpriseglue/frontend-host'], 'workspace:*');
   assert.equal(frontend.devDependencies['@enterpriseglue/frontend-host'], undefined);
-  assert.match(readFileSync(new URL('../frontend/src/main.tsx', import.meta.url), 'utf8'), /from ['"]@enterpriseglue\/frontend-host\/main['"]/);
+  const entrypoint = readFileSync(new URL('../frontend/src/main.tsx', import.meta.url), 'utf8');
+  assert.match(entrypoint, /(?:\bfrom\s+['"]@enterpriseglue\/frontend-host\/main['"]|\bimport\(\s*['"]@enterpriseglue\/frontend-host\/main['"]\s*\))/);
 });
 
 test('the production browser workspace closure has no mail, database, or server libraries', () => {
@@ -60,11 +61,11 @@ test('DOMPurify stays above the advisory floor and overrides have one authority'
   const workspace = readFileSync(new URL('../pnpm-workspace.yaml', import.meta.url), 'utf8');
   const lock = readFileSync(new URL('../pnpm-lock.yaml', import.meta.url), 'utf8');
   assert.equal(read('package.json').overrides, undefined);
-  assert.match(workspace, /^  dompurify: \^3\.4\.17$/m);
+  assert.match(workspace, /^  dompurify: \^3\.5\.0$/m);
   const versions = [...lock.matchAll(/^  dompurify@(\d+)\.(\d+)\.(\d+):$/gm)];
   assert.ok(versions.length);
-  for (const [, major, minor, patch] of versions) {
-    assert.ok(Number(major) > 3 || Number(major) === 3 && (Number(minor) > 4 || Number(minor) === 4 && Number(patch) >= 17));
+  for (const [, major, minor] of versions) {
+    assert.ok(Number(major) > 3 || (Number(major) === 3 && Number(minor) >= 5));
   }
 });
 

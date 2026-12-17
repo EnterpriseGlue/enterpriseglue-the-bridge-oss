@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { generateOpenApi } from '@enterpriseglue/shared/schemas/openapi.js';
@@ -5,6 +6,29 @@ import { AuthzOpenApiClassificationSchema, AuthzOpenApiExtensionSchema } from '@
 import type { AuthzOpenApiExtension } from '@enterpriseglue/shared/authz/permission-actions.js';
 
 describe('platform Cloud identity OpenAPI', () => {
+  it('documents the authenticated membership discovery and session handoff routes', () => {
+    const source = readFileSync(new URL(
+      '../../../../../packages/backend-host/src/modules/tenancy/routes/tenants.ts', import.meta.url,
+    ), 'utf8');
+    const document = generateOpenApi();
+    for (const [method, path] of [
+      ['get', '/api/auth/my-tenants'],
+      ['post', '/api/auth/switch-tenant'],
+    ] as const) {
+      expect(source).toContain(`router.${method}('${path}', requireCloudAccountOrTenantAuth,`);
+      expect(document.paths[path]?.[method]).toBeDefined();
+    }
+    expect(document.paths['/api/auth/my-tenants'].get?.parameters).toContainEqual(expect.objectContaining({
+      name: 'includeSelectionHints', in: 'query', required: false,
+    }));
+    const memberships = JSON.stringify(document.paths['/api/auth/my-tenants'].get?.responses[200]);
+    for (const field of ['provisioning', 'verifiedDomain', 'lastUsed']) {
+      expect(memberships).toContain(field);
+    }
+    expect(JSON.stringify(document.paths['/api/auth/switch-tenant'].post?.responses[403]))
+      .toContain('TENANT_COMPANY_SSO_REQUIRED');
+  });
+
   it('publishes the strict exchange schemas, exact action authorization, and mutation fence', () => {
     const document = generateOpenApi() as any;
     const exchange = document.paths?.['/api/platform/cloud-identity']?.post;
@@ -52,7 +76,12 @@ describe('platform Cloud identity OpenAPI', () => {
       type: 'object',
       additionalProperties: false,
       required: ['action'],
-      properties: { action: { enum: ['platform.tenants.self_create', 'platform.tenants.read', 'platform.tenants.manage'] } },
+      properties: { action: { enum: ['platform.tenants.self_create', 'platform.tenants.read', 'platform.tenants.manage'] },
+        includeRequester: { type: 'boolean', enum: [true] } },
+      oneOf: [
+        { not: { required: ['includeRequester'] } },
+        { required: ['includeRequester'], properties: { action: { enum: ['platform.tenants.self_create'] } } },
+      ],
     });
     expect(responseSchema).toMatchObject({
       type: 'object',
@@ -60,7 +89,19 @@ describe('platform Cloud identity OpenAPI', () => {
       required: ['token', 'expiresIn', 'action'],
       properties: { expiresIn: { enum: [90] } },
     });
-    expect(document.components.schemas.PlatformCloudIdentityClaims).toMatchObject({ type: 'object' });
+    const claims = document.components.schemas.PlatformCloudIdentityClaims.oneOf;
+    expect(claims).toHaveLength(2);
+    expect(claims[0]).toMatchObject({
+      type: 'object', additionalProperties: false,
+      properties: { schemaVersion: { enum: ['platform-cloud-identity.enterpriseglue.io/v1'] } },
+    });
+    expect(claims[0].properties).not.toHaveProperty('requester');
+    expect(claims[1]).toMatchObject({
+      type: 'object', additionalProperties: false,
+      properties: { schemaVersion: { enum: ['platform-cloud-identity.enterpriseglue.io/v2'] },
+        action: { enum: ['platform.tenants.self_create'] } },
+    });
+    expect(claims[1].required).toContain('requester');
     expect(exchange.responses).toHaveProperty('403');
     expect(exchange.responses).toHaveProperty('503');
     expect(document.paths['/api/platform/tenants'].get.responses).not.toHaveProperty('503');

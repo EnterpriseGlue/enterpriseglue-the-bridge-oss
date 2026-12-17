@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { UserDirectoryListResponseSchema } from '@enterpriseglue/shared/schemas/platform-admin/user-directory.js';
 import { MockBrowserIdentityStack } from './utils/mockIdentityStack';
 import { captureManualScreenshot } from './utils/manualScreenshots';
 
@@ -307,7 +308,7 @@ async function installGalleryStack(page: Page): Promise<void> {
   await page.route('**/engines-api/engines', (route) => json(route, [engine]));
   await page.route('**/engines-api/saved-filters**', (route) => json(route, []));
   await page.route('**/mission-control-api/process-definitions**', (route) => json(route, []));
-  await page.route('**/mission-control-api/process-instances**', (route) => json(route, []));
+  await page.route('**/mission-control-api/process-instances**', (route) => json(route, new URL(route.request().url()).searchParams.has('includeTotal') ? { items: [], total: 0 } : []));
   await page.route('**/api/admin/projects**', (route) => json(route, [{
     id: projectTarget.projectId,
     name: projectTarget.projectName,
@@ -317,6 +318,137 @@ async function installGalleryStack(page: Page): Promise<void> {
 
 test.describe('Carbon UX screenshot gallery', () => {
   test.setTimeout(90_000);
+
+  test('restores an unprefixed admin session after pooled tenancy is known @tenant-workspace', async ({ page }) => {
+    await installGalleryStack(page);
+    let tenancyReady = false;
+    let authStartedBeforeTenancy = false;
+    await page.route('**/api/tenancy/capabilities', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      tenancyReady = true;
+      await json(route, {
+        mode: 'pooled',
+        rootTenantAliasesEnabled: false,
+        tenantScopedLoginRequired: true,
+        databaseIsolation: 'postgres_rls',
+        customDomainsEnabled: false,
+        signedPlacementAssertionsEnabled: false,
+      });
+    });
+    await page.route('**/api/auth/me', (route) => {
+      authStartedBeforeTenancy ||= !tenancyReady;
+      return route.fallback();
+    });
+    await page.route('**/api/authz/me/permissions', (route) => json(route, {
+      userId: 'browser-admin-user',
+      tenantId: null,
+      platform: ['platform:tenants:view', 'platform:settings:manage'],
+      projects: [],
+      engines: [],
+      generatedAt: now,
+      authorizationVersion: 'carbon-gallery-pooled-v1',
+    }));
+    await page.route('**/api/platform/tenants', (route) => json(route, []));
+
+    await page.goto('/admin/tenants');
+    await expect(page.getByRole('heading', { name: 'Tenants', exact: true })).toBeVisible();
+    expect(authStartedBeforeTenancy).toBe(false);
+  });
+
+  test('opens the warm dashboard while its supplementary context loads @tenant-workspace', async ({ page }, testInfo) => {
+    await installGalleryStack(page);
+    let blockContext = false;
+    let finishContext: () => void = () => undefined;
+    let accessibleInventoryRequests = 0;
+    await page.route('**/engines-api/engines', (route) => {
+      accessibleInventoryRequests += 1;
+      return json(route, [engine]);
+    });
+    await page.route('**/api/dashboard/context', async (route) => {
+      if (blockContext) await new Promise<void>((resolve) => { finishContext = resolve; });
+      await json(route, { canViewProcessData: false, canViewMetrics: false, runtimeScopedEngineIds: [] });
+    });
+    await page.goto('/t/default/');
+    await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+    await expect(page.locator('.eg-dashboard-controls').getByText(engine.name)).toBeVisible();
+    blockContext = true;
+    accessibleInventoryRequests = 0;
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    try {
+      await expect(page.locator('[aria-label="Platform key performance indicators"]')).toBeVisible({ timeout: 2_000 });
+      const usableMs = await page.evaluate(() => performance.now());
+      expect(usableMs).toBeLessThan(2_000);
+      await testInfo.attach('warm dashboard fixture', { body: JSON.stringify({ usableMs }), contentType: 'application/json' });
+      await expect(page.locator('.eg-dashboard-controls').getByText(engine.name)).toBeVisible();
+      expect(accessibleInventoryRequests).toBe(1);
+    } finally {
+      finishContext();
+    }
+  });
+
+  test('keeps retired engines and stored process labels out of the runtime UI @tenant-workspace', async ({ page }) => {
+    await installGalleryStack(page);
+    const retired = { ...engine, id: 'retired-record', name: 'Retired test engine', lifecycleStatus: 'decommissioned' };
+    let runtimeRequests = 0;
+    await page.route('**/engines-api/engines', (route) => json(route, [retired]));
+    await page.route('**/mission-control-api/process-definitions**', (route) => {
+      runtimeRequests += 1;
+      return json(route, []);
+    });
+    await page.addInitScript(() => {
+      localStorage.setItem('mission-control-process-filters', JSON.stringify({
+        state: { selectedProcess: { id: 'archived', key: 'archived', label: 'Archived sample process', version: 1 }, selectedVersion: 1 },
+        version: 0,
+      }));
+    });
+
+    await page.goto('/t/default/mission-control/processes?engineId=retired-record');
+    await expect(page.getByText('This engine is no longer available.')).toBeVisible();
+    await expect(page.getByText('Archived sample process')).toHaveCount(0);
+    await expect(page.getByText('Retired test engine')).toHaveCount(0);
+    expect(runtimeRequests).toBe(0);
+  });
+
+  test('keeps engine names readable and distinguishes inventory failures from empty lists @tenant-workspace', async ({ page }) => {
+    await installGalleryStack(page);
+    const secondary = { ...engine, id: 'regional-payments-engine-id', name: 'Regional Payments and International Settlements Processing Engine' };
+    await page.route('**/engines-api/engines', (route) => json(route, [engine, secondary]));
+    let inventoryError = true;
+    await page.route('**/engines-api/engines?includeManageableShared=true', (route) => inventoryError
+      ? json(route, { error: 'Inventory unavailable' }, 503)
+      : json(route, [engine, secondary]));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/t/default/mission-control/processes?engineId=' + engine.id);
+    const selector = page.locator('.eg-engine-dropdown').getByRole('combobox');
+    await expect(selector).toBeVisible();
+    await selector.click();
+    const option = page.getByRole('option', { name: secondary.name });
+    await expect(option).toBeVisible();
+    await expect(option).not.toContainText(secondary.id);
+    await expect(selector).not.toHaveAttribute('title', /.+/);
+    const clipped = await option.evaluate((node) => node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth);
+    expect(clipped).toBe(false);
+    await expect.poll(() => selector.evaluate((button) => {
+      const list = button.closest('.cds--list-box');
+      const menu = list?.querySelector('.cds--list-box__menu');
+      if (!list || !menu) return null;
+      return Math.round(menu.getBoundingClientRect().top - button.getBoundingClientRect().bottom);
+    })).toBeGreaterThanOrEqual(-1);
+    await captureManualScreenshot(page, 'tenant-workspace-engine-selector.jpg');
+    await option.click();
+    await expect(selector).toContainText(secondary.name);
+    await expect(page).toHaveURL(new RegExp('engineId=' + secondary.id));
+    await expect.poll(() => selector.locator('.cds--list-box__label').evaluate((node) =>
+      node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight,
+    )).toBe(true);
+
+    await page.goto('/t/default/engines');
+    await expect(page.getByText('Failed to load engines')).toBeVisible();
+    await expect(page.getByText(/No engines (configured|registered)/)).toHaveCount(0);
+    inventoryError = false;
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByText(secondary.name, { exact: true })).toBeVisible();
+  });
 
   test('keeps dashboard filters aligned with and without an engine @carbon-gallery', async ({ page }) => {
     await installGalleryStack(page);
@@ -414,19 +546,18 @@ test.describe('Carbon UX screenshot gallery', () => {
       canViewMetrics: true,
       runtimeScopedEngineIds: [],
     }));
-    await page.route('**/api/users/directory**', (route) => json(route, {
+    await page.route('**/api/users/directory**', (route) => json(route, UserDirectoryListResponseSchema.parse({
       items: dashboardUsers.map((item) => ({
-        ...item,
+        id: item.id, email: item.email, firstName: item.firstName, lastName: item.lastName,
         displayName: `${item.firstName} ${item.lastName}`,
-        status: item.isActive ? 'active' : 'deactivated',
+        status: item.isActive ? 'active' : 'deactivated', platformRole: item.platformRole,
+        bootstrapAccess: item.platformRole, authenticationSources: item.authenticationSources,
+        provisioningSource: item.provisioningSource, provisioningDirectoryKey: item.provisioningDirectoryKey,
         lastSignInAt: item.lastLoginAt,
         lastProvisionedAt: item.provisioningSource === 'scim' ? now - 7_200_000 : null,
         provisioningHealth: item.provisioningSource === 'scim' ? 'healthy' : 'not_applicable',
-      })),
-      total: dashboardUsers.length,
-      limit: 200,
-      offset: 0,
-    }));
+      })), total: dashboardUsers.length, limit: 200, offset: 0,
+    })));
     await page.route('**/api/dashboard/stats', (route) => json(route, {
       totalProjects: 8,
       totalFiles: 28,
@@ -492,29 +623,6 @@ test.describe('Carbon UX screenshot gallery', () => {
 
   test('captures user access ownership without the dashboard @carbon-gallery', async ({ page }) => {
     await installGalleryStack(page);
-    await page.route('**/api/users', (route) => json(route, [
-      {
-        ...user,
-        platformRole: 'user',
-        authProvider: 'oidc',
-        isActive: true,
-        isEmailVerified: true,
-        adminStatus: 'active',
-        createdAt: now,
-      },
-      {
-        id: 'browser-admin-user',
-        email: 'browser.admin@example.test',
-        firstName: 'Browser',
-        lastName: 'Admin',
-        platformRole: 'admin',
-        authProvider: 'local',
-        isActive: true,
-        isEmailVerified: true,
-        adminStatus: 'active',
-        createdAt: now,
-      },
-    ]));
     await page.route('**/api/t/default/invitations/capabilities', (route) => json(route, {
       ssoRequired: true,
       emailConfigured: true,
@@ -522,8 +630,10 @@ test.describe('Carbon UX screenshot gallery', () => {
 
     await page.goto('/admin/users');
     await expect(page.getByRole('heading', { name: 'User management' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Access source' })).toBeVisible();
-    await expect(page.getByText('SSO-managed', { exact: true })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Authentication', exact: true })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Provisioning', exact: true })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Platform access', exact: true })).toBeVisible();
+    await expect(page.getByRole('row').filter({ hasText: 'ada.lovelace@example.test' }).getByRole('cell', { name: 'SCIM 2.0 entra-workforce', exact: true })).toBeVisible();
     await captureManualScreenshot(page, '02-user-management-platform-role.jpg');
   });
 
@@ -799,7 +909,8 @@ test.describe('Carbon UX screenshot gallery', () => {
     const engineSelector = page.getByRole('combobox', { name: 'Engine', exact: true });
     await expect(engineSelector).toContainText('Production Operaton');
     await engineSelector.click();
-    await expect(page.getByRole('option', { name: /Production Operaton.*engine-operaton-production/ })).toBeVisible();
+    await expect(page.getByRole('option', { name: 'Production Operaton', exact: true })).toBeVisible();
+    await expect(page.getByRole('option', { name: 'Production Operaton', exact: true })).not.toContainText(engine.id);
     await captureManualScreenshot(page, '40-mission-control-scoped-runtime-picker.jpg');
   });
 });

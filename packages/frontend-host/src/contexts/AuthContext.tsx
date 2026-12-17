@@ -1,9 +1,12 @@
 import React, { createContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { authService } from '../services/auth';
+import { hasStoredSession, readSessionBootstrap, type InitialDashboardSession } from '../services/initialSession';
+import { getTenancyCapabilities } from '../services/tenancy';
 import { useActivityMonitor } from '../shared/hooks/useActivityMonitor';
 import { ApiError } from '../shared/api/client';
 import type { User, LoginRequest, LoginResponse, ResetPasswordRequest, ChangePasswordRequest, CurrentUserPermissions } from '../shared/types/auth';
+import { accountPanels } from '../enterprise/accountPanels';
 import { USER_KEY } from '../constants/storageKeys';
 import { advanceBrowserSessionRevision, BrowserSessionChangedError } from '../utils/browserSession.js';
 import { captureRequestSession } from '../utils/httpInterceptor.js';
@@ -31,11 +34,14 @@ export interface AuthContextValue {
   isLoading: boolean;
   /** Changes when the browser authentication session is replaced or cleared. */
   sessionRevision?: number;
+  /** The tab must require a fresh choice before changing the shared workspace. */
+  organizationChangedInAnotherTab?: boolean;
+  acknowledgeOrganizationChoice?: () => void;
   login: (credentials: LoginRequest) => Promise<LoginResponse>;
   logout: () => Promise<void>;
   resetPassword: (request: ResetPasswordRequest) => Promise<void>;
   changePassword: (request: ChangePasswordRequest) => Promise<void>;
-  refreshUser: () => Promise<void>;
+  refreshUser: (organization?: { tenantId: string; tenantSlug: string }) => Promise<void>;
   setAuthenticatedUser: (user: User | null) => void;
   refreshPermissions: () => Promise<CurrentUserPermissions | null>;
   hasPlatformPermission: (permission: string) => boolean;
@@ -51,6 +57,7 @@ export const AuthContext = createContext<AuthContextValue | undefined>(undefined
 
 interface AuthProviderProps {
   children: ReactNode;
+  initialDashboardSession?: Promise<InitialDashboardSession | undefined>;
 }
 
 const readStoredUser = (raw: string | null): User | null => {
@@ -69,11 +76,12 @@ function authenticatedSessionScope(user: User | null): string | null {
   return `${principalId}:${tenantId}`;
 }
 
-export function AuthProvider({ children }: AuthProviderProps) {
+export function AuthProvider({ children, initialDashboardSession }: AuthProviderProps) {
   const queryClient = useQueryClient();
   const [user, setUser] = useState<User | null>(null);
   const [permissions, setPermissions] = useState<CurrentUserPermissions | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [sharedSessionLoading, setSharedSessionLoading] = useState(false);
   const permissionAuthorityRef = useRef<string | null>(null);
   const currentUserRef = useRef<User | null>(null);
   const mountedRef = useRef(true);
@@ -81,6 +89,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const permissionsRequestRef = useRef(0);
   const userRequestRef = useRef(0);
   const [sessionRevision, setSessionRevision] = useState(0);
+  const [organizationChangedInAnotherTab, setOrganizationChangedInAnotherTab] = useState(false);
 
   const discardCachedAuthority = useCallback(() => {
     void queryClient.cancelQueries();
@@ -94,8 +103,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
     userRequestRef.current += 1;
     permissionAuthorityRef.current = null;
     discardCachedAuthority();
-    if (mountedRef.current) setPermissions(null);
-    if (mountedRef.current) setSessionRevision(generationRef.current);
+    if (mountedRef.current) {
+      setSharedSessionLoading(false);
+      setPermissions(null);
+      setSessionRevision(generationRef.current);
+    }
     return generationRef.current;
   }, [discardCachedAuthority]);
   const isCurrentSession = useCallback((generation: number) => (
@@ -128,12 +140,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
   }, [invalidateSession]);
 
-  const refreshPermissions = useCallback(async (): Promise<CurrentUserPermissions | null> => {
+  const refreshPermissions = useCallback(async (prefetched?: PromiseSettledResult<CurrentUserPermissions>): Promise<CurrentUserPermissions | null> => {
     const generation = generationRef.current;
     const request = ++permissionsRequestRef.current;
     const isCurrent = () => isCurrentSession(generation) && request === permissionsRequestRef.current;
     try {
-      const nextPermissions = await authService.getMyPermissions();
+      if (prefetched?.status === 'rejected') throw prefetched.reason;
+      const nextPermissions = prefetched?.value ?? await authService.getMyPermissions();
       if (!isCurrent()) return null;
       const accepted = permissionSnapshotMatchesSession(currentUserRef.current, nextPermissions) ? nextPermissions : null;
       const authority = permissionSnapshotAuthorityKey(accepted);
@@ -159,7 +172,32 @@ export function AuthProvider({ children }: AuthProviderProps) {
     const handleStorage = (event: StorageEvent) => {
       if (event.key !== USER_KEY && event.key !== null) return;
       const nextUser = readStoredUser(event.key === null ? null : event.newValue);
-      invalidateSession();
+      const changedScope = authenticatedSessionScope(currentUserRef.current) !== authenticatedSessionScope(nextUser);
+      const generation = invalidateSession();
+      if (changedScope) setOrganizationChangedInAnotherTab(true);
+      if (getTenancyCapabilities().mode === 'pooled') {
+        currentUserRef.current = null;
+        setUser(null);
+        setIsLoading(false);
+        setSharedSessionLoading(Boolean(nextUser));
+        if (!nextUser) return;
+
+        // Storage announces a change. Only the cookie-backed requests can
+        // establish the new tab's authenticated identity and permissions.
+        void authService.readSharedBrowserSession(nextUser.session?.tenant?.slug).then(({ user, permissions }) => {
+          if (!isCurrentSession(generation) || user.isEmailVerified === false
+              || !permissionSnapshotMatchesSession(user, permissions)) return;
+          currentUserRef.current = user;
+          permissionAuthorityRef.current = permissionSnapshotAuthorityKey(permissions);
+          setUser(user);
+          setPermissions(permissions);
+        }).catch(() => {
+          // Keep this tab signed out if the cookie session cannot be verified.
+        }).finally(() => {
+          if (isCurrentSession(generation)) setSharedSessionLoading(false);
+        });
+        return;
+      }
       currentUserRef.current = nextUser;
       setUser(nextUser);
       setPermissions(null);
@@ -167,7 +205,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [invalidateSession]);
+  }, [invalidateSession, isCurrentSession]);
 
   /**
    * Load user from localStorage and validate token
@@ -176,6 +214,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const clearAuth = useCallback(() => {
     invalidateSession();
     persistUser(null);
+    setOrganizationChangedInAnotherTab(false);
     setIsLoading(false);
   }, [invalidateSession, persistUser]);
 
@@ -197,8 +236,20 @@ export function AuthProvider({ children }: AuthProviderProps) {
       }
       try {
         let nextUser: User;
+        let nextPermissions: PromiseSettledResult<CurrentUserPermissions> | undefined;
         try {
-          nextUser = await authService.getMe();
+          const prepared = initialDashboardSession && await initialDashboardSession;
+          if (!isCurrent()) return;
+          assertRequestSession();
+          // Both reads use the same cookie session. Accept the permissions
+          // only after validating the account and its tenant below.
+          const [me, permissions] = await (!publicRoute && prepared?.isCurrent()
+            ? prepared.result
+            : readSessionBootstrap(!publicRoute && hasStoredSession()));
+          if (me.status === 'rejected') throw me.reason;
+          nextUser = me.value;
+          if (permissions.status === 'rejected') nextPermissions = permissions;
+          else if (permissions.value) nextPermissions = { status: 'fulfilled', value: permissions.value };
         } catch (error) {
           if (!isCurrent()) return;
           assertRequestSession();
@@ -220,7 +271,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         persistUser(nextUser);
         // persistUser may advance the session generation on initial identity.
         acceptedGeneration = generationRef.current;
-        await refreshPermissions();
+        await refreshPermissions(nextPermissions);
       } catch {
         if (isCurrent()) clearAuth();
       } finally {
@@ -228,7 +279,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       }
     };
     void initAuth();
-  }, [clearAuth, isCurrentSession, persistUser, refreshPermissions]);
+  }, [clearAuth, initialDashboardSession, isCurrentSession, persistUser, refreshPermissions]);
 
   const setAuthenticatedUser = useCallback((nextUser: User | null) => {
     if (!nextUser) {
@@ -237,6 +288,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
     invalidateSession();
     persistUser(nextUser);
+    setOrganizationChangedInAnotherTab(false);
     setIsLoading(false);
     void refreshPermissions();
   }, [clearAuth, invalidateSession, persistUser, refreshPermissions]);
@@ -258,6 +310,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
     // Store user info locally (tokens are in httpOnly cookies set by the server)
     persistUser(response.user);
+    setOrganizationChangedInAnotherTab(false);
     const acceptedGeneration = generationRef.current;
     await refreshPermissions();
     if (!isCurrentSession(acceptedGeneration)) throw new Error('Authentication changed while sign-in was pending');
@@ -319,21 +372,45 @@ export function AuthProvider({ children }: AuthProviderProps) {
   /**
    * Refresh user data from server
    */
-  const refreshUser = useCallback(async () => {
+  const refreshUser = useCallback(async (organization?: { tenantId: string; tenantSlug: string }) => {
     const generation = generationRef.current;
     const request = ++userRequestRef.current;
     const isCurrent = () => isCurrentSession(generation) && request === userRequestRef.current;
     try {
-      const nextUser = await authService.getMe();
-      if (!isCurrent()) return;
-      if (nextUser?.isEmailVerified === false) {
+      // The replacement cookies already belong to the destination. Route the
+      // identity reads there before navigating away from the previous URL.
+      const [nextUser, nextPermissions] = await (organization
+        ? Promise.all([
+          authService.getMe(organization),
+          authService.getMyPermissions(organization).then(
+            (value): PromiseSettledResult<CurrentUserPermissions> => ({ status: 'fulfilled', value }),
+            (reason): PromiseSettledResult<CurrentUserPermissions> => ({ status: 'rejected', reason }),
+          ),
+        ])
+        : Promise.all([authService.getMe(), undefined]));
+      if (!isCurrent()) {
+        if (organization) throw new BrowserSessionChangedError();
+        return;
+      }
+      if (organization && (nextUser.id !== currentUserRef.current?.id
+        || nextUser.session?.tenant.id !== organization.tenantId
+        || (nextUser.session.tenant.slug && nextUser.session.tenant.slug !== organization.tenantSlug))) {
+        throw new BrowserSessionChangedError();
+      }
+      if (nextUser.isEmailVerified === false) {
         clearAuth();
+        if (organization) throw new BrowserSessionChangedError();
         return;
       }
       persistUser(nextUser);
-      await refreshPermissions();
+      const committedGeneration = generationRef.current;
+      await refreshPermissions(nextPermissions);
+      if (organization && !isCurrentSession(committedGeneration)) throw new BrowserSessionChangedError();
     } catch (error) {
-      if (!isCurrent()) return;
+      if (!isCurrent()) {
+        if (organization) throw new BrowserSessionChangedError();
+        return;
+      }
       console.error('Failed to refresh user:', error);
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) clearAuth();
       throw error;
@@ -407,8 +484,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
     user,
     permissions: activePermissions,
     isAuthenticated: !!user,
-    isLoading,
+    isLoading: isLoading || sharedSessionLoading,
     sessionRevision,
+    organizationChangedInAnotherTab,
+    acknowledgeOrganizationChoice: () => setOrganizationChangedInAnotherTab(false),
     login,
     logout,
     resetPassword,
@@ -458,8 +537,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
     );
   }
 
+  const SessionExtension = user && !value.isLoading ? accountPanels()?.session : null;
   return (
     <AuthContext.Provider value={value}>
+      {SessionExtension && user && <SessionExtension key={user.id} accountId={user.id}
+        createdAt={user.createdAt} tenantId={user.session?.tenant.id} />}
       {children}
     </AuthContext.Provider>
   );

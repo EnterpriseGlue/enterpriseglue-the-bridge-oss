@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { camundaGetWithConnection } from '@enterpriseglue/shared/services/bpmn-engine-client.js';
 import { modifyProcessInstanceVariables } from '../../../packages/frontend-host/src/features/mission-control/process-instance-detail/api/processInstances.js';
 import { startProcessDefinition } from '../../../packages/frontend-host/src/features/mission-control/processes-overview/api/startProcess.js';
+import { pageProcessInstances } from '../../../packages/backend-host/src/modules/mission-control/shared/process-instance-page.js';
 import { startProcessInstanceById } from '../../../packages/backend-host/src/modules/mission-control/processes/service.js';
 import { generateMigrationPlan, validateMigrationPlan, executeMigration } from '../../../packages/frontend-host/src/features/mission-control/migration-wizard/api/migration.js';
 import { mappedPlan, migrationVariables } from '../../../packages/frontend-host/src/features/mission-control/migration-wizard/utils/migrationPayload.js';
@@ -20,7 +21,11 @@ vi.mock('@enterpriseglue/shared/services/bpmn-engine-client.js', async original 
     if (!startConnection.value || engineId !== startConnection.value.id) throw Error('Unexpected fixture engine');
     return actual.camundaPostWithConnection(startConnection.value, path, body);
   };
-  return { ...actual, camundaPost: post, postMigrationGenerate: (id:string,body:unknown)=>post(id,'/migration/generate',body),
+  const get = (engineId: string, path: string, params?: Record<string, unknown>) => {
+    if (!startConnection.value || engineId !== startConnection.value.id) throw Error('Unexpected fixture engine');
+    return actual.camundaGetWithConnection(startConnection.value, path, params);
+  };
+  return { ...actual, camundaGet: get, camundaPost: post, postMigrationGenerate: (id:string,body:unknown)=>post(id,'/migration/generate',body),
     postMigrationValidate:(id:string,body:unknown)=>post(id,'/migration/validate',body),postMigrationExecute:(id:string,body:unknown)=>post(id,'/migration/execute',body) };
 });
 
@@ -185,4 +190,67 @@ describe('real Operaton serialized variable values', () => {
       }
     }
   }, 60000);
+});
+
+describe('real Operaton process instance paging', () => {
+  it('returns the second 50 instances in start-time order across active and completed states', async () => {
+    const baseUrl = process.env.OPERATON_VARIABLE_FIXTURE_URL;
+    if (!baseUrl || !/^http:\/\/127\.0\.0\.1:\d+\/engine-rest$/.test(baseUrl)) throw Error('A disposable loopback Operaton fixture is required');
+    const key = 'paging_' + randomUUID().replace(/-/g, '');
+    const connection = { id: key, baseUrl, authType: 'none' };
+    const deployment = new FormData();
+    deployment.set('deployment-name', key);
+    deployment.set('process.bpmn', new Blob([`<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="paging">
+      <process id="${key}" name="Paging fixture" isExecutable="true" camunda:historyTimeToLive="1">
+        <startEvent id="start"/><sequenceFlow id="a" sourceRef="start" targetRef="wait"/>
+        <userTask id="wait"/><sequenceFlow id="b" sourceRef="wait" targetRef="end"/><endEvent id="end"/>
+      </process></definitions>`], { type: 'application/xml' }), 'process.bpmn');
+    const response = await fetch(baseUrl + '/deployment/create', { method: 'POST', body: deployment });
+    expect(response.status).toBe(200);
+    const { id: deploymentId } = await response.json() as { id: string };
+    startConnection.value = connection;
+    try {
+      const states = new Map<string, string>();
+      for (let i = 0; i < 108; i++) {
+        const receipt = await fetch(`${baseUrl}/process-definition/key/${key}/start`, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+        });
+        expect(receipt.status).toBe(200);
+        const { id } = await receipt.json() as { id: string };
+        if (i === 107) {
+          const canceled = await fetch(`${baseUrl}/process-instance/${id}?deleteReason=paging-test`, { method: 'DELETE' });
+          expect(canceled.status).toBe(204);
+          continue;
+        }
+        if (i % 2 === 0) {
+          const [task] = await camundaGetWithConnection<Array<{ id: string }>>(connection, '/task', { processInstanceId: id });
+          const done = await fetch(`${baseUrl}/task/${task!.id}/complete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+          expect(done.status).toBe(204);
+        }
+        states.set(id, i % 2 === 0 ? 'COMPLETED' : 'ACTIVE');
+      }
+      const history = await camundaGetWithConnection<Array<{ id: string; startTime: string }>>(
+        connection, '/history/process-instance', { processDefinitionKey: key });
+      const expected = history.filter(row => states.has(row.id)).sort((a, b) =>
+        Date.parse(b.startTime) - Date.parse(a.startTime) || a.id.localeCompare(b.id));
+      expect(expected).toHaveLength(107);
+      for (const firstResult of [0, 50, 100]) {
+        const page = await pageProcessInstances(key, { processDefinitionKey: key, active: 'true', completed: 'true', firstResult, maxResults: 50 },
+          null, undefined, async rows => rows);
+        expect(page.total).toBe(expected.length);
+        expect(page.items.map(({ id, state }) => ({ id, state }))).toEqual(
+          expected.slice(firstResult, firstResult + 50).map(({ id }) => ({ id, state: states.get(id) })));
+      }
+      const boundary = expected.find(row => states.get(row.id) === 'COMPLETED')!.startTime;
+      const atBoundary = expected.filter(row => Date.parse(row.startTime) === Date.parse(boundary));
+      const bounded = await pageProcessInstances(key, { processDefinitionKey: key, active: 'true', completed: 'true',
+        startedAfter: boundary, startedBefore: boundary }, null, undefined, async rows => rows);
+      expect(bounded.total).toBe(atBoundary.length);
+      expect(bounded.items.map(row => row.id)).toEqual(atBoundary.map(row => row.id));
+    } finally {
+      startConnection.value = null;
+      const cleanup = await fetch(`${baseUrl}/deployment/${deploymentId}?cascade=true`, { method: 'DELETE' });
+      expect(cleanup.status).toBe(204);
+    }
+  }, 120000);
 });

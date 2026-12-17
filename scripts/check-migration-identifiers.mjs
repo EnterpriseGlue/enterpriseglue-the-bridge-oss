@@ -49,7 +49,7 @@ export function findUnexpectedMigrationIdentifierDuplicates(filenames) {
 export function main(root = process.cwd()) {
   const directory = resolve(root, canonicalMigrationDirectory);
   const failures = findUnexpectedMigrationIdentifierDuplicates(
-    readdirSync(directory),
+    [...readdirSync(directory), ...readdirSync(resolve(directory, 'self-hosted'))],
   );
   if (failures.length > 0) {
     for (const failure of failures) {

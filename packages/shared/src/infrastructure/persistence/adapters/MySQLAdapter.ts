@@ -9,7 +9,7 @@ import {
   Project, ProjectEngineTarget, Folder, File, Version, Comment, ProjectMember, ProjectMemberRole,
   Batch,
   EnvironmentTag, ExternalEngineRegistration, ExternalEngineSystem, PlatformSettings, PlatformSettingsSectionOwnership, AdminConfigObjectOwnership, EmailTemplate, EmailSendConfig,
-  Tenant, TenantDiscoveryChallenge, TenantDiscoveryDomain, TenantDomain, TenantLifecycleOperation, TenantLoginPolicy, TenantRoutingAlias, CloudEmailSignup, CloudPasskey, CloudPasskeyChallenge,
+  Tenant, TenantDiscoveryChallenge, TenantDiscoveryDomain, TenantDomainMembership, TenantDomain, TenantLifecycleOperation, TenantLoginPolicy, TenantRoutingAlias, CloudEmailSignup, CloudPasskey, CloudPasskeyChallenge,
   EngineMember, EngineProjectAccess, EngineAccessRequest, PermissionGrant,
   RbacPermission, RbacRole, RbacRoleAssignment, ConfigRoleAssignmentOverride, RbacRolePermission, SamlAssertionReplay, SsoNormalizedIdentity, ExternalIdentity, SsoSyncEvent, SsoSyncRun,
   GitProvider, IdentityEntitlementMapping, IdentityProvider, IdentityProvisioningDirectory, IdentityProvisioningCredential, IdentityProvisioningDiagnostic, ScimUserLink, ScimGroupLink, ScimGroupMembership, IdentityReconciliationCheckpoint, DeploymentReceipt, ConfigBundleApplyRun, CamundaNativeGrantImportRun, ConfigBundleIdentityReplayTask, ConfigBundleRuntimeReconciliationTask, AuthzPolicy, AuthzAuditLog, AuthzGroup, AuthzGroupMembership, AuthzMigrationState,
@@ -20,12 +20,14 @@ import {
   pluginPlatformEntities,
 } from '../entities/index.js';
 
+import { selfHostedEngineGatewayPersistence } from '../selfHostedEngineGateway.js';
+
 const entities = [
   User, RefreshToken, PasswordResetToken, Invitation, AuditLog, ApiClient, ServiceAccount, Notification,
   Project, ProjectEngineTarget, Folder, File, Version, Comment, ProjectMember, ProjectMemberRole,
   Batch,
   EnvironmentTag, ExternalEngineRegistration, ExternalEngineSystem, PlatformSettings, PlatformSettingsSectionOwnership, AdminConfigObjectOwnership, EmailTemplate, EmailSendConfig,
-  Tenant, TenantDiscoveryChallenge, TenantDiscoveryDomain, TenantDomain, TenantLifecycleOperation, TenantLoginPolicy, TenantRoutingAlias, CloudEmailSignup, CloudPasskey, CloudPasskeyChallenge,
+  Tenant, TenantDiscoveryChallenge, TenantDiscoveryDomain, TenantDomainMembership, TenantDomain, TenantLifecycleOperation, TenantLoginPolicy, TenantRoutingAlias, CloudEmailSignup, CloudPasskey, CloudPasskeyChallenge,
   EngineMember, EngineProjectAccess, EngineAccessRequest, PermissionGrant,
   RbacPermission, RbacRole, RbacRoleAssignment, ConfigRoleAssignmentOverride, RbacRolePermission, SamlAssertionReplay, SsoNormalizedIdentity, ExternalIdentity, SsoSyncEvent, SsoSyncRun,
   GitProvider, IdentityEntitlementMapping, IdentityProvider, IdentityProvisioningDirectory, IdentityProvisioningCredential, IdentityProvisioningDiagnostic, ScimUserLink, ScimGroupLink, ScimGroupMembership, IdentityReconciliationCheckpoint, DeploymentReceipt, ConfigBundleApplyRun, CamundaNativeGrantImportRun, ConfigBundleIdentityReplayTask, ConfigBundleRuntimeReconciliationTask, AuthzPolicy, AuthzAuditLog, AuthzGroup, AuthzGroupMembership, AuthzMigrationState,
@@ -128,6 +130,7 @@ export class MySQLAdapter implements DatabaseAdapter {
   }
 
   getDataSourceOptions(): DataSourceOptions {
+    const gateway = selfHostedEngineGatewayPersistence(this.getMigrationsPath());
     return {
       type: 'mysql',
       host: config.mysqlHost,
@@ -137,8 +140,9 @@ export class MySQLAdapter implements DatabaseAdapter {
       database: config.mysqlDatabase,
       synchronize: false,
       logging: this.logging,
-      entities,
+      entities: [...entities, ...gateway.entities],
       migrations: [
+        ...gateway.migrations,
         this.getMigrationsPath() + (path.isAbsolute(this.getMigrationsPath()) ? '/[0-9]*.js' : '/[0-9]*.ts')
       ],
       charset: 'utf8mb4',

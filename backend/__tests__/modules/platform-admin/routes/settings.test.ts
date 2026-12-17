@@ -1,3 +1,4 @@
+import { EngineGatewaySettings } from '@enterpriseglue/shared/infrastructure/persistence/entities/EngineGatewaySettings.js';
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import request from 'supertest';
 import express from 'express';
@@ -32,6 +33,7 @@ describe('platform-admin settings routes', () => {
     update: Mock;
   };
   let settingsOwnershipRepo: { find: Mock; update: Mock };
+  let gatewayRepo: { findOneBy: Mock; update: Mock; insert: Mock };
 
   beforeEach(() => {
     app = express();
@@ -58,8 +60,14 @@ describe('platform-admin settings routes', () => {
       update: vi.fn().mockResolvedValue({ affected: 1 }),
     };
 
+    gatewayRepo = {
+      findOneBy: vi.fn().mockResolvedValue({ id: 'default' }),
+      update: vi.fn().mockResolvedValue({ affected: 1 }),
+      insert: vi.fn().mockResolvedValue({}),
+    };
     const manager = {
       getRepository: (entity: unknown) => {
+        if (entity === EngineGatewaySettings) return gatewayRepo;
         if (entity === PlatformSettings) return platformSettingsRepo;
         if (entity === PlatformSettingsSectionOwnership) return settingsOwnershipRepo;
         throw new Error('Unexpected repository');
@@ -72,8 +80,37 @@ describe('platform-admin settings routes', () => {
     });
   });
 
-  it('placeholder test for settings routes', () => {
-    expect(true).toBe(true);
+  it('saves both gateway defaults using their canonical forms and supports clearing the example', async () => {
+    const response = await request(app).put('/').send({
+      defaultGatewayBaseUrl: 'https://Gateway.example.test:443/',
+      exampleGatewayEnginePath: '/example-project/engine-rest',
+    });
+    expect(response.status).toBe(200);
+    expect(gatewayRepo.update).toHaveBeenCalledWith({ id: 'default' }, {
+      defaultGatewayBaseUrl: 'https://gateway.example.test',
+      exampleGatewayEnginePath: '/example-project/engine-rest',
+    });
+
+    const cleared = await request(app).put('/').send({ exampleGatewayEnginePath: null });
+    expect(cleared.status).toBe(200);
+    expect(gatewayRepo.update).toHaveBeenLastCalledWith({ id: 'default' }, { exampleGatewayEnginePath: null });
+  });
+
+  it('creates gateway settings on the first write after a fresh schema bootstrap', async () => {
+    gatewayRepo.findOneBy.mockResolvedValueOnce(null);
+    const response = await request(app).put('/').send({ defaultGatewayBaseUrl: 'https://gateway.example.test' });
+    expect(response.status).toBe(200);
+    expect(gatewayRepo.insert).toHaveBeenCalledWith({ id: 'default', defaultGatewayBaseUrl: 'https://gateway.example.test' });
+    expect(gatewayRepo.update).not.toHaveBeenCalled();
+  });
+
+  it('honors config-bundle ownership of the gateway settings', async () => {
+    settingsOwnershipRepo.find.mockResolvedValue([{
+      section: 'deployment', ownershipMode: 'config_locked', sourceRef: 'config_bundle:platform.deploy',
+    }]);
+    const response = await request(app).put('/').send({ exampleGatewayEnginePath: '/example/engine-rest' });
+    expect(response.status).toBe(403);
+    expect(gatewayRepo.update).not.toHaveBeenCalled();
   });
 
   it('returns not found when enterprise plugin is loaded', async () => {

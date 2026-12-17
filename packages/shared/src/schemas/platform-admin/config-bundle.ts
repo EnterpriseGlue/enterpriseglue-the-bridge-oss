@@ -1,5 +1,6 @@
 export { ConfigSsoConnectionFileSchema, ConfigSsoProxyCatalogueFileSchema } from './sso-connection.js';
 import { z } from 'zod';
+import { GatewayBaseUrlSchema, GatewayEnginePathSchema } from '../mission-control/engine-gateway.js';
 import {
   ExternalEntitlementTypeSchema,
   HumanIdentityEntitlementTypeSchema,
@@ -571,6 +572,8 @@ const ConfigPlatformDeploymentSettingsSchema = z.object({
   defaultDeployRoles: z.array(z.string().trim().min(1).max(160)).min(1).max(50)
     .default(['owner', 'delegate', 'operator']),
   credentiallessCustomerSidecarsEnabled: z.boolean().default(false),
+  defaultGatewayBaseUrl: GatewayBaseUrlSchema.nullable().optional(),
+  exampleGatewayEnginePath: GatewayEnginePathSchema.nullable().optional(),
 }).strict();
 
 const ConfigPlatformInvitationSettingsSchema = z.object({

@@ -5,8 +5,11 @@
  * Permissions extend roles - they never restrict.
  */
 
+import type { EngineDirectRoles } from '../../schemas/platform-admin/authz.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
+import { databaseConfig } from '@enterpriseglue/shared/config/database.js';
 import { runWithPlatformDatabaseCapability } from '../platform-database-context.js';
+import { getTenantDatabaseContext } from '../tenant-database-context.js';
 import { PermissionGrant } from '@enterpriseglue/shared/infrastructure/persistence/entities/PermissionGrant.js';
 import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
 import { Project } from '@enterpriseglue/shared/infrastructure/persistence/entities/Project.js';
@@ -533,6 +536,7 @@ export interface RoleAssignmentFilters {
    * not include engine-wide assignments.
    */
   runtimeEngineId?: string;
+  memberOfEngineSetsFor?: string;
 }
 
 export interface CreateRoleAssignmentInput {
@@ -1746,6 +1750,35 @@ async function recordAuthzAudit(
   }
 }
 
+function canEditEngineRole(
+  role: { id: string; scope: string; kind: string; isAssignable: boolean; isArchived: boolean },
+  platformManager: boolean,
+): boolean {
+  if (
+    role.scope !== 'engine' ||
+    !role.isAssignable ||
+    [SYSTEM_ROLE_IDS.ENGINE_OWNER, SYSTEM_ROLE_IDS.ENGINE_DELEGATE].some((id) => id === role.id)
+  )
+    return false;
+  if (platformManager) return true;
+  if (role.isArchived) return false;
+  return (
+    role.kind === 'custom' ||
+    (role.kind === 'system' &&
+      (role.id === SYSTEM_ROLE_IDS.ENGINE_OPERATOR || role.id === SYSTEM_ROLE_IDS.ENGINE_DEPLOYER))
+  );
+}
+
+function isLocalEngineGrant(
+  row: { tenantId: string | null; source: string; sourceRef: string | null; ownershipMode: string },
+  tenantId: string,
+): boolean {
+  const local = row.tenantId
+    ? normalizeTenantId(row.tenantId) === normalizeTenantId(tenantId)
+    : tenantId === 'tenant-default';
+  return local && row.source === 'manual' && row.sourceRef == null && row.ownershipMode === 'manual';
+}
+
 class PermissionServiceClass {
   async getPermissionCatalog(store?: DataSource | EntityManager): Promise<PermissionDefinition[]> {
     try {
@@ -2446,6 +2479,12 @@ class PermissionServiceClass {
         qb.andWhere('assignment.scopeId IS NULL');
       }
     }
+    if (filters.memberOfEngineSetsFor) {
+      qb.innerJoin(EngineSetMaterialization, 'membership', 'membership.engineSetId = assignment.scopeId AND membership.engineId = :engineId', {engineId: filters.memberOfEngineSetsFor});
+      addTenantScopeFilter(qb, 'membership', filters.tenantId);
+      qb.innerJoin(EngineSet, 'includedSet', 'includedSet.id = membership.engineSetId AND includedSet.isArchived = :archived', {archived: false});
+      addTenantScopeFilter(qb, 'includedSet', filters.tenantId);
+    }
     if (filters.runtimeEngineId) {
       qb
         .leftJoin(
@@ -2623,6 +2662,239 @@ class PermissionServiceClass {
         createdAt: Number(assignment.createdAt),
         updatedAt: Number(assignment.updatedAt),
       };
+    });
+  }
+
+  async getEngineAccessDirectory(
+    engineId: string,
+    tenantId: string,
+    access: {
+      platformManager: boolean;
+      scopedManager: boolean;
+      manualAccessReason: string | null;
+      viewGroups: boolean;
+      viewAudit: boolean;
+      governanceOnly?: boolean;
+    },
+  ) {
+    const db = await getDataSource();
+    const engine = await db.getRepository(Engine).findOne({
+      where: engineResourceWhere({ id: engineId }, tenantId),
+      select: ['id', 'ownerId', 'delegateId'],
+    });
+    if (!engine) throw Errors.notFound('Engine');
+    const [scopedAssignments, wildcardAssignments, setAssignments, allRoles] = await Promise.all([
+      access.governanceOnly
+        ? []
+        : this.listRoleAssignments({ tenantId, resourceType: 'engine', resourceId: engineId }),
+      access.governanceOnly
+        ? []
+        : this.listRoleAssignments({ tenantId, resourceType: 'engine', resourceId: null }),
+      access.governanceOnly
+        ? []
+        : this.listRoleAssignments({ tenantId, resourceType: 'engine_set', memberOfEngineSetsFor: engineId }),
+      access.governanceOnly ? [] : this.getRoles(tenantId),
+    ]);
+    const assignments = [...scopedAssignments, ...wildcardAssignments, ...setAssignments];
+    const catalog = allRoles.filter((role) => role.scope === 'engine');
+    const permissionRows = catalog.length
+      ? await db.getRepository(RbacRolePermission).findBy({ roleId: In(catalog.map((r) => r.id)) })
+      : [];
+    const roles = catalog.map((role) => {
+      const permissions = permissionRows
+        .filter((row) => row.roleId === role.id)
+        .map((row) => row.permissionId)
+        .sort();
+      const grantable =
+        !access.manualAccessReason &&
+        (access.platformManager || access.scopedManager) &&
+        canEditEngineRole(role, access.platformManager) &&
+        !role.isArchived &&
+        role.isAssignable;
+      const machineEligible =
+        role.kind === 'system'
+          ? MACHINE_ASSIGNABLE_SYSTEM_ROLE_IDS.has(role.id)
+          : permissions.every((id) => MACHINE_ASSIGNABLE_CUSTOM_ROLE_PERMISSIONS.engine!.has(id));
+      return { ...role, permissions, grantable, machineEligible };
+    });
+    const editableRoles = new Set(
+      roles.filter((role) => canEditEngineRole(role, access.platformManager)).map((role) => role.id),
+    );
+    const canEdit =
+      !access.governanceOnly &&
+      !access.manualAccessReason &&
+      (access.platformManager || access.scopedManager);
+    const groupIds = [
+      ...new Set(assignments.filter((a) => a.principalType === 'group').map((a) => a.principalId)),
+    ];
+    const groups =
+      access.viewGroups && groupIds.length
+        ? await db.getRepository(AuthzGroup).find({
+            where: tenantScopedWhere({ id: In(groupIds), isArchived: false }, tenantId),
+            select: ['id'],
+          })
+        : [];
+    const memberships = groups.length
+      ? await db.getRepository(AuthzGroupMembership).find({
+          where: tenantScopedWhere({ groupId: In(groups.map((g) => g.id)) }, tenantId),
+        })
+      : [];
+    const activeMembers = memberships.filter((m) => !m.expiresAt || Number(m.expiresAt) > Date.now());
+    const audit = access.viewAudit
+      ? await db.getRepository(AuditLog).find({
+          where: tenantOwnedWhere(
+            {
+              resourceType: 'engine',
+              resourceId: engineId,
+              action: In([
+                'engine.member.added',
+                'engine.member.invited',
+                'engine.member.invite.reissued',
+                'engine.access.roles.update',
+                'admin.engine.assign_owner',
+                'admin.engine.assign_delegate',
+                'engine.ownership.transfer',
+                'engine.delegate.update',
+              ]),
+            },
+            tenantId,
+          ),
+          order: { createdAt: 'DESC' },
+          take: 100,
+        })
+      : [];
+    const userIds = [
+      ...new Set(
+        [
+          engine.ownerId,
+          engine.delegateId,
+          ...activeMembers.map((m) => m.userId),
+          ...audit.map((a) => a.userId),
+        ].filter((id): id is string => !!id),
+      ),
+    ];
+    const users = userIds.length
+      ? await db
+          .getRepository(User)
+          .find({ where: { id: In(userIds) }, select: ['id', 'firstName', 'lastName', 'email'] })
+      : [];
+    const names = new Map(
+      users.map((u) => [
+        u.id,
+        { id: u.id, name: [u.firstName, u.lastName].filter(Boolean).join(' ') || u.email, email: u.email },
+      ]),
+    );
+    const person = (id: string) => names.get(id) || { id, name: 'Identity unavailable', email: null };
+    return {
+      owner: engine.ownerId ? person(engine.ownerId) : null,
+      delegate: engine.delegateId ? person(engine.delegateId) : null,
+      roles,
+      canEdit,
+      canViewDirectory: !access.governanceOnly,
+      manualAccessReason: access.manualAccessReason,
+      assignments: assignments.map((a) => ({
+        ...a,
+        editable:
+          a.scopeType === 'engine' &&
+          a.scopeId === engineId &&
+          canEdit &&
+          editableRoles.has(a.roleId) &&
+          isLocalEngineGrant(a, tenantId),
+      })),
+      groupMembers: activeMembers.map((m) => ({ groupId: m.groupId, ...person(m.userId) })),
+      activity: access.viewAudit
+        ? audit.map((a) => ({
+            id: a.id,
+            at: Number(a.createdAt),
+            action: a.action,
+            actor: a.userId ? person(a.userId).name : null,
+          }))
+        : null,
+    };
+  }
+
+  async updateEngineDirectRoles(
+    engineId: string,
+    tenantId: string,
+    actor: string,
+    platformManager: boolean,
+    input: EngineDirectRoles,
+  ): Promise<void> {
+    const db = await getDataSource();
+    await db.transaction('SERIALIZABLE', async (manager) => {
+      await this.assertResourceExists(manager, 'engine', engineId, tenantId);
+      const scope = {
+        principalType: input.principalType,
+        principalId: input.principalId,
+        scopeType: 'engine',
+        scopeId: engineId,
+        source: 'manual',
+      };
+      const records = (
+        await manager.getRepository(RbacRoleAssignment).find({ where: tenantScopedWhere(scope, tenantId) })
+      ).filter((row) => isLocalEngineGrant(row, tenantId));
+      const requested = new Set(input.roleIds);
+      const roleIds = [...new Set([...requested, ...records.map((a) => a.roleId)])];
+      const roles = roleIds.length
+        ? await manager
+            .getRepository(RbacRole)
+            .find({ where: tenantScopedWhere({ id: In(roleIds), scope: 'engine' }, tenantId) })
+        : [];
+      const allowed = new Map(
+        roles.filter((role) => canEditEngineRole(role, platformManager)).map((role) => [role.id, role]),
+      );
+      const current = records.filter((a) => allowed.has(a.roleId));
+      const expected = new Map(input.expected.map((a) => [a.id, a.updatedAt]));
+      if (
+        current.length !== expected.size ||
+        current.some((a) => Number(a.updatedAt) !== expected.get(a.id))
+      ) {
+        throw Errors.conflict('Direct roles have changed. Reopen this person to review their current roles.');
+      }
+      for (const id of requested)
+        if (!allowed.has(id)) throw Errors.forbidden('You cannot grant this role on this engine.');
+      const active = (a: RbacRoleAssignment) => a.expiresAt == null || Number(a.expiresAt) > Date.now();
+      const retained = new Set(current.filter(active).map((a) => a.roleId));
+      const added = [...requested].filter((id) => !retained.has(id));
+      const removed = current.filter((a) =>
+        active(a) ? !requested.has(a.roleId) : added.includes(a.roleId),
+      );
+      if (!added.length && !removed.length) return;
+      if (removed.length)
+        await manager.getRepository(RbacRoleAssignment).delete({ id: In(removed.map((a) => a.id)) });
+      for (const roleId of added)
+        await this.assignRole(
+          {
+            ...scope,
+            resourceType: 'engine',
+            scopeType: 'engine',
+            resourceId: engineId,
+            source: 'manual',
+            roleId,
+            tenantId,
+            createdById: actor,
+          },
+          manager,
+        );
+      await manager
+        .getRepository(AuditLog)
+        .insert({
+          id: generateId(),
+          tenantId,
+          userId: actor,
+          action: 'engine.access.roles.update',
+          resourceType: 'engine',
+          resourceId: engineId,
+          ipAddress: null,
+          userAgent: null,
+          createdAt: Date.now(),
+          details: JSON.stringify({
+            principalType: input.principalType,
+            principalId: input.principalId,
+            added,
+            removed: removed.map((a) => a.roleId),
+          }),
+        });
     });
   }
 
@@ -3233,43 +3505,45 @@ class PermissionServiceClass {
   }
 
   async getCurrentUserPermissions(userId: string, tenantId?: string | null): Promise<CurrentUserPermissionsSnapshot> {
-    return runWithPlatformDatabaseCapability({kind:'authenticated-account',userId}, () => this.getCurrentUserPermissionsScoped(userId,tenantId));
+    return runWithPlatformDatabaseCapability({ kind: 'authenticated-account', userId }, () =>
+      this.getCurrentUserPermissionsScoped(userId, tenantId),
+    );
   }
 
   private async getCurrentUserPermissionsScoped(userId: string, tenantId?: string | null): Promise<CurrentUserPermissionsSnapshot> {
     const dataSource = await getDataSource();
     const generatedAt = Date.now();
-    const projectIds = await this.getKnownProjectIds(dataSource, userId, tenantId);
-    const engineIds = await this.getKnownEngineIds(dataSource, userId, tenantId);
-    const groupIds = await this.getUserGroupIdsForEvaluation(dataSource, userId, tenantId);
+    const discovery = this.getResourceDiscoveryPrincipal(dataSource, userId, tenantId);
+    const [projectIds, engineIds, { groupIds }, catalog] = await Promise.all([
+      this.getKnownProjectIds(dataSource, userId, tenantId, discovery),
+      this.getKnownEngineIds(dataSource, userId, tenantId, discovery),
+      discovery,
+      this.getPermissionCatalog(dataSource),
+    ]);
 
-    return {
-      userId,
-      platform: await this.evaluatePermissionSet(userId, 'platform', undefined, tenantId),
-      tenant: tenantId
-        ? {
-            resourceId: tenantId,
-            permissions: await this.evaluatePermissionSet(userId, 'tenant', tenantId, tenantId),
-          }
-        : null,
-      projects: await Promise.all(projectIds.map(async (projectId) => ({
+    const evaluate = (scope: ResourceType, resourceId?: string) =>
+      this.evaluatePermissionSet({
+        dataSource, userId, groupIds, tenantId, scope, resourceId, catalog, now: generatedAt,
+      });
+    const [platform, tenantPermissions, projects, engines, authorizationVersion] = await Promise.all([
+      evaluate('platform'),
+      tenantId ? evaluate('tenant', tenantId) : Promise.resolve([]),
+      Promise.all(projectIds.map(async (projectId) => ({
         resourceId: projectId,
-        permissions: await this.evaluatePermissionSet(userId, 'project', projectId, tenantId),
+        permissions: await evaluate('project', projectId),
       }))),
-      engines: await Promise.all(engineIds.map(async (engineId) => {
+      Promise.all(engineIds.map(async (engineId) => {
         const [permissions, runtimePermissions] = await Promise.all([
-          this.evaluatePermissionSet(userId, 'engine', engineId, tenantId),
+          evaluate('engine', engineId),
           this.getRuntimeNavigationPermissions(dataSource, userId, groupIds, tenantId, engineId),
         ]);
         return { resourceId: engineId, permissions, runtimePermissions };
       })),
-      authorizationVersion: await this.getAuthorizationVersion(dataSource, {
-        userId,
-        tenantId,
-        projectIds,
-        engineIds,
-      }),
-      generatedAt,
+      this.getAuthorizationVersion(dataSource, { userId, tenantId, projectIds, engineIds, groupIds }),
+    ]);
+    return {
+      userId, platform, projects, engines, authorizationVersion, generatedAt,
+      tenant: tenantId ? { resourceId: tenantId, permissions: tenantPermissions } : null,
     };
   }
 
@@ -3396,34 +3670,101 @@ class PermissionServiceClass {
     return decisions.filter((decision) => decision.allowed).map((decision) => decision.resource);
   }
 
-  private async evaluatePermissionSet(
-    userId: string,
-    scope: ResourceType,
-    resourceId?: string,
-    tenantId?: string | null
-  ): Promise<Permission[]> {
-    const permissions = (await this.getPermissionCatalog())
-      .filter((permission) => permission.scope === scope)
-      .map((permission) => permission.key);
-    const allowed = await Promise.all(permissions.map(async (permission) => ({
-      permission,
-      allowed: (await this.evaluatePermission(permission, {
-        userId,
-        tenantId,
-        resourceType: scope,
-        resourceId,
-      })).allowed,
-    })));
+  /**
+   * A browser snapshot needs permission keys, so fetch the matching role and
+   * grant keys in sets. The action evaluator still constructs source lineage
+   * for enforcement and explanations.
+   */
+  private async evaluatePermissionSet(input: {
+    dataSource: DataSource;
+    userId: string;
+    groupIds: string[];
+    tenantId?: string | null;
+    scope: ResourceType;
+    resourceId?: string;
+    catalog: PermissionDefinition[];
+    now: number;
+  }): Promise<Permission[]> {
+    const { dataSource, userId, groupIds, tenantId, scope, resourceId, catalog, now } = input;
+    const candidatesByKey = new Map(catalog.filter((permission) => permission.scope === scope)
+      .map((permission) => [permission.key, compatiblePermissionCandidates(permission.key)]));
+    const candidates = [...new Set([...candidatesByKey.values()].flat())];
+    if (!candidates.length) return [];
 
-    return allowed
-      .filter((entry) => entry.allowed)
-      .map((entry) => entry.permission)
+    const inheritable = candidates.filter(isTenantSafePermission);
+    const tenantScopeId = inheritable.length
+      ? await this.resolveTenantInheritanceScope(dataSource, inheritable[0], scope, resourceId, tenantId, null)
+      : null;
+    const roles = dataSource.getRepository(RbacRoleAssignment).createQueryBuilder('assignment')
+      .innerJoin(RbacRolePermission, 'rolePermission', 'rolePermission.roleId = assignment.roleId')
+      .innerJoin(RbacRole, 'role', 'role.id = assignment.roleId')
+      .select('rolePermission.permissionId', 'permission')
+      .distinct(true)
+      .where('rolePermission.permissionId IN (:...candidates)', { candidates })
+      .andWhere('role.isArchived = :isArchived', { isArchived: false })
+      .andWhere('(assignment.expiresAt IS NULL OR assignment.expiresAt > :now)', { now });
+    this.addPrincipalAssignmentFilter(roles, 'assignment', userId, groupIds);
+    addTenantScopeFilter(roles, 'assignment', tenantId);
+    addTenantScopeFilter(roles, 'role', tenantId);
+
+    const directRole = '(assignment.scopeType = :scope AND assignment.scopeId IS NULL)';
+    const resourceRole = resourceId
+      ? ' OR (assignment.scopeType = :scope AND assignment.scopeId = :resourceId)'
+      : '';
+    const tenantRole = tenantScopeId
+      ? ' OR (assignment.scopeType = :tenantScope AND assignment.scopeId = :tenantScopeId AND rolePermission.permissionId IN (:...inheritable))'
+      : '';
+    if (scope === 'engine' && resourceId) {
+      const matchingMaterialization = roles.subQuery().select('1').from(EngineSetMaterialization, 'materialization')
+        .where('materialization.engineSetId = assignment.scopeId')
+        .andWhere('materialization.engineId = :resourceId');
+      addTenantScopeFilter(matchingMaterialization, 'materialization', tenantId);
+      roles.andWhere(
+        `(${directRole}${resourceRole}${tenantRole} OR (assignment.scopeType = 'engine_set' AND role.scope = 'engine' AND EXISTS ${matchingMaterialization.getQuery()}))`,
+      ).setParameters(matchingMaterialization.getParameters());
+    } else {
+      roles.andWhere(`(${directRole}${resourceRole}${tenantRole})`);
+    }
+    roles.setParameters({ scope, resourceId, tenantScope: 'tenant', tenantScopeId, inheritable });
+
+    const grants = dataSource.getRepository(PermissionGrant).createQueryBuilder('grant')
+      .select('grant.permission', 'permission')
+      .distinct(true)
+      .where('grant.userId = :userId', { userId })
+      .andWhere('grant.permission IN (:...candidates)', { candidates })
+      .andWhere('(grant.expiresAt IS NULL OR grant.expiresAt > :now)', { now });
+    addTenantScopeFilter(grants, 'grant', tenantId);
+    grants.andWhere(resourceId
+      ? '(grant.resourceType IS NULL OR (grant.resourceType = :scope AND (grant.resourceId = :resourceId OR grant.resourceId IS NULL)))'
+      : '(grant.resourceType IS NULL OR grant.resourceType = :scope)',
+    { scope, resourceId });
+    const [roleKeys, grantKeys] = await Promise.all([
+      roles.getRawMany<{ permission: Permission }>(),
+      grants.getRawMany<{ permission: Permission }>(),
+    ]);
+    const allowed = new Set([...roleKeys, ...grantKeys].map(({ permission }) => permission));
+    return [...candidatesByKey]
+      .filter(([, permissionCandidates]) => permissionCandidates.some((candidate) => allowed.has(candidate)))
+      .map(([key]) => key)
       .sort();
   }
 
-  private async getKnownProjectIds(dataSource: DataSource, userId: string, tenantId?: string | null): Promise<string[]> {
+  private async getResourceDiscoveryPrincipal(dataSource: DataSource, userId: string, tenantId?: string | null) {
+    const groupIds = await this.getUserGroupIdsForEvaluation(dataSource, userId, tenantId);
+    const hasTenantAssignment = await this.hasActiveTenantAssignment(dataSource, userId, groupIds, tenantId);
+    return { groupIds, hasTenantAssignment };
+  }
+
+  private async getKnownProjectIds(
+    dataSource: DataSource,
+    userId: string,
+    tenantId?: string | null,
+    discovery = this.getResourceDiscoveryPrincipal(dataSource, userId, tenantId),
+  ): Promise<string[]> {
     const ids = new Set<string>();
     const normalizedTenantId = normalizeTenantId(tenantId);
+    const pooledTenant = databaseConfig.tenancyMode === 'pooled' && normalizedTenantId
+      && getTenantDatabaseContext()?.tenantId === normalizedTenantId ? normalizedTenantId : null;
     const explicitGrantQb = dataSource.getRepository(PermissionGrant)
       .createQueryBuilder('grant')
       .select(['grant.resourceId'])
@@ -3431,14 +3772,11 @@ class PermissionServiceClass {
       .andWhere('grant.resourceType = :resourceType', { resourceType: 'project' })
       .andWhere('(grant.expiresAt IS NULL OR grant.expiresAt > :now)', { now: Date.now() });
     addTenantScopeFilter(explicitGrantQb, 'grant', tenantId);
-    const explicitGrants = await explicitGrantQb.getMany();
-    const hasGlobalExplicitGrant = explicitGrants.some((grant) => grant.resourceId === null);
-    explicitGrants.forEach((grant) => {
-      if (grant.resourceId) ids.add(grant.resourceId);
-    });
+    const [explicitGrants, { groupIds, hasTenantAssignment }] = await Promise.all([
+      pooledTenant ? [] : explicitGrantQb.getMany(),
+      discovery,
+    ]);
 
-    const groupIds = await this.getUserGroupIdsForEvaluation(dataSource, userId, tenantId);
-    const hasTenantAssignment = await this.hasActiveTenantAssignment(dataSource, userId, groupIds, tenantId);
     const assignmentQb = dataSource.getRepository(RbacRoleAssignment)
       .createQueryBuilder('assignment')
       .select(['assignment.scopeId'])
@@ -3448,34 +3786,51 @@ class PermissionServiceClass {
       .andWhere('(assignment.expiresAt IS NULL OR assignment.expiresAt > :now)', { now: Date.now() });
     this.addPrincipalAssignmentFilter(assignmentQb, 'assignment', userId, groupIds);
     addTenantScopeFilter(assignmentQb, 'assignment', tenantId);
-    const assignments = await assignmentQb.getMany();
+    const projectRepo = dataSource.getRepository(Project);
+    if (pooledTenant) {
+      // The verified database context and project predicate both enforce the
+      // tenant boundary. Read only existing projects, folding grant and
+      // assignment checks into the same PostgreSQL statement.
+      const projects = projectRepo.createQueryBuilder('project')
+        .select('project.id', 'id')
+        .where('project.tenantId = :projectTenant', { projectTenant: pooledTenant });
+      if (!hasTenantAssignment) {
+        const allProjectGrant = explicitGrantQb.clone().select('1').andWhere('grant.resourceId IS NULL');
+        projects.andWhere(
+          `(project.id IN (${assignmentQb.getQuery()}) OR project.id IN (${explicitGrantQb.getQuery()}) OR EXISTS (${allProjectGrant.getQuery()}))`,
+          { ...assignmentQb.getParameters(), ...explicitGrantQb.getParameters(), now: Date.now() },
+        );
+      }
+      const rows = await projects.getRawMany<{ id: string }>();
+      return rows.map(project => project.id).sort();
+    }
+    const hasGlobalExplicitGrant = explicitGrants.some((grant) => grant.resourceId === null);
+    explicitGrants.forEach((grant) => {
+      if (grant.resourceId) ids.add(grant.resourceId);
+    });
+    const [assignments, inheritedProjects, explicitlyGrantedProjects] = await Promise.all([
+      assignmentQb.getMany(),
+      hasTenantAssignment && normalizedTenantId ? projectRepo.find({
+        where: tenantOwnedWhere({}, normalizedTenantId),
+        select: ['id'],
+      }) : [],
+      hasGlobalExplicitGrant ? projectRepo.find({
+        where: normalizedTenantId ? [{ tenantId: normalizedTenantId }, { tenantId: IsNull() }] : undefined,
+        select: ['id'],
+      }) : [],
+    ]);
     assignments.forEach((assignment) => {
       const projectId = assignment.scopeId;
       if (projectId) ids.add(projectId);
     });
 
-    if (hasTenantAssignment && normalizedTenantId) {
-      const projects = await dataSource.getRepository(Project).find({
-        where: tenantOwnedWhere({}, normalizedTenantId),
-        select: ['id'],
-      });
-      projects.forEach((project) => ids.add(project.id));
-    }
-
-    if (hasGlobalExplicitGrant) {
-      const projects = await dataSource.getRepository(Project).find({
-        where: normalizedTenantId
-          ? [{ tenantId: normalizedTenantId }, { tenantId: IsNull() }]
-          : undefined,
-        select: ['id'],
-      });
-      projects.forEach((project) => ids.add(project.id));
-    }
+    inheritedProjects.forEach((project) => ids.add(project.id));
+    explicitlyGrantedProjects.forEach((project) => ids.add(project.id));
 
     if (!normalizedTenantId || ids.size === 0) {
       return Array.from(ids).sort();
     }
-    const visibleProjects = await dataSource.getRepository(Project).find({
+    const visibleProjects = await projectRepo.find({
       where: [
         { id: In(Array.from(ids)), tenantId: normalizedTenantId },
         { id: In(Array.from(ids)), tenantId: IsNull() },
@@ -3485,7 +3840,12 @@ class PermissionServiceClass {
     return visibleProjects.map((project) => project.id).sort();
   }
 
-  private async getKnownEngineIds(dataSource: DataSource, userId: string, tenantId?: string | null): Promise<string[]> {
+  private async getKnownEngineIds(
+    dataSource: DataSource,
+    userId: string,
+    tenantId?: string | null,
+    discovery = this.getResourceDiscoveryPrincipal(dataSource, userId, tenantId),
+  ): Promise<string[]> {
     const ids = new Set<string>();
     const normalizedTenantId = normalizeTenantId(tenantId);
     const explicitGrantQb = dataSource.getRepository(PermissionGrant)
@@ -3495,14 +3855,12 @@ class PermissionServiceClass {
       .andWhere('grant.resourceType = :resourceType', { resourceType: 'engine' })
       .andWhere('(grant.expiresAt IS NULL OR grant.expiresAt > :now)', { now: Date.now() });
     addTenantScopeFilter(explicitGrantQb, 'grant', tenantId);
-    const explicitGrants = await explicitGrantQb.getMany();
+    const [explicitGrants, { groupIds, hasTenantAssignment }] = await Promise.all([explicitGrantQb.getMany(), discovery]);
     const hasGlobalExplicitGrant = explicitGrants.some((grant) => grant.resourceId === null);
     explicitGrants.forEach((grant) => {
       if (grant.resourceId) ids.add(grant.resourceId);
     });
 
-    const groupIds = await this.getUserGroupIdsForEvaluation(dataSource, userId, tenantId);
-    const hasTenantAssignment = await this.hasActiveTenantAssignment(dataSource, userId, groupIds, tenantId);
     const assignmentQb = dataSource.getRepository(RbacRoleAssignment)
       .createQueryBuilder('assignment')
       .select(['assignment.scopeId'])
@@ -3511,12 +3869,6 @@ class PermissionServiceClass {
       .andWhere('(assignment.expiresAt IS NULL OR assignment.expiresAt > :now)', { now: Date.now() });
     this.addPrincipalAssignmentFilter(assignmentQb, 'assignment', userId, groupIds);
     addTenantScopeFilter(assignmentQb, 'assignment', tenantId);
-    const assignments = await assignmentQb.getMany();
-    const hasGlobalEngineAssignment = assignments.some((assignment) => assignment.scopeId === null);
-    assignments.forEach((assignment) => {
-      const engineId = assignment.scopeId;
-      if (engineId) ids.add(engineId);
-    });
 
     const engineSetAssignmentQb = dataSource.getRepository(RbacRoleAssignment)
       .createQueryBuilder('assignment')
@@ -3525,7 +3877,25 @@ class PermissionServiceClass {
       .andWhere('(assignment.expiresAt IS NULL OR assignment.expiresAt > :now)', { now: Date.now() });
     this.addPrincipalAssignmentFilter(engineSetAssignmentQb, 'assignment', userId, groupIds);
     addTenantScopeFilter(engineSetAssignmentQb, 'assignment', tenantId);
-    const engineSetAssignments = await engineSetAssignmentQb.getMany();
+    // Runtime-resource assignments are not engine-wide grants, but the user
+    // must still be able to discover the containing central engine before a
+    // later route filters its process/decision resources.
+    const runtimeAssignmentQb = dataSource.getRepository(RbacRoleAssignment)
+      .createQueryBuilder('assignment')
+      .select(['assignment.scopeType', 'assignment.scopeId'])
+      .where('assignment.scopeType IN (:...scopeTypes)', {
+        scopeTypes: ['engine_runtime_resource', 'engine_runtime_resource_set'],
+      })
+      .andWhere('(assignment.expiresAt IS NULL OR assignment.expiresAt > :now)', { now: Date.now() });
+    this.addPrincipalAssignmentFilter(runtimeAssignmentQb, 'assignment', userId, groupIds);
+    addTenantScopeFilter(runtimeAssignmentQb, 'assignment', tenantId);
+    const [assignments, engineSetAssignments, runtimeAssignments] = await Promise.all([
+      assignmentQb.getMany(), engineSetAssignmentQb.getMany(), runtimeAssignmentQb.getMany(),
+    ]);
+    const hasGlobalEngineAssignment = assignments.some((assignment) => assignment.scopeId === null);
+    assignments.forEach((assignment) => {
+      if (assignment.scopeId) ids.add(assignment.scopeId);
+    });
     const engineSetIds = Array.from(new Set(engineSetAssignments.map((assignment) => assignment.scopeId).filter((id): id is string => Boolean(id))));
     if (engineSetIds.length > 0) {
       const materializations = await dataSource.getRepository(EngineSetMaterialization).find({
@@ -3539,20 +3909,6 @@ class PermissionServiceClass {
       });
       materializations.forEach((materialization) => ids.add(materialization.engineId));
     }
-
-    // Runtime-resource assignments are not engine-wide grants, but the user
-    // must still be able to discover the containing central engine before a
-    // later route filters its process/decision resources.
-    const runtimeAssignmentQb = dataSource.getRepository(RbacRoleAssignment)
-      .createQueryBuilder('assignment')
-      .select(['assignment.scopeType', 'assignment.scopeId'])
-      .where('assignment.scopeType IN (:...scopeTypes)', {
-        scopeTypes: ['engine_runtime_resource', 'engine_runtime_resource_set'],
-      })
-      .andWhere('(assignment.expiresAt IS NULL OR assignment.expiresAt > :now)', { now: Date.now() });
-    this.addPrincipalAssignmentFilter(runtimeAssignmentQb, 'assignment', userId, groupIds);
-    addTenantScopeFilter(runtimeAssignmentQb, 'assignment', tenantId);
-    const runtimeAssignments = await runtimeAssignmentQb.getMany();
     const runtimeResourceIds = runtimeAssignments
       .filter((assignment) => assignment.scopeType === 'engine_runtime_resource')
       .map((assignment) => assignment.scopeId)
@@ -3677,9 +4033,10 @@ class PermissionServiceClass {
       tenantId?: string | null;
       projectIds: string[];
       engineIds: string[];
+      groupIds: string[];
     }
   ): Promise<string> {
-    const groupIds = await this.getUserGroupIdsForEvaluation(dataSource, input.userId, input.tenantId).catch(() => []);
+    const { groupIds } = input;
     const normalizedTenantId = normalizeTenantId(input.tenantId);
     const projectIds = [...input.projectIds].sort();
     const engineIds = [...input.engineIds].sort();
@@ -3767,15 +4124,18 @@ class PermissionServiceClass {
     }) => void
   ): Promise<number> {
     try {
-      const values = await Promise.all(columns.map(async (column) => {
-        const qb = dataSource.getRepository(entity as any)
-          .createQueryBuilder(alias)
-          .select(`MAX(${alias}.${column})`, 'value');
-        configure?.(qb);
-        const row = await qb.getRawOne();
-        const value = Number(row?.value ?? 0);
+      const qb = dataSource.getRepository(entity as any).createQueryBuilder(alias).select([]);
+      const aggregateAliases = columns.map((column, index) => {
+        const aggregateAlias = `max_timestamp_${index}`;
+        qb.addSelect(`MAX(${alias}.${column})`, aggregateAlias);
+        return aggregateAlias;
+      });
+      configure?.(qb);
+      const row = await qb.getRawOne();
+      const values = aggregateAliases.map((aggregateAlias) => {
+        const value = Number(row?.[aggregateAlias] ?? 0);
         return Number.isFinite(value) ? value : 0;
-      }));
+      });
       return Math.max(0, ...values);
     } catch {
       return 0;

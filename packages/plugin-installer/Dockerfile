@@ -35,7 +35,7 @@ RUN pnpm --filter @enterpriseglue/plugin-sdk build \
       /packs/enterpriseglue-plugin-installer-*.tgz \
   && test -z "$(find /output -type f -name '*.node' -print -quit)"
 
-FROM --platform=$BUILDPLATFORM golang:1.26.10-alpine3.23@sha256:a07f231c19b03e6106cf442f02a5bcf262147e744d15b7b5e4b6d81d420c70a0 AS oras
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine3.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef AS oras
 
 ARG TARGETOS
 ARG TARGETARCH
@@ -54,12 +54,12 @@ RUN --mount=type=cache,id=enterpriseglue-plugin-toolchain-go-modules,target=/go/
   && cd /oras-build \
   && go mod init enterpriseglue.local/oras-build \
   && retry go get oras.land/oras/cmd/oras@v1.3.4 \
-      golang.org/x/crypto@v0.58.0 \
-      golang.org/x/net@v0.62.0 \
+      golang.org/x/crypto@v0.60.0 \
+      golang.org/x/net@v0.64.0 \
   && CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" \
       go build -buildvcs=false -trimpath -o /out/oras oras.land/oras/cmd/oras \
   && test -x /out/oras \
-  && go version -m /out/oras | grep -E 'golang.org/x/crypto[[:space:]]+v0\.58\.0'
+  && go version -m /out/oras | grep -E 'golang.org/x/crypto[[:space:]]+v0\.60\.0'
 RUN --mount=type=cache,id=enterpriseglue-plugin-toolchain-go-modules,target=/go/pkg/mod,sharing=locked \
   --mount=type=cache,id=enterpriseglue-plugin-toolchain-go-build,target=/root/.cache/go-build,sharing=locked \
   retry() { \
@@ -75,30 +75,32 @@ RUN --mount=type=cache,id=enterpriseglue-plugin-toolchain-go-modules,target=/go/
   && go mod init enterpriseglue.local/cosign-build \
   && retry go get github.com/sigstore/cosign/v3/cmd/cosign@v3.1.3 \
       github.com/go-jose/go-jose/v4@v4.1.6 \
-      github.com/klauspost/compress@v1.18.7 \
-      golang.org/x/crypto@v0.58.0 \
-      golang.org/x/net@v0.62.0 \
+      github.com/go-openapi/swag/yamlutils@v0.27.1 \
+      github.com/klauspost/compress@v1.20.2 \
+      golang.org/x/crypto@v0.60.0 \
+      golang.org/x/net@v0.64.0 \
       google.golang.org/grpc@v1.83.2 \
-      golang.org/x/mod@v0.41.0 \
-      golang.org/x/text@v0.43.0 \
+      golang.org/x/mod@v0.42.0 \
+      golang.org/x/text@v0.44.0 \
   && CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" \
       go build -buildvcs=false -trimpath \
-        -ldflags='-buildid= -X sigs.k8s.io/release-utils/version.gitVersion=v3.1.3-enterpriseglue.8 -X sigs.k8s.io/release-utils/version.gitCommit=11926fa5bbbbde47e88fc006b625a17769b743b2 -X sigs.k8s.io/release-utils/version.gitTreeState=clean -X sigs.k8s.io/release-utils/version.buildDate=2026-08-06T00:10:15Z' \
+        -ldflags='-buildid= -X sigs.k8s.io/release-utils/version.gitVersion=v3.1.3-enterpriseglue.11 -X sigs.k8s.io/release-utils/version.gitCommit=11926fa5bbbbde47e88fc006b625a17769b743b2 -X sigs.k8s.io/release-utils/version.gitTreeState=clean -X sigs.k8s.io/release-utils/version.buildDate=2026-08-06T00:10:15Z' \
         -o /out/cosign github.com/sigstore/cosign/v3/cmd/cosign \
   && go version -m /out/cosign | grep -E 'github.com/go-jose/go-jose/v4[[:space:]]+v4\.1\.6([[:space:]]|$)' \
-  && go version -m /out/cosign | grep -E 'golang.org/x/crypto[[:space:]]+v0\.58\.0' \
-  && go version -m /out/cosign | grep -E 'golang.org/x/net[[:space:]]+v0\.62\.0' \
-  && go version -m /out/cosign | grep -E 'golang.org/x/mod[[:space:]]+v0\.41\.0' \
-  && go version -m /out/cosign | grep -E 'golang.org/x/text[[:space:]]+v0\.43\.0' \
+  && go version -m /out/cosign | grep -E 'golang.org/x/crypto[[:space:]]+v0\.60\.0' \
+  && go version -m /out/cosign | grep -E 'golang.org/x/net[[:space:]]+v0\.64\.0' \
+  && go version -m /out/cosign | grep -E 'golang.org/x/mod[[:space:]]+v0\.42\.0' \
+  && go version -m /out/cosign | grep -E 'golang.org/x/text[[:space:]]+v0\.44\.0' \
   && go version -m /out/cosign | grep -E 'google.golang.org/grpc[[:space:]]+v1\.83\.2'
-RUN go version -m /out/cosign | grep -E 'github.com/klauspost/compress[[:space:]]+v1\.18\.7([[:space:]]|$)'
-RUN go version -m /out/oras | grep -E '^/out/oras: go1\.26\.10$' \
-  && go version -m /out/cosign | grep -E '^/out/cosign: go1\.26\.10$'
+RUN go version -m /out/cosign | grep -E 'github.com/klauspost/compress[[:space:]]+v1\.20\.2([[:space:]]|$)' \
+  && go version -m /out/cosign | grep -E 'github.com/go-openapi/swag/yamlutils[[:space:]]+v0\.27\.1([[:space:]]|$)'
+RUN go version -m /out/oras | grep -E '^/out/oras: go1\.26\.12$' \
+  && go version -m /out/cosign | grep -E '^/out/cosign: go1\.26\.12$'
 
 FROM alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
 
 RUN apk upgrade --no-cache \
-  && apk add --no-cache 'brotli-libs>=1.2.1-r0' 'nodejs>=24.22.1-r0' ca-certificates docker-cli docker-cli-compose helm kubectl \
+  && apk add --no-cache 'brotli-libs>=1.2.1-r0' 'nodejs>=24.24.0-r0' ca-certificates docker-cli docker-cli-compose helm kubectl \
   && node -e "if (process.versions.node.split('.')[0] !== '24') process.exit(1)" \
   && addgroup -S -g 65532 plugininstaller \
   && adduser -S -D -H -u 65532 -G plugininstaller plugininstaller \

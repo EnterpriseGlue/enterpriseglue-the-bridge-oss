@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "id": "transactional-email-consistency",
+  "type": "fix",
+  "scope": "email-delivery",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "operators"
+  ],
+  "summary": "Keep message previews and delivery consistent and return invitees to their project.",
+  "userImpact": [
+    "Invitations identify the organization and resource separately. Account links, expiry notices and setup steps use the same accessible layout.",
+    "After account setup, project invitations open the invited project. The organization chooser keeps an inaccessible destination separate from creating a new organization."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [
+    "Retain administrator overrides. Built-in defaults and legacy link names remain supported."
+  ],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "Invitation information may include the target project ID for navigation. Project authorization is still enforced on access.",
+      "Optional presentation slots for sign-in methods, signed-in sessions and project actions."
+    ]
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "The workspace pins Tedious 20.4.1 for SQL Server to address GHSA-2mw9-3rwf-qwcg. Standalone package consumers should check their own lockfiles.",
+    "Template values are HTML-escaped before interpolation. SMTP message composition cannot read local files or fetch URLs."
+  ],
+  "documentation": [
+    "docs/reference/configuration-matrix.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "documentation-maintainers",
+    "pages": [],
+    "reason": "Existing email workflows and SMTP settings continue to apply."
+  },
+  "knownLimitations": [],
+  "rollback": [
+    "Restore the previous host release if needed."
+  ],
+  "validation": [
+    "Check SMTP alternatives and links, template substitution, invitation context, narrow layouts and protected documentation handoff.",
+    "Check session recovery, invitation destinations, project actions and extension fallbacks."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.30.0",
+      "newVersion": "0.30.1",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.26.0",
+      "newVersion": "0.26.1",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.35.0",
+      "newVersion": "0.35.1",
+      "impact": "patch"
+    }
+  ]
+}

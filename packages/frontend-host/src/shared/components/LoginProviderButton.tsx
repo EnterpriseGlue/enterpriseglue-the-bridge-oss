@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Button } from '@carbon/react';
 import { Login } from '@carbon/icons-react';
 import type { PublicLoginProvider } from '@enterpriseglue/shared/schemas/platform-admin/authz.js';
@@ -23,17 +24,22 @@ export function getLoginProviderBrand(provider: PublicLoginProvider): ProviderBr
   }
 }
 
-export default function LoginProviderButton({ provider, primary, disabled, onClick }: {
+export default function LoginProviderButton({ provider, primary, disabled, onClick, accountHints, actionLabel, badge }: {
+  actionLabel?: string | undefined;
+  badge?: string | undefined;
+  accountHints?: Readonly<Record<string, string>> | undefined;
   provider: PublicLoginProvider;
   primary: boolean;
   disabled: boolean;
   onClick: () => void;
 }) {
   const brand = getLoginProviderBrand(provider);
-  const label = brand === 'microsoft' ? 'Sign in with Microsoft'
+  const hintId = useId();
+  const hint = brand && accountHints?.[brand];
+  const label = actionLabel || (brand === 'microsoft' ? 'Sign in with Microsoft'
     : brand === 'google' ? 'Continue with Google'
       : brand === 'apple' ? 'Continue with Apple'
-        : `Continue with ${provider.displayName}`;
+        : `Continue with ${provider.displayName}`);
   const organization = provider.organization?.trim();
   const supporting = organization && organization.toLowerCase() !== provider.displayName.trim().toLowerCase()
     && organization.toLowerCase() !== brand ? organization : null;
@@ -44,11 +50,13 @@ export default function LoginProviderButton({ provider, primary, disabled, onCli
       type="button"
       className={`eg-login-provider-button eg-login-provider-button--${brand}`}
       aria-label={accessibleLabel}
+      aria-describedby={hint ? hintId : undefined}
       disabled={disabled}
       onClick={onClick}
     >
       <img src={brand === 'google' ? googleLogo : brand === 'apple' ? appleLogo : microsoftLogo} alt="" aria-hidden="true" className="eg-login-provider-logo" />
       <span className="eg-login-provider-button__action">{label}</span>
+      {badge && <small style={{ marginInlineStart: 'auto', padding: '2px 8px', borderRadius: '1rem', color: '#0043ce', background: '#d0e2ff' }}>{badge}</small>}
     </button> : <Button
       type="button"
       kind={primary ? 'primary' : 'tertiary'}
@@ -61,5 +69,6 @@ export default function LoginProviderButton({ provider, primary, disabled, onCli
     >
       <span className="eg-login-provider-button__action">{label}</span>
     </Button>}
+    {hint && <p className="eg-cloud-email-hint" id={hintId}>{hint}</p>}
   </div>;
 }

@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import LayoutWithProSidebar from '@src/features/shared/components/LayoutWithProSidebar';
+import { WorkspaceShell } from '@src/features/organizations/WorkspaceShell';
 import { apiClient } from '@src/shared/api/client';
 import { EnginePermission, PlatformPermission } from '@src/shared/auth/permissions';
 
@@ -110,7 +111,7 @@ vi.mock('@src/shared/api/client', () => ({
   },
 }));
 
-function renderLayout() {
+function renderLayout(path = '/', withWorkspaceShell = false) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -119,10 +120,12 @@ function renderLayout() {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={['/']}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route path="/" element={<LayoutWithProSidebar />}>
-            <Route index element={<div>Home</div>} />
+          <Route element={withWorkspaceShell ? <WorkspaceShell /> : undefined}>
+            <Route path={path} element={<LayoutWithProSidebar />}>
+              <Route index element={<div>Home</div>} />
+            </Route>
           </Route>
         </Routes>
       </MemoryRouter>
@@ -187,6 +190,7 @@ describe('LayoutWithProSidebar', () => {
 
   it('shows configured identity providers and their link state in My Profile', async () => {
     vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
+      if (url === '/api/auth/me/version') return { version: '2.1.4' };
       if (url === '/api/auth/me/identity-providers') {
         return { providers: [
           { id: 'microsoft-provider', displayName: 'Microsoft', organization: 'EnterpriseGlue', protocol: 'oidc', linked: false },
@@ -202,11 +206,13 @@ describe('LayoutWithProSidebar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'User' }));
 
     expect(await screen.findByRole('heading', { name: 'Sign-in methods' })).toBeInTheDocument();
-    expect(screen.getByText('Microsoft')).toBeInTheDocument();
+    expect(await screen.findByText('Microsoft')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Connect' })).toBeInTheDocument();
     expect(screen.getAllByText('Google')).toHaveLength(2);
     expect(screen.getByText('Connected')).toBeInTheDocument();
     expect(apiClient.get).toHaveBeenCalledWith('/api/auth/me/identity-providers');
+    expect(await screen.findByText('v2.1.4')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'My profile' })).toContainElement(screen.getByText('v2.1.4'));
   });
 
   it('does not render an empty Enterprise navigation group in OSS', async () => {
@@ -217,6 +223,7 @@ describe('LayoutWithProSidebar', () => {
 
   it('reads pooled tenancy after startup capability initialization', async () => {
     tenancyState.enabled = true;
+    authState.user = { ...authState.user, session: { tenant: { id: 'tenant-1' } } } as typeof authState.user;
     vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
       if (url === '/api/auth/my-tenants') {
         return [{ tenantId: 'tenant-1', tenantSlug: 'acme', tenantName: 'Acme', tenantStatus: 'active', role: 'admin' }];
@@ -225,9 +232,16 @@ describe('LayoutWithProSidebar', () => {
       return [];
     });
 
-    renderLayout();
+    renderLayout('/t/acme/', true);
 
+    expect(vi.mocked(apiClient.get).mock.calls.some(([url]) => url === '/api/auth/me/version')).toBe(false);
+    fireEvent.click(await screen.findByRole('button', { name: 'Account menu' }));
     expect(await screen.findByText('Acme')).toBeInTheDocument();
+    const account = screen.getByRole('region', { name: 'Account settings' });
+    expect(account).toContainElement(screen.getByText('Frontend'));
+    expect(account).toContainElement(screen.getByText('Backend'));
+    expect(apiClient.get).toHaveBeenCalledWith('/api/auth/me/version', undefined, expect.objectContaining({ cache: 'no-store' }));
+    expect(screen.queryByRole('button', { name: 'Switch organization' })).not.toBeInTheDocument();
   });
 
   it('does not request or render tenant notifications on the pooled platform root', async () => {

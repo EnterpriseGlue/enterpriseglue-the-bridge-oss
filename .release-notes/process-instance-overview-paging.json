@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "id": "process-instance-overview-paging",
+  "type": "feature",
+  "scope": "mission-control",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "developers"
+  ],
+  "summary": "Page through filtered process instances in Mission Control with 50 rows per page.",
+  "userImpact": [
+    "The overview shows the matching total and pages across running and finished instances in start-time order."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "The process instance collection supports a paged response with items and total. Existing list requests retain their array response."
+    ]
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "Rows and totals use the same authorized process and runtime-tenant scope."
+  ],
+  "documentation": [
+    "Process instance collection OpenAPI contract"
+  ],
+  "customerDocumentation": {
+    "impact": "required",
+    "owner": "Mission Control",
+    "pages": [
+      "mission-control-processes"
+    ]
+  },
+  "knownLimitations": [
+    "Live engine changes between page requests can shift offset-based results."
+  ],
+  "rollback": [
+    "Restore the previous host release."
+  ],
+  "validation": [
+    "Mixed active and completed instances across a 50-row page boundary."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.27.2",
+      "newVersion": "0.28.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.23.2",
+      "newVersion": "0.24.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.32.1",
+      "newVersion": "0.33.0",
+      "impact": "minor"
+    }
+  ]
+}

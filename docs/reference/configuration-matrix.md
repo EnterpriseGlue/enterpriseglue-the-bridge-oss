@@ -24,9 +24,22 @@ in `engine-tenant-mappings.json`. See
 | JWT_SECRET | Yes | dev value | Must be strong in production |
 | ADMIN_EMAIL | Yes | admin@enterpriseglue.ai | Bootstrap admin user |
 | ADMIN_PASSWORD | Yes | dev value | Change in production |
-| FRONTEND_URL | Yes | http://localhost:5173 (dev), http://localhost:8080 (prod) | Frontend origin used by backend auth links |
+| FRONTEND_URL | Yes | http://localhost:5173 (dev), http://localhost:8080 (prod) | Frontend origin used by backend auth links, browser redirects and credentialed CORS |
+| EG_PUBLIC_API_ORIGIN | No | unset | Backend-only additional exact origin for OIDC and SAML sign-in callbacks. An HTTP(S) origin with no credentials, non-root path, query or fragment. Requires HTTPS on both origins in production. |
 | ENCRYPTION_KEY | Yes | dev value | 64-char hex key |
 | ENTERPRISE_SCHEMA | No | enterprise | Must be non-public and distinct from active main schema |
+
+## Backend (Runtime Logging)
+
+| Variable | Required | Default | Purpose |
+|----------|----------|---------|---------|
+| EG_LOG_LEVEL | No | debug | Global minimum severity. Accepts `error`, `warn`, `info`, `debug`, or `trace`. |
+| EG_LOG_FORMAT | No | pretty | `pretty` uses timestamped text. `json` writes one structured record per line. The production Compose example sets `json`. |
+| EG_LOGGER_LEVELS | No | unset | Comma-separated category overrides such as `db:error,config-bundle:info,http:warn`. |
+| EG_DB_LOGGING | No | error | TypeORM query policy. Accepts `off`, `error`, `slow`, or `all`, independent of `NODE_ENV`. |
+| EG_DB_SLOW_QUERY_MS | No | 1000 | Positive integer in milliseconds. Used with `EG_DB_LOGGING=slow`. |
+
+See [Observability and Logs](observability-logs.md#runtime-logging) for record fields and policy precedence.
 
 ## Backend (Native Tenancy)
 
@@ -188,6 +201,24 @@ Provider-neutral SSO callbacks are global:
 Tenant-scoped login pages pass tenant context through OAuth `state` or SAML
 `RelayState`; do not register `/api/t/:tenantSlug/...` callback URLs with Entra.
 
+### Transactional message templates
+
+The server uses the same rendering code for administrator previews and delivery.
+Default templates live in `services/email/template-catalogue.ts` in the shared
+package. Initialization inserts missing templates. It preserves saved edits
+and resolves unchanged historical defaults at read time. Reset explicitly
+replaces a saved template. Previews use sample addresses and credentials.
+
+Keep a quoted anchor destination in HTML and include the same URL in plain
+text. The fields `inviteLink`, `loginLink`, `resetLink` and `verifyLink` also
+accept their historical URL names. Missing fields or unusable action links
+select the complete built-in message. Never place a link or a credential in
+a subject. Credential and browser verification messages use dedicated
+renderers where required by the authentication flow.
+
+Run `pnpm --dir backend exec vitest run test/qualification/transactional-email-browser.test.ts`
+for local rendering checks. Use synthetic values for screenshots.
+
 ## Dev launcher behavior
 - `pnpm run dev` defaults to Postgres and can auto-create `.local/docker/env/docker.env` from `infra/docker/env/examples/docker.postgres.env.example`.
 - `pnpm run dev -- --db <db>` uses `.local/docker/env/docker.<db>.env` and auto-creates it from `infra/docker/env/examples/docker.<db>.env.example` if missing.
@@ -199,9 +230,14 @@ Tenant-scoped login pages pass tenant context through OAuth `state` or SAML
 | API_BASE_URL | No | empty in prod | Preferred compose-level env alias for API origin; consumed at frontend image build time |
 | VITE_API_BASE_URL | No | mapped from `API_BASE_URL` | Frontend runtime variable exposed by Vite |
 | API_UPSTREAM | No | `backend:${API_PORT}` | Frontend Nginx runtime upstream override |
+| API_UPSTREAM_SCHEME | No | `http` | Frontend NGINX upstream transport. Set `https` for verified TLS to a deployment-owned endpoint. |
+| API_UPSTREAM_TLS_CA_FILE | No | Image CA bundle | Optional mounted PEM CA bundle for the HTTPS upstream. |
+| API_UPSTREAM_TLS_SERVER_NAME | No | Upstream hostname | Optional DNS name for upstream SNI and certificate verification. |
+| API_UPSTREAM_TLS_CLIENT_CERT_FILE | For mTLS | — | Mounted PEM client certificate and any intermediates. |
+| API_UPSTREAM_TLS_CLIENT_KEY_FILE | For mTLS | — | Mounted unencrypted PEM private key matching the client certificate. |
 | EG_FRONTEND_RUNTIME_API_BASE_URL | No | empty | Container-start browser API origin override; absolute HTTP(S), no credentials/query/fragment; generated into the same-origin runtime configuration document |
 | EG_FRONTEND_RUNTIME_CONFIG_REQUIRED | No | `false` | Fail frontend startup when the generated runtime document does not provide a usable API base URL |
-| EG_XSRF_COOKIE_DOMAIN | No | host-only | Backend-only explicit shared parent domain for the application XSRF-TOKEN cookie on split frontend/API subdomains; must contain FRONTEND_URL. Names are fixed: XSRF-TOKEN and X-XSRF-TOKEN. |
+| EG_XSRF_COOKIE_DOMAIN | No | host-only | Backend-only explicit shared parent domain for the application XSRF-TOKEN cookie on split frontend/API subdomains; must contain the FRONTEND_URL and configured EG_PUBLIC_API_ORIGIN hosts. Names are fixed: XSRF-TOKEN and X-XSRF-TOKEN. |
 | VITE_RUNTIME_CONFIG_URL | No | Docker default `/.well-known/enterpriseglue/runtime-config.json` | Build-time pointer for custom static deployments; the standard image uses the stable same-origin endpoint |
 | VITE_RUNTIME_CONFIG_REQUIRED | No | `false` | Build-time fail-closed policy; runtime `required: true` can strengthen it but never weaken it |
 | VITE_FEATURE_* | No | true | Feature flags per module |

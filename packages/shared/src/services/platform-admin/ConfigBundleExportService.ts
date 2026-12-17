@@ -1,3 +1,4 @@
+import { readEngineGatewaySettings } from './EngineGatewaySettingsService.js';
 import { config } from '../../config/index.js';
 import { ssoConnectionService } from './SsoConnectionService.js';
 import { In, IsNull, Like } from 'typeorm';
@@ -559,6 +560,8 @@ class ConfigBundleExportService {
     }) };
     if (platformSettings && platformSettingsOwnership.length > 0) {
       const sectionNames = new Set(platformSettingsOwnership.map((ownership) => ownership.section));
+      const gateway = sectionNames.has('deployment') && config.tenancyMode !== 'pooled'
+        ? await readEngineGatewaySettings(dataSource) : {};
       const ownershipModes = [...new Set(platformSettingsOwnership.map((ownership) => ownership.ownershipMode))];
       if (ownershipModes.length !== 1) {
         throw new Error('Cannot export platform settings: sections owned by one bundle have different ownership modes');
@@ -588,6 +591,7 @@ class ConfigBundleExportService {
           ...(sectionNames.has('deployment') ? { deployment: {
             defaultDeployRoles: jsonArray(platformSettings.defaultDeployRoles),
             credentiallessCustomerSidecarsEnabled: platformSettings.credentiallessCustomerSidecarsEnabled,
+            ...gateway,
           } } : {}),
           ...(sectionNames.has('invitations') ? { invitations: {
             allowAllDomains: platformSettings.inviteAllowAllDomains,

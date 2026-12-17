@@ -1,3 +1,4 @@
+import '../account-entry-fixture';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
@@ -22,10 +23,11 @@ describe('Signup', () => {
     ]);
     render(<MemoryRouter><Signup /></MemoryRouter>);
 
-    expect(await screen.findByRole('heading', { name: 'Create your Cloud account' })).toBeInTheDocument();
+    await screen.findByRole('button', { name: 'Continue with Google' });
+    expect(screen.getByRole('heading', { name: 'Continue to EnterpriseGlue' })).toBeInTheDocument();
     expect(document.querySelector('.eg-login-shell--process')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sign in with Microsoft' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in with Microsoft' })).toHaveAccessibleDescription('Use a work or school account for Microsoft.');
     expect(screen.getByRole('button', { name: 'Continue with Apple' })).toBeInTheDocument();
     expect(document.querySelector('.eg-login-provider-button--google')).toBeInTheDocument();
     expect(document.querySelector('.eg-login-provider-button--microsoft')).toBeInTheDocument();
@@ -33,8 +35,17 @@ describe('Signup', () => {
     const email = screen.getByRole('link', { name: 'Continue with email' });
     expect(email).toHaveAttribute('href', '/signup/email');
     expect(email).toHaveClass('eg-login-provider-button', 'eg-login-provider-button--email');
-    expect(email).toHaveAccessibleDescription('Verify your email, then create a passkey for secure sign-in.');
-    expect(screen.getByRole('link', { name: /Already have an account/i })).toHaveAttribute('href', '/login');
+    expect(email).toHaveAccessibleDescription('We’ll email you a one-time sign-in link.');
+    expect(screen.getByText(/Log in or create an account.*use the same method/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Log in with a passkey' })).toHaveAttribute('href', '/signup/email/signin');
+  });
+
+  it('offers email signup when no other providers are enabled', async () => {
+    vi.mocked(apiClient.get).mockResolvedValue([]);
+    render(<MemoryRouter><Signup /></MemoryRouter>);
+
+    expect(await screen.findByRole('link', { name: 'Continue with email' })).toHaveAttribute('href', '/signup/email');
+    expect(screen.queryByText('No signup method configured')).not.toBeInTheDocument();
   });
 
   it('preserves the self-hosted administrator-created account message when Cloud signup is disabled', async () => {
@@ -56,7 +67,7 @@ describe('Signup', () => {
 
     vi.mocked(apiClient.get).mockRejectedValue(new Error('unavailable'));
     render(<MemoryRouter><Signup /></MemoryRouter>);
-    expect(await screen.findByText('Cloud account signup is temporarily unavailable.')).toBeInTheDocument();
+    expect(await screen.findByText('Account registration is temporarily unavailable.')).toBeInTheDocument();
     expect(document.querySelector('.eg-login-shell--process')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });

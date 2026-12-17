@@ -94,7 +94,7 @@ test('browser dependency boundary contracts select CI controls and preserve depe
 });
 
 test('candidate artifact helpers select release readiness without application or database fan-out', () => {
-  for (const path of ['scripts/release-candidate-artifacts.sh', 'scripts/release-candidate-workflow.test.mjs']) {
+  for (const path of ['scripts/release-candidate-artifacts.sh', 'scripts/release-candidate-sign.sh', 'scripts/release-candidate-workflow.test.mjs']) {
     const result = classifyChangedFiles([path]);
     assert.equal(result.workflow_or_release, true);
     assert.equal(result.unknown_high_risk, false);
@@ -339,7 +339,6 @@ test('frontend bundle delivery changes retain focused acceptance and execute the
     'frontend/__tests__/build/frontend-performance.test.ts',
     'frontend/build/bundle-budget.mjs',
     'frontend/build/manual-chunks.mjs',
-    'frontend/nginx.conf',
     'frontend/package.json',
     'frontend/vite.config.ts',
   ]);
@@ -363,6 +362,22 @@ test('frontend bundle delivery changes retain focused acceptance and execute the
 
   const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   assert.match(workflow, /- name: Build frontend and enforce public bundle budgets[\s\S]*?pnpm --filter frontend-host run build[\s\S]*?pnpm --filter webmodeler-frontend run build/);
+});
+
+test('frontend proxy configuration and contract checks select the application image lane', () => {
+  for (const path of [
+    'frontend/nginx.conf',
+    'frontend/nginx-entrypoint.sh',
+    'scripts/frontend-upstream-tls.test.mjs',
+    'scripts/frontend-runtime-config-deployment.test.mjs',
+  ]) {
+    const result = classifyChangedFiles([path]);
+    assert.equal(result.unknown_high_risk, false, path);
+    assert.equal(result.run_ci_images, true, path);
+    assert.equal(result.run_database_matrix, false, path);
+  }
+  const notes = classifyChangedFiles(['.release-notes/frontend-upstream-tls.json']);
+  assert.equal(notes.run_ci_images, false);
 });
 
 test('diagram-readiness release fixes select focused UI, engine-browser, and image contracts', () => {
@@ -621,6 +636,7 @@ test('Oracle native encryption selects its required acceptance without broad unk
   for (const path of ['packages/shared/src/db/oracle-network-encryption.ts',
     'backend/Dockerfile.oracle-dev', 'infra/docker/oracle/client/sqlnet.ora',
     'scripts/run-oracle-native-encryption.mjs', 'scripts/scan-oracle-image.sh',
+    'scripts/run-ci-playwright.sh', 'scripts/check-rehearsal-chromium.sh',
     'scripts/run-local-oidc-rehearsal-test.sh', 'scripts/run-local-saml-rehearsal-test.sh',
     'scripts/run-local-ldap-rehearsal-test.sh',
     'test/e2e/playwright.config.ts', '.github/workflows/oracle-image-release.yml']) {

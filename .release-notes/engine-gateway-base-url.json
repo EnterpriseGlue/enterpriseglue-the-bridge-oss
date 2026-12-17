@@ -1,0 +1,86 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "engine-gateway-base-url",
+  "type": "feature",
+  "scope": "engines",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "administrators",
+    "operators",
+    "developers"
+  ],
+  "summary": "Adds an optional customer gateway origin and example engine path to self-hosted engine settings.",
+  "userImpact": [
+    "Register customer-sidecar engines by path and preview the full endpoint before saving.",
+    "The Engines inventory displays the path for saved endpoints on the configured gateway, including existing full-URL registrations."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [
+    "Platform deployment settings accept optional defaultGatewayBaseUrl and exampleGatewayEnginePath fields."
+  ],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "Manual engine registration accepts a sidecar path and expected gateway origin. Explicit baseUrl requests continue to work."
+    ]
+  },
+  "database": {
+    "migrations": [
+      "AddSelfHostedEngineGatewaySettings1700000000137"
+    ],
+    "rollbackSupported": true,
+    "notes": [
+      "The self-hosted migration adds a settings table. Engine records retain their absolute URLs."
+    ]
+  },
+  "security": [
+    "Gateway path registration uses the existing authorization and endpoint policies."
+  ],
+  "documentation": [
+    "The engine registration API documents the gateway path request and absolute URL persistence."
+  ],
+  "knownLimitations": [
+    "The default is available on single-tenant self-hosted installations."
+  ],
+  "rollback": [
+    "Redeploy the prior compatible host. Engine endpoints remain usable through their saved absolute URLs."
+  ],
+  "validation": [
+    "Compiled PostgreSQL upgrade and rollback preserve existing engine endpoints.",
+    "Generated OpenAPI checks cover the administration, onboarding, inventory, and manual registration routes.",
+    "Settings and engine workflow regressions cover explicit URLs, origin matching, stale gateway previews, and configurable path hints."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.28.2",
+      "newVersion": "0.29.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.24.2",
+      "newVersion": "0.25.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.33.2",
+      "newVersion": "0.34.0",
+      "impact": "minor"
+    }
+  ],
+  "customerDocumentation": {
+    "impact": "required",
+    "owner": "documentation-maintainers",
+    "pages": [
+      "engine-registration"
+    ],
+    "reason": "Self-hosted administrators can configure a default gateway and engine operators can register by path."
+  }
+}

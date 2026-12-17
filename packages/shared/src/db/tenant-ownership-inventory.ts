@@ -90,6 +90,7 @@ const postgresForcedRls = records([
 });
 
 const applicationPredicates = records([
+  'tenant_domain_memberships',
   'camunda_native_grant_import_runs',
   'config_role_assignment_overrides',
   'engine_backstop_group_mappings',
@@ -313,6 +314,14 @@ export const TENANT_PERSISTENCE_OWNERSHIP_V1: readonly TenantPersistenceOwnershi
   ...pluginTenantRows,
   ...opaquePluginTenantRows,
   ...deploymentGlobalRows,
+  {
+    table: 'engine_gateway_settings',
+    scope: 'deployment_global',
+    enforcement: 'deployment_scope',
+    keyColumns: [],
+    parentTables: [],
+    rationale: 'The singleton stores the gateway defaults for a single-tenant installation. The pooled adapter excludes both the entity and its migration.',
+  },
 ]);
 
 export const POSTGRES_TENANT_RLS_TABLES = new Set(

@@ -41,11 +41,10 @@ function stripExternalCarbonFontFaces() {
       toString(): string
       remove(): void
     }) {
-      if (
-        atRule.name === 'font-face' &&
-        urlReferencesHostname(atRule.toString(), externalCarbonFontHostname)
-      ) {
-        atRule.remove()
+      if (atRule.name === 'font-face') {
+        if (urlReferencesHostname(atRule.toString(), externalCarbonFontHostname)) {
+          atRule.remove()
+        }
       }
     },
   }
@@ -108,6 +107,7 @@ export default defineConfig(({ mode }) => {
         // requiring a shared package build in dev/test. Mirrors the existing
         // contracts path alias in packages/frontend-host/tsconfig.json.
         '@enterpriseglue/shared/utils/starbase-filenames.js': path.resolve(import.meta.dirname, '../packages/shared/src/utils/starbase-filenames.ts'),
+        '@enterpriseglue/shared/utils/release-version.js': path.resolve(import.meta.dirname, '../packages/shared/src/utils/release-version.ts'),
         inferno: packageDir('inferno'),
         'inferno-vnode-flags': packageDir('inferno-vnode-flags', infernoRequire),
       },
@@ -121,6 +121,8 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks: enterpriseGlueManualChunk,
+          // Keep shared build helpers out of on-demand vendor chunks.
+          onlyExplicitManualChunks: true,
         },
       },
     },

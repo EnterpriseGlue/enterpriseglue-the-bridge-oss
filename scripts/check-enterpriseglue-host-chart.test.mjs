@@ -52,6 +52,107 @@ function documents(rendered) {
   return rendered.split(/^---\s*$/m).filter((document) => document.trim())
 }
 
+test('frontend HTTPS projects only the configured secrets and keeps the health probes distinct', async (t) => {
+  const defaults = await render(t)
+  assert.equal(defaults.status, 0, defaults.stderr)
+  assert.match(defaults.stdout, /name: API_UPSTREAM_SCHEME, value: "http"/)
+  assert.match(defaults.stdout, /name: enterpriseglue-enterpriseglue-host-api-from-frontend/)
+  assert.doesNotMatch(defaults.stdout, /name: upstream-(?:ca|client)/)
+
+  const upstream = {
+    address: 'gateway.example.test:8443',
+    scheme: 'https',
+    readinessHost: 'app.example.test',
+    tls: { serverName: 'api.example.test', caSecretName: 'gateway-ca', clientSecretName: 'frontend-client' },
+  }
+  const result = await render(t, { frontend: { upstream }, networkPolicy: { allowDirectFrontendToApi: false } })
+  assert.equal(result.status, 0, result.stderr)
+  const rendered = documents(result.stdout)
+  const frontend = rendered.find(document => document.includes('# Source: enterpriseglue-host/templates/frontend-deployment.yaml'))
+  assert.match(frontend, /name: API_UPSTREAM\s+value: "gateway\.example\.test:8443"/)
+  assert.match(frontend, /name: API_UPSTREAM_SCHEME, value: "https"/)
+  assert.match(frontend, /name: API_UPSTREAM_TLS_SERVER_NAME, value: "api\.example\.test"/)
+  assert.match(frontend, /name: API_UPSTREAM_TLS_CA_FILE, value: \/run\/secrets\/enterpriseglue-upstream\/ca\/ca\.crt/)
+  assert.match(frontend, /name: API_UPSTREAM_TLS_CLIENT_CERT_FILE, value: \/run\/secrets\/enterpriseglue-upstream\/client\/tls\.crt/)
+  assert.match(frontend, /name: API_UPSTREAM_TLS_CLIENT_KEY_FILE, value: \/run\/secrets\/enterpriseglue-upstream\/client\/tls\.key/)
+  assert.match(frontend, /readinessProbe:\s+httpGet:\s+path: \/health\s+port: http\s+httpHeaders:\s+- \{ name: Host, value: "app\.example\.test" \}/)
+  for (const probe of ['startupProbe', 'livenessProbe']) {
+    assert.ok(frontend.includes(`${probe}:\n            httpGet: { path: /_enterpriseglue/frontend-health, port: http }`))
+  }
+  for (const volume of ['upstream-ca', 'upstream-client']) {
+    assert.match(frontend, new RegExp(`name: ${volume}, mountPath: [^,]+, readOnly: true`))
+  }
+  assert.match(frontend, /secretName: "gateway-ca"\s+defaultMode: 0440\s+items:\s+- \{ key: ca\.crt, path: ca\.crt \}/)
+  assert.match(frontend, /secretName: "frontend-client"\s+defaultMode: 0440\s+items:\s+- \{ key: tls\.crt, path: tls\.crt \}\s+- \{ key: tls\.key, path: tls\.key \}/)
+  for (const document of rendered.filter(document => document !== frontend)) {
+    assert.doesNotMatch(document, /gateway-ca|frontend-client/)
+  }
+  assert.doesNotMatch(result.stdout, /-api-from-frontend/)
+  assert.match(result.stdout, /-default-deny-ingress/)
+})
+
+test('frontend chart rejects HTTPS without a gateway address and TLS settings with HTTP', async (t) => {
+  for (const upstream of [
+    { scheme: 'https' },
+    { scheme: 'http', tls: { clientSecretName: 'frontend-client' } },
+    { scheme: 'https', address: 'https://gateway.example.test:8443' },
+  ]) {
+    const result = await render(t, { frontend: { upstream } })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /frontend[./]upstream/)
+  }
+})
+
+test('documentation gateway binds its dedicated credential only to the split API', async (t) => {
+  const cloudDocumentation = { enabled: true, origin: 'https://docs.staging.enterpriseglue.ai', secretName: 'eg-docs-test' }
+  const defaults = await render(t)
+  assert.equal(defaults.status, 0, defaults.stderr)
+  assert.doesNotMatch(defaults.stdout, /EG_DOCUMENTATION_/)
+  const result = await render(t, { cloudDocumentation })
+  assert.equal(result.status, 0, result.stderr)
+  const rendered = documents(result.stdout)
+  const api = rendered.find(document => document.includes('# Source: enterpriseglue-host/templates/backend-deployment.yaml'))
+  assert.match(api, /name: EG_DOCUMENTATION_ORIGIN\n\s+value: "https:\/\/docs\.staging\.enterpriseglue\.ai"/)
+  assert.match(api, /name: EG_DOCUMENTATION_GATEWAY_SECRET\n\s+valueFrom:\n\s+secretKeyRef:\n\s+name: "eg-docs-test"\n\s+key: gateway-secret\n\s+optional: false/)
+  for (const document of rendered.filter(document => document !== api)) assert.doesNotMatch(document, /EG_DOCUMENTATION_|eg-docs-test/)
+  for (const overrides of [
+    { workers: { enabled: false } },
+    { cloudDocumentation: { ...cloudDocumentation, origin: 'https://other.example.test' } },
+    { cloudDocumentation: { ...cloudDocumentation, secretName: '' } },
+    { cloudDocumentation: { ...cloudDocumentation, secretName: 'enterpriseglue-secrets' } },
+  ]) assert.notEqual((await render(t, { cloudDocumentation, ...overrides })).status, 0)
+})
+
+test('email signup protection enables both workloads and binds the secret only to the split API', async (t) => {
+  const defaults = await render(t)
+  assert.equal(defaults.status, 0, defaults.stderr)
+  assert.doesNotMatch(defaults.stdout, /EG_.*TURNSTILE/)
+  const cloudEmailSignupProtection = {
+    enabled: true, siteKey: 'synthetic-site-key', secret: { name: 'cloud-signup-verification', key: 'credential' },
+  }
+  const result = await render(t, { cloudEmailSignupProtection })
+  assert.equal(result.status, 0, result.stderr)
+  const rendered = documents(result.stdout)
+  const api = rendered.find(document => document.includes('# Source: enterpriseglue-host/templates/backend-deployment.yaml'))
+  const frontend = rendered.find(document => document.includes('# Source: enterpriseglue-host/templates/frontend-deployment.yaml'))
+  assert.match(api, /name: EG_CLOUD_EMAIL_TURNSTILE_SITE_KEY\n\s+value: "synthetic-site-key"/)
+  assert.match(api, /name: EG_CLOUD_EMAIL_TURNSTILE_SECRET\n\s+valueFrom:\n\s+secretKeyRef:\n\s+name: "cloud-signup-verification"\n\s+key: "credential"\n\s+optional: false/)
+  assert.match(frontend, /name: EG_FRONTEND_CLOUD_EMAIL_TURNSTILE_ENABLED, value: "true"/)
+  for (const document of rendered.filter(document => document !== api)) {
+    assert.doesNotMatch(document, /EG_CLOUD_EMAIL_TURNSTILE_|cloud-signup-verification|synthetic-site-key/)
+  }
+  const missingKey = await render(t, { cloudEmailSignupProtection: { ...cloudEmailSignupProtection, siteKey: '' } })
+  assert.notEqual(missingKey.status, 0)
+  const unified = await render(t, { cloudEmailSignupProtection, workers: { enabled: false } })
+  assert.notEqual(unified.status, 0)
+  assert.match(unified.stderr, /requires the split API runtime/)
+  const shared = await render(t, { cloudEmailSignupProtection: {
+    ...cloudEmailSignupProtection, secret: { name: 'enterpriseglue-secrets', key: 'credential' },
+  } })
+  assert.notEqual(shared.status, 0)
+  assert.match(shared.stderr, /requires a dedicated API-only Secret/)
+})
+
 for (const mode of ['validate', 'apply']) {
   test(`apiConfigBundle ${mode} mounts only the declared file and credential in the split API`, async (t) => {
     const result = await render(t, { apiConfigBundle: { ...enabled, mode } })

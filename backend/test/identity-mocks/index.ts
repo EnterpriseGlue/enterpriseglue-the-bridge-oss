@@ -34,6 +34,10 @@ export interface MockSamlIdentityProviderOptions {
 }
 
 export interface MockSamlResponseOptions {
+  signResponse?: boolean;
+  signAssertion?: boolean;
+  assertionIssuer?: string;
+  confirmations?: Array<{ recipient?: string; requestId?: string | null; expires?: Date | null; method?: string }>;
   audience?: string;
   callbackUrl?: string;
   issuer?: string;
@@ -502,10 +506,21 @@ export class MockSamlIdentityProvider {
       .filter(([name]) => name !== 'nameID')
       .map(([name, value]) => `<saml:Attribute Name="${xmlEscape(name)}">${(Array.isArray(value) ? value : [value]).map((entry) => `<saml:AttributeValue>${xmlEscape(String(entry))}</saml:AttributeValue>`).join('')}</saml:Attribute>`)
       .join('');
-    const assertion = `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_assertion-${sequence}" Version="2.0" IssueInstant="${issueInstant}"><saml:Issuer>${issuer}</saml:Issuer><saml:Subject><saml:NameID>${nameId}</saml:NameID><saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData Recipient="${callbackUrl}"${inResponseTo} NotOnOrAfter="${notOnOrAfter}"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore="${notBefore}" NotOnOrAfter="${notOnOrAfter}"><saml:AudienceRestriction><saml:Audience>${audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AuthnStatement AuthnInstant="${issueInstant}" SessionIndex="session-${sequence}"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement><saml:AttributeStatement>${attributeXml}</saml:AttributeStatement></saml:Assertion>`;
-    const signedAssertion = signXml(assertion, "/*[local-name(.)='Assertion']", { reference: "/*[local-name(.)='Assertion']/*[local-name(.)='Issuer']", action: 'after' }, { ...material, publicCert: material.certificate, signatureAlgorithm: 'sha256' });
+    const confirmations = (options.confirmations ?? [{}]).map((confirmation) => {
+      const id = confirmation.requestId === undefined ? requestId : confirmation.requestId;
+      const expires = confirmation.expires === undefined ? notOnOrAfter : confirmation.expires?.toISOString();
+      const method = confirmation.method ?? 'urn:oasis:names:tc:SAML:2.0:cm:bearer';
+      const attributes = [
+        `Recipient="${xmlEscape(confirmation.recipient ?? callbackUrl)}"`,
+        ...(id ? [`InResponseTo="${xmlEscape(id)}"`] : []),
+        ...(expires ? [`NotOnOrAfter="${expires}"`] : []),
+      ];
+      return `<saml:SubjectConfirmation Method="${xmlEscape(method)}"><saml:SubjectConfirmationData ${attributes.join(' ')}/></saml:SubjectConfirmation>`;
+    }).join('');
+    const assertion = `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_assertion-${sequence}" Version="2.0" IssueInstant="${issueInstant}"><saml:Issuer>${xmlEscape(options.assertionIssuer ?? issuer)}</saml:Issuer><saml:Subject><saml:NameID>${nameId}</saml:NameID>${confirmations}</saml:Subject><saml:Conditions NotBefore="${notBefore}" NotOnOrAfter="${notOnOrAfter}"><saml:AudienceRestriction><saml:Audience>${audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AuthnStatement AuthnInstant="${issueInstant}" SessionIndex="session-${sequence}"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement><saml:AttributeStatement>${attributeXml}</saml:AttributeStatement></saml:Assertion>`;
+    const signedAssertion = options.signAssertion === false ? assertion : signXml(assertion, "/*[local-name(.)='Assertion']", { reference: "/*[local-name(.)='Assertion']/*[local-name(.)='Issuer']", action: 'after' }, { ...material, publicCert: material.certificate, signatureAlgorithm: 'sha256' });
     const response = `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_response-${sequence}" Version="2.0" IssueInstant="${issueInstant}" Destination="${callbackUrl}"${inResponseTo}><saml:Issuer>${issuer}</saml:Issuer><samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>${signedAssertion}</samlp:Response>`;
-    const signedResponse = signXml(response, "/*[local-name(.)='Response']", { reference: "/*[local-name(.)='Response']/*[local-name(.)='Issuer']", action: 'after' }, { ...material, publicCert: material.certificate, signatureAlgorithm: 'sha256' });
+    const signedResponse = options.signResponse === false ? response : signXml(response, "/*[local-name(.)='Response']", { reference: "/*[local-name(.)='Response']/*[local-name(.)='Issuer']", action: 'after' }, { ...material, publicCert: material.certificate, signatureAlgorithm: 'sha256' });
     return Buffer.from(signedResponse).toString('base64');
   }
 

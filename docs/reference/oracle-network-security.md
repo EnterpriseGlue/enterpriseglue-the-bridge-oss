@@ -82,14 +82,16 @@ repository and a reviewed release tag or digest. Apply the images overlay last
 so its build reset remains effective. The native flag does not automatically
 select or download an image.
 
-The optional repository is
-`ghcr.io/enterpriseglue/enterpriseglue-the-bridge-oss-backend-oracle`. Publication
-uses the explicitly dispatched `oracle-image-release.yml` workflow for an
-existing stable released source. Dispatch uses the current protected `main`
-workflow. It resolves the stable release tag through GitHub's API, verifies its
-exact source SHA and protected-main history before checkout, and passes that
-verified source to qualification. It qualifies both architectures, retains the
-qualified image bytes, scans them under the committed application security
+The Oracle Thick-mode repository is
+`ghcr.io/enterpriseglue/enterpriseglue-the-bridge-oss-backend-oracle`.
+Approved Release Please publication dispatches include this image by default.
+For an existing stable release, explicitly dispatch
+`oracle-image-release.yml`. The publisher uses
+the current protected `main` workflow. It resolves the stable release tag
+through GitHub's API, verifies its exact source SHA and protected-main history
+before checkout, and passes that verified source to qualification. It
+qualifies both architectures, retains the qualified image bytes, scans them
+under the committed application security
 policy, and signs the assembled manifest. Each architecture receives a CycloneDX SBOM
 attestation; the manifest receives build provenance. The ordinary SaaS release image set
 and standard image selection remain independent of this optional artifact.

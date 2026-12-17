@@ -1,0 +1,22 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "documentation-gateway-chart-binding",
+  "type": "fix",
+  "scope": "deployment",
+  "breaking": false,
+  "audiences": ["operators"],
+  "summary": "Configure the documentation gateway for a Helm release with a dedicated credential on the account API.",
+  "userImpact": ["A configured Cloud installation can use its shared account to open protected documentation."],
+  "upgrade": {"required": false, "instructions": []},
+  "configuration": ["Enable cloudDocumentation and supply the environment origin and an existing Secret name."],
+  "api": {"compatibility": "none", "changes": []},
+  "database": {"migrations": [], "rollbackSupported": true, "notes": []},
+  "security": ["The chart binds the credential only to the split API container and rejects shared credential names."],
+  "documentation": ["docs/reference/configuration.md"],
+  "customerDocumentation": {"impact": "none", "owner": "documentation-maintainers", "pages": [], "reason": "The existing account and reading flow is configured through an operator Helm value."},
+  "knownLimitations": [],
+  "rollback": ["Redeploy the prior reviewed chart and retain the prior release credential."],
+  "validation": ["Helm render tests cover disabled and enabled settings, invalid origins, split workloads and dedicated credential references."],
+  "packages": []
+}

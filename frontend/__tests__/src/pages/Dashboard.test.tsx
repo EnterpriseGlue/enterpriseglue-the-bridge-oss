@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -18,7 +18,7 @@ const authMocks = vi.hoisted(() => ({
   },
 }));
 
-const engineSelectorMocks = vi.hoisted(() => ({ selectedEngineId: null as string | null }));
+const engineSelectorMocks = vi.hoisted(() => ({ selectedEngineId: null as string | null, isResolving: false }));
 
 vi.mock('@src/shared/hooks/useAuth', () => ({
   useAuth: () => ({
@@ -30,7 +30,7 @@ vi.mock('@src/shared/hooks/useAuth', () => ({
 
 vi.mock('@src/components/EngineSelector', () => ({
   EngineSelector: () => <div data-testid="engine-selector" />,
-  useSelectedEngine: () => engineSelectorMocks.selectedEngineId,
+  useEngineSelection: () => ({ engines: [], selectedEngineId: engineSelectorMocks.selectedEngineId, scope: 'dashboard-test', isResolving: engineSelectorMocks.isResolving }),
 }));
 
 vi.mock('@src/shared/api/client', () => ({
@@ -100,6 +100,25 @@ describe('Dashboard', () => {
     authMocks.hasPlatformPermission.mockReturnValue(false);
     authMocks.hasAnyEnginePermission.mockReturnValue(false);
     engineSelectorMocks.selectedEngineId = null;
+    engineSelectorMocks.isResolving = false;
+  });
+
+  it('reveals project setup while engines load and omits an unavailable engine action', async () => {
+    authMocks.permissions.platform.push('project:create');
+    engineSelectorMocks.isResolving = true;
+    mockDashboardApi({ totalFiles: 0 });
+
+    const view = renderDashboard();
+
+    expect(await screen.findByRole('button', { name: 'Create project' })).toBeInTheDocument();
+    expect(screen.getByText('Create your first project to organize your processes and decisions.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Add engine' })).not.toBeInTheDocument();
+    engineSelectorMocks.isResolving = false;
+    view.unmount();
+    renderDashboard();
+    expect(await screen.findByRole('button', { name: 'Create project' })).toBeInTheDocument();
+    expect(screen.getByText('Create your first project to organize your processes and decisions.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Add engine' })).not.toBeInTheDocument();
   });
 
   it('does not fetch dashboard data when dashboard read permission is missing', async () => {
@@ -112,7 +131,7 @@ describe('Dashboard', () => {
     renderDashboard();
 
     expect(await screen.findByText('Dashboard unavailable')).toBeInTheDocument();
-    expect(screen.getByText('Missing permission platform:dashboard:view')).toBeInTheDocument();
+    expect(screen.getByText('You don’t have permission to view this dashboard.')).toBeInTheDocument();
     expect(apiClient.get).not.toHaveBeenCalled();
   });
 
@@ -245,9 +264,51 @@ describe('Dashboard', () => {
       expect.objectContaining({ engineId: 'engine-central' }),
     ));
     await waitFor(() => {
-      expect(screen.getByText('Runtime access is scoped')).toBeInTheDocument();
+      expect(screen.getByText('Showing the processes you can access')).toBeInTheDocument();
       expect(screen.getByText('Process States')).toBeInTheDocument();
       expect(screen.getByText('Summary')).toBeInTheDocument();
     });
+  });
+
+  it.each([
+    [[], '—', 'gray', '—', 'gray'],
+    [[{ id: 'active', state: 'ACTIVE' }], '—', 'gray', '—', 'gray'],
+    [[{ id: 'canceled', state: 'CANCELED' }], '0%', 'red', '100.0%', 'red'],
+    [[{ id: 'done', state: 'COMPLETED' }], '100%', 'green', '0.0%', 'green'],
+  ])('distinguishes missing rates from measured rates for %j', async (instances, value, tone, failure, failureTone) => {
+    engineSelectorMocks.selectedEngineId = 'engine-central';
+    authMocks.hasAnyEnginePermission.mockReturnValue(true);
+    mockDashboardApi({ totalFiles: 0 });
+    const original = vi.mocked(apiClient.get).getMockImplementation()!;
+    vi.mocked(apiClient.get).mockImplementation((url: string) => url === '/mission-control-api/process-instances'
+      ? Promise.resolve(instances) : original(url));
+    renderDashboard();
+    const card = (await screen.findByText('Success Rate')).closest('.eg-dashboard-kpi') as HTMLElement;
+    await waitFor(() => expect(within(card).getByText(value as string)).toBeInTheDocument());
+    expect(card.querySelector('svg')).toHaveClass('eg-dashboard-kpi__icon--' + tone);
+    const failureCard = screen.getByText('Failure Rate').closest('.eg-dashboard-kpi') as HTMLElement;
+    expect(within(failureCard).getByText(failure as string)).toBeInTheDocument();
+    expect(failureCard.querySelector('svg')).toHaveClass('eg-dashboard-kpi__icon--' + failureTone);
+    expect(screen.queryByText(/Filters apply to process activity/)).not.toBeInTheDocument();
+    expect(screen.queryByText('No finished processes in this period.')).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Time period' })).toBeInTheDocument();
+  });
+
+  it('recovers project statistics without refetching the dashboard authorization context', async () => {
+    let attempts = 0;
+    vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
+      if (url === '/api/dashboard/context') return { canViewActiveUsers: false, canViewProcessData: false, canViewMetrics: false };
+      if (url === '/api/dashboard/stats') {
+        if (++attempts === 1) throw new Error('Temporary outage');
+        return { totalProjects: 7, totalFiles: 0, fileTypes: {} };
+      }
+      return [];
+    });
+    renderDashboard();
+    await screen.findByText('Project statistics are unavailable');
+    screen.getByRole('button', { name: 'Retry project statistics' }).click();
+    await waitFor(() => expect(screen.queryByText('Project statistics are unavailable')).not.toBeInTheDocument());
+    expect(attempts).toBe(2);
+    expect(vi.mocked(apiClient.get).mock.calls.filter(([url]) => url === '/api/dashboard/context')).toHaveLength(1);
   });
 });

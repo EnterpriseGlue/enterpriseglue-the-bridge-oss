@@ -403,6 +403,35 @@ describe('resolvePluginSetV1', () => {
     expect(runtime.issues[0]?.code).toBe('incompatible_shared_runtime');
   });
 
+  it.each([
+    ['7.18.2', '7.18.3'],
+    ['7.18.2', '7.18.5'],
+    ['7.18.3', '7.18.5'],
+    ['7.18.5', '7.18.5'],
+  ])('accepts a plugin built against %s on a compatible %s router host', (pluginRouter, hostRouter) => {
+    const plugin = manifest('io.enterpriseglue.router-compatibility');
+    const shared = plugin.deployment.frontend!.shared;
+    const patchedHost = host({
+      sharedFrontend: { ...host().sharedFrontend, router: hostRouter },
+    });
+
+    shared.router = pluginRouter;
+    expect(resolvePluginSetV1([plugin], patchedHost).compatible).toBe(true);
+
+    shared.router = '7.18.1';
+    expect(resolvePluginSetV1([plugin], patchedHost).issues[0]?.code).toBe(
+      'incompatible_shared_runtime',
+    );
+
+    shared.router = hostRouter;
+    const oldHost = host({
+      sharedFrontend: { ...patchedHost.sharedFrontend, router: '7.18.2' },
+    });
+    expect(resolvePluginSetV1([plugin], oldHost).issues[0]?.code).toBe(
+      'incompatible_shared_runtime',
+    );
+  });
+
   it('isolates an incompatible plugin and dependent chain without disabling an independent plugin', () => {
     const result = resolveIsolatedPluginSetV1(
       [

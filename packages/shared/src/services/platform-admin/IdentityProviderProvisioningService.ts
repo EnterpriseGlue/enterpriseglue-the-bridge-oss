@@ -4,6 +4,7 @@ import { ExternalIdentity } from '@enterpriseglue/shared/infrastructure/persiste
 import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
 import { externalIdentityKey, externalIdentityService } from './ExternalIdentityService.js';
 import { authzGroupService } from './AuthzGroupService.js';
+import { lockIdentityProviderConfiguration } from './lock-identity-provider-configuration.js';
 import { ssoNormalizedIdentityService } from './SsoNormalizedIdentityService.js';
 import { generateId } from '@enterpriseglue/shared/utils/id.js';
 import { IdentityProvider } from '@enterpriseglue/shared/infrastructure/persistence/entities/IdentityProvider.js';
@@ -50,10 +51,12 @@ interface ReconciliationLeaseFence {
 
 export interface AuthenticatedIdentityLinkContext {
   userId: string;
-  tenantId: string;
+  tenantId: string | null;
 }
 
 function providerMatchesAuthenticatedLinkScope(provider: IdentityProvider, context: AuthenticatedIdentityLinkContext): boolean {
+  if (context.tenantId === null) return provider.tenantId === null && provider.protocol === 'oidc'
+    && config.tenancyMode === 'pooled' && config.tenancyCloudRequired && config.cloudAccountIdentityEnabled;
   if (provider.tenantId === context.tenantId) return true;
   return provider.tenantId === null && config.tenancyMode === 'pooled' && config.cloudAccountIdentityEnabled;
 }
@@ -272,8 +275,8 @@ class IdentityProviderProvisioningService {
       // A conditional no-op update acquires the provider row for this
       // transaction. Disable/trust edits either happen first (and this fails)
       // or happen afterward and clean up everything this transaction wrote.
-      const providerClaim = await manager.getRepository(IdentityProvider).update(providerWhere, { isEnabled: true });
-      if (providerClaim.affected !== 1) {
+      const providerMatches = await lockIdentityProviderConfiguration(manager, providerWhere);
+      if (!providerMatches) {
         throw new Error('Identity provider changed or was disabled while sign-in was in progress');
       }
       if (enrollment && !await manager.getRepository(Tenant).existsBy({ id: enrollment.context.tenantId, slug: enrollment.context.tenantSlug, status: 'active' })) {
@@ -319,6 +322,9 @@ class IdentityProviderProvisioningService {
           email, emailVerified, authProvider: input.providerType, firstName: input.firstName, lastName: input.lastName,
         })
         : externalIdentity && !recoveredUnlinkedIdentity ? await userRepo.findOneBy({ id: externalIdentity.userId }) : null;
+      if (accountLink?.tenantId === null && (!user?.isEmailVerified || user.mustResetPassword)) {
+        throw new Error('A verified account is required to connect sign-in methods');
+      }
       if (accountLink && !user) throw new Error('Authenticated account is no longer active');
       if (accountLink && user && user.email.trim().toLowerCase() !== email) {
         throw new Error('Identity provider email does not match the authenticated account');

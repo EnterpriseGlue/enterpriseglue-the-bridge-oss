@@ -119,7 +119,7 @@ export async function getAccessibleEngines(): Promise<AccessibleEngineSummary[]>
   if (!Array.isArray(response)) {
     throw new Error('The engine inventory response is not an array')
   }
-  return response as AccessibleEngineSummary[]
+  return (response as AccessibleEngineSummary[]).filter((engine) => engine.lifecycleStatus !== 'decommissioned')
 }
 
 /**
@@ -294,10 +294,10 @@ export async function updateEngineMemberRole(
   )
 }
 
-export async function assignEngineDelegate(engineId: string, email: string | null): Promise<void> {
+export async function assignEngineDelegate(engineId: string, email: string | null, reason?: string, expected?: {ownerId:string|null; delegateId:string|null}): Promise<void> {
   await apiClient.post<void>(
     `/engines-api/engines/${encodeURIComponent(engineId)}/delegate`,
-    { email },
+    { email, ...(reason ? { reason } : {}), ...(expected ? { expected } : {}) },
     { credentials: 'include' },
   )
 }

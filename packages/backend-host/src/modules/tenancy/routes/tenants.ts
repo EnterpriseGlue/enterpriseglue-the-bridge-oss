@@ -1,8 +1,10 @@
 import { Router, type RequestHandler } from 'express';
 import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
+import { In } from 'typeorm';
 import { config } from '@enterpriseglue/shared/config/index.js';
 import { shouldUseSecureCookies } from '@enterpriseglue/shared/config/index.js';
+import { isDocumentationAccessEnabled } from '@enterpriseglue/shared/utils/documentation-identity.js';
 import { requireAuth, requireCloudAccountOrTenantAuth, requireAdmin } from '@enterpriseglue/shared/middleware/auth.js';
 import { requireServiceAccountScope } from '@enterpriseglue/shared/middleware/apiClientAuth.js';
 import { asyncHandler, Errors } from '@enterpriseglue/shared/middleware/errorHandler.js';
@@ -16,6 +18,8 @@ import { tenantWorkloadLifecycleService } from '@enterpriseglue/shared/services/
 import { managedEngineWorkloadRegistrationService } from '@enterpriseglue/shared/services/platform-admin/ManagedEngineWorkloadRegistrationService.js';
 import { tenantCloudIdentityService } from '@enterpriseglue/shared/services/platform-admin/TenantCloudIdentityService.js';
 import { platformCloudIdentityService } from '@enterpriseglue/shared/services/platform-admin/PlatformCloudIdentityService.js';
+import { sendCloudOrganizationNotification, sendMembershipDecisionEmail } from '@enterpriseglue/shared/services/email/cloud-organization.js';
+import { CloudOrganizationNotificationSchema } from '@enterpriseglue/shared/schemas/platform-admin/cloud-organization-notification.js';
 import { tenantReleaseWorkAssignmentService } from '@enterpriseglue/shared/services/platform-admin/TenantReleaseWorkAssignmentService.js';
 import { tenantReleaseActivationService } from '@enterpriseglue/shared/services/platform-admin/TenantReleaseActivationService.js';
 import { TenantReleaseActivationRequestSchema, SignedTenantReleaseActivationReceiptSchema } from '@enterpriseglue/shared/schemas/platform-admin/tenant-release-activation.js';
@@ -32,6 +36,8 @@ import { tenantLoginPolicyService } from '@enterpriseglue/shared/services/platfo
 import { authSessionService } from '@enterpriseglue/shared/services/AuthSessionService.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
+import { RefreshToken } from '@enterpriseglue/shared/infrastructure/persistence/entities/RefreshToken.js';
+import { runWithPlatformDatabaseCapability } from '@enterpriseglue/shared/services/platform-database-context.js';
 import { Tenant } from '@enterpriseglue/shared/infrastructure/persistence/entities/Tenant.js';
 import { logAudit } from '@enterpriseglue/shared/services/audit.js';
 import {
@@ -118,6 +124,8 @@ function tenancyCapabilities(includeShardIdentity: boolean) {
     databaseIsolation: config.tenancyMode === 'pooled' ? 'postgres_rls' : 'application',
     customDomainsEnabled: config.tenancyMode === 'pooled',
     organizationDiscoveryEnabled: config.tenancyMode === 'pooled',
+    documentationAccessEnabled: isDocumentationAccessEnabled(),
+    cloudPlatformAdminMfaRequired: config.cloudPlatformAdminMfaRequired,
     signedPlacementAssertionsEnabled: placementAssertionVersions.length > 0,
     placementAssertionVersions,
     placementV2Required: config.tenancyCloudRequired,
@@ -156,6 +164,16 @@ function requireTenantReleaseController(req: { headers: Record<string, unknown> 
 router.get('/api/workloads/tenancy/capabilities', workloadScope, (_req, res) => {
   res.json(tenancyCapabilities(true));
 });
+
+router.post('/api/workloads/cloud/organization-notifications', requireTenantReleaseController,
+  validateBody(CloudOrganizationNotificationSchema), asyncHandler(async (req, res) => {
+    if (Object.keys(req.query).length || !config.tenantPlacementReleaseId ||
+        req.get('x-enterpriseglue-release-id') !== config.tenantPlacementReleaseId) {
+      throw Errors.validation('Notification requires the exact serving Cloud release');
+    }
+    await sendCloudOrganizationNotification(req.body);
+    res.status(204).end();
+  }));
 
 router.post('/api/workloads/tenants', workloadScope, validateBody(TenantWorkloadCreateRequestSchema), asyncHandler(async (req, res) => {
   const idempotencyKey = requiredHeader(req, 'idempotency-key');
@@ -435,9 +453,46 @@ router.post('/api/auth/tenant-discovery/exchange', identityFlowLimiter, validate
   }));
 }));
 
+router.get('/api/auth/work-domain-organizations', requireCloudAccountOrTenantAuth, asyncHandler(async (req, res) => {
+  if (req.user!.recovery) throw Errors.forbidden('Sign in with your work account.');
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(await tenantService.domainMembershipOptions(req.user!.userId));
+}));
+
+router.post('/api/auth/work-domain-organizations', requireCloudAccountOrTenantAuth,
+  validateBody(z.object({ tenantSlug: z.string().min(1).max(63), automatic: z.boolean().optional() }).strict()), asyncHandler(async (req, res) => {
+    if (req.user!.recovery) throw Errors.forbidden('Sign in with your work account.');
+    res.json(await tenantService.joinByWorkDomain(req.user!.userId, req.body.tenantSlug, undefined, req.body.automatic));
+  }));
+
 router.get('/api/auth/my-tenants', requireCloudAccountOrTenantAuth, asyncHandler(async (req, res) => {
-  const memberships = await tenantService.listForUser(req.user!.userId);
-  res.json(z.array(NativeTenantMembershipSchema).parse(memberships));
+  res.setHeader('Cache-Control', 'no-store');
+  const userId = req.user!.userId;
+  const memberships = await tenantService.listForUser(userId);
+  if (req.query.includeSelectionHints !== 'true' || memberships.length < 2) {
+    res.json(z.array(NativeTenantMembershipSchema).parse(memberships));
+    return;
+  }
+  const dataSource = await getDataSource();
+  const activeIds = memberships.filter((membership) => membership.tenantStatus === 'active').map((membership) => membership.tenantId);
+  const [user, latest] = await runWithPlatformDatabaseCapability({ kind: 'authenticated-account', userId }, () =>
+    Promise.all([
+      dataSource.getRepository(User).findOneBy({ id: userId, isActive: true }),
+      activeIds.length ? dataSource.getRepository(RefreshToken).findOne({
+        where: { userId, tenantId: In(activeIds) },
+        select: ['tenantId'],
+        order: { createdAt: 'DESC', id: 'DESC' },
+      }) : null,
+    ]),
+  );
+  const domain = user?.isEmailVerified ? user.email.slice(user.email.lastIndexOf('@') + 1) : null;
+  const matches = domain ? await tenantService.findByDiscoveryDomain(domain) : [];
+  const domainTenant = matches.length === 1 ? matches[0].id : null;
+  res.json(z.array(NativeTenantMembershipSchema).parse(memberships.map((membership) => ({
+    ...membership,
+    verifiedDomain: membership.tenantId === domainTenant,
+    lastUsed: membership.tenantId === latest?.tenantId,
+  }))));
 }));
 
 router.post('/api/auth/switch-tenant', requireCloudAccountOrTenantAuth, validateBody(z.object({ tenantSlug: z.string().min(1).max(63) })), asyncHandler(async (req, res) => {
@@ -481,9 +536,10 @@ router.post('/api/platform/cloud-identity', requireCloudAccountOrTenantAuth, val
   if (action === 'platform.tenants.self_create' && !config.cloudAccountIdentityEnabled) {
     throw Errors.notFound('Cloud account onboarding');
   }
+  const requester = req.body.includeRequester === true ? await platformCloudIdentityService.organizationRequester(req.user!) : undefined;
   res.setHeader('cache-control', 'no-store');
   res.json(PlatformCloudIdentityResponseSchema.parse({
-    ...platformCloudIdentityService.issue({ userId: req.user!.userId, shardId, action }),
+    ...platformCloudIdentityService.issue({ userId: req.user!.userId, shardId, action, ...(requester ? { requester } : {}) }),
     action,
   }));
 }));
@@ -529,6 +585,20 @@ router.put('/api/t/:tenantSlug/tenant/login-policy', ...tenantScope, requireActi
     req.user!.userId,
   )));
 }));
+
+router.post('/api/t/:tenantSlug/tenant/login-policy/recover', ...tenantScope,
+  requireAction('platform.tenants.manage', { resourceResolver: 'platform.self' }), asyncHandler(async (req, res) => {
+    if (!config.tenancyCloudRequired) throw Errors.notFound('Company SSO recovery');
+    if (req.user!.recovery !== 'platform_administrator') throw Errors.forbidden('Use platform administrator recovery to reset the sign-in policy');
+    const tenantId = req.tenant!.tenantId;
+    const previous = await tenantLoginPolicyService.get(tenantId);
+    const policy = await tenantLoginPolicyService.upsert(tenantId, {
+      localPasswordMode: 'auto', providerSelectionMode: previous?.providerSelectionMode ?? 'chooser',
+    }, req.user!.userId);
+    await logAudit({ tenantId, userId: req.user!.userId, action: 'identity.tenant.login_policy.recover',
+      resourceType: 'tenant', resourceId: tenantId, details: { previousLocalPasswordMode: previous?.localPasswordMode ?? null } });
+    res.json(TenantLoginPolicySchema.parse(policy));
+  }));
 
 router.get('/api/t/:tenantSlug/tenant/domains', ...tenantScope, requireAction('tenant.settings.manage'), asyncHandler(async (req, res) => {
   res.json(z.array(TenantDomainSchema).parse(await tenantService.listDomains(req.tenant!.tenantId)));
@@ -580,6 +650,32 @@ router.delete('/api/t/:tenantSlug/tenant/discovery-domains/:domainId', ...tenant
   await tenantService.disableDiscoveryDomain(req.tenant!.tenantId, z.string().min(1).parse(req.params.domainId));
   res.status(204).end();
 }));
+
+router.put('/api/t/:tenantSlug/tenant/discovery-domains/:domainId/membership', ...tenantScope, requireAction('tenant.members.manage'),
+  validateBody(z.object({ autoAcceptMembers: z.boolean() }).strict()), asyncHandler(async (req, res) => {
+    await tenantService.setDomainMembershipPolicy(req.tenant!.tenantId, z.string().min(1).parse(req.params.domainId), req.body.autoAcceptMembers);
+    await logAudit({ tenantId: req.tenant!.tenantId, userId: req.user!.userId, action: 'tenant.domain.membership_policy',
+      resourceType: 'discovery_domain', resourceId: String(req.params.domainId), details: { autoAcceptMembers: req.body.autoAcceptMembers } });
+    res.status(204).end();
+  }));
+
+router.get('/api/t/:tenantSlug/tenant/membership-requests', ...tenantScope, requireAction('tenant.members.manage'), asyncHandler(async (req, res) => {
+  res.json(await tenantService.pendingDomainMemberships(req.tenant!.tenantId));
+}));
+
+router.post('/api/t/:tenantSlug/tenant/membership-requests/:userId', ...tenantScope, requireAction('tenant.members.manage'),
+  validateBody(z.object({ decision: z.enum(['approve', 'decline']) }).strict()), asyncHandler(async (req, res) => {
+    const userId = z.string().min(1).parse(req.params.userId);
+    if (req.body.decision === 'approve') await tenantService.joinByWorkDomain(userId, req.tenant!.tenantSlug, req.user!.userId);
+    else await tenantService.declineDomainMembership(req.tenant!.tenantId, userId);
+    // The durable decision commits before contacting the provider. A second
+    // decision fails the pending-state check and cannot send another message.
+    const received = await sendMembershipDecisionEmail(req.tenant!.tenantId, userId, req.body.decision).catch(() => false);
+    const notification = received ? 'submitted' : 'unconfirmed';
+    await logAudit({ tenantId: req.tenant!.tenantId, userId: req.user!.userId, action: 'tenant.domain.membership_decided',
+      resourceType: 'user', resourceId: userId, details: { decision: req.body.decision, notification } });
+    res.json({ notification });
+  }));
 
 router.get('/api/t/:tenantSlug/tenant/members', ...tenantScope, requireAction('tenant.members.manage'), asyncHandler(async (req, res) => {
   res.json(z.array(TenantMemberSchema).parse(await tenantService.listMembers(req.tenant!.tenantId)));

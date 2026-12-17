@@ -217,6 +217,8 @@ vi.mock('@enterpriseglue/shared/services/platform-admin/index.js', () => ({
     createCustomRole: vi.fn().mockResolvedValue({ id: '00000000-0000-4000-8000-000000000010' }),
     updateCustomRole: vi.fn().mockResolvedValue(undefined),
     archiveCustomRole: vi.fn().mockResolvedValue(undefined),
+    getEngineAccessDirectory: vi.fn().mockResolvedValue({}),
+    updateEngineDirectRoles: vi.fn().mockResolvedValue(undefined),
     listRoleAssignments: vi.fn().mockResolvedValue([{ id: '00000000-0000-4000-8000-000000000020', userId: '00000000-0000-4000-8000-000000000001', roleId: 'system.engine.operator', roleName: 'Engine Operator', resourceType: 'engine', resourceId: 'engine-1', source: 'manual' }]),
     assignRole: vi.fn().mockResolvedValue({ id: '00000000-0000-4000-8000-000000000020' }),
     removeRoleAssignment: vi.fn().mockResolvedValue(undefined),
@@ -975,6 +977,59 @@ describe('platform-admin authz routes', () => {
       }),
     ]));
     expect(permissionService.createCustomRole).not.toHaveBeenCalled();
+  });
+
+  it('checks read scope and returns governance-only data for a settings administrator', async () => {
+    sharedPermissionServiceMock.hasPermission.mockResolvedValue(false);
+    expect((await request(app).get('/api/authz/engines/engine-1/access')).status).toBe(403);
+    expect(permissionService.getEngineAccessDirectory).not.toHaveBeenCalled();
+    sharedPermissionServiceMock.hasPermission.mockImplementation(
+      async (permission) => permission === 'platform:settings:manage',
+    );
+    expect((await request(app).get('/api/authz/engines/engine-1/access')).status).toBe(200);
+    expect(permissionService.getEngineAccessDirectory).toHaveBeenCalledWith(
+      'engine-1',
+      'tenant-default',
+      expect.objectContaining({ governanceOnly: true, viewGroups: false, viewAudit: false }),
+    );
+  });
+
+  it('checks manual authority and the selected engine before changing direct roles', async () => {
+    const body = {
+      principalType: 'user',
+      principalId: 'person',
+      expected: [],
+      roleIds: ['system.engine.operator'],
+    };
+    const save = () => request(app).put('/api/authz/engines/engine-1/direct-roles').send(body);
+    sharedPermissionServiceMock.hasPermission.mockResolvedValue(false);
+    expect((await save()).status).toBe(403);
+    sharedPermissionServiceMock.hasPermission.mockImplementation(
+      async (permission, context) =>
+        permission === 'engine:members:manage' && context.resourceId === 'engine-1',
+    );
+    accessAuthorityDecisionMock.mockResolvedValue({
+      domain: 'engine',
+      mode: 'sso_managed',
+      manualMutationsAllowed: false,
+      reason: 'Managed by SSO',
+    });
+    expect((await save()).status).toBe(403);
+    expect(permissionService.updateEngineDirectRoles).not.toHaveBeenCalled();
+    accessAuthorityDecisionMock.mockResolvedValue({
+      domain: 'engine',
+      mode: 'manual',
+      manualMutationsAllowed: true,
+      reason: null,
+    });
+    expect((await save()).status).toBe(200);
+    expect(permissionService.updateEngineDirectRoles).toHaveBeenCalledWith(
+      'engine-1',
+      'tenant-default',
+      expect.any(String),
+      false,
+      body,
+    );
   });
 
   it('assigns and removes manual roles', async () => {

@@ -20,12 +20,16 @@ export interface SsoState {
 
 export interface AccountLinkContext {
   userId: string;
-  tenantId: string;
+  // Explicit null is reserved for an authenticated account with no tenant.
+  tenantId: string | null;
   authSessionVersion: number;
   sessionId: string;
+  subjectConstraint?: string;
 }
 
-function accountLinkProviderScopeMatches(accountLinkTenantId: string, providerTenantId?: string | null): boolean {
+function accountLinkProviderScopeMatches(accountLinkTenantId: string | null, providerTenantId?: string | null): boolean {
+  if (accountLinkTenantId === null) return !providerTenantId && config.tenancyMode === 'pooled'
+    && config.tenancyCloudRequired && config.cloudAccountIdentityEnabled;
   if (providerTenantId) return accountLinkTenantId === providerTenantId;
   return config.tenancyMode === 'pooled' && config.cloudAccountIdentityEnabled;
 }
@@ -54,15 +58,22 @@ export function parseAccountLinkContext(value: unknown): AccountLinkContext | nu
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const context = value as Record<string, unknown>;
   const keys = ['userId', 'tenantId', 'authSessionVersion', 'sessionId'];
+  if (Object.prototype.hasOwnProperty.call(context, 'subjectConstraint')) {
+    if (context.tenantId !== null || typeof context.subjectConstraint !== 'string'
+      || !/^\d{13}\.[a-f0-9]{64}$/.test(context.subjectConstraint)) return null;
+    keys.push('subjectConstraint');
+  }
   if (Object.keys(context).length !== keys.length || !keys.every((key) => Object.prototype.hasOwnProperty.call(context, key))) return null;
-  if (!['userId', 'tenantId'].every((key) => typeof context[key] === 'string' && PROVIDER_ID_PATTERN.test(context[key] as string))
+  if (typeof context.userId !== 'string' || !PROVIDER_ID_PATTERN.test(context.userId)
+    || (context.tenantId !== null && (typeof context.tenantId !== 'string' || !PROVIDER_ID_PATTERN.test(context.tenantId)))
     || !Number.isInteger(context.authSessionVersion) || Number(context.authSessionVersion) < 0
     || typeof context.sessionId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(context.sessionId)) return null;
   return {
     userId: context.userId as string,
-    tenantId: context.tenantId as string,
+    tenantId: context.tenantId,
     authSessionVersion: Number(context.authSessionVersion),
     sessionId: context.sessionId,
+    ...(typeof context.subjectConstraint === 'string' ? {subjectConstraint: context.subjectConstraint} : {}),
   };
 }
 
@@ -123,6 +134,7 @@ export function buildSsoState(
   const tenantSlug = verifiedEnrollment?.tenantSlug || sanitizeTenantSlug(req.params?.tenantSlug)
     || sanitizeTenantSlug(req.query.tenantSlug)
     || sanitizeTenantSlug(req.tenant?.tenantSlug);
+  if (verifiedAccountLink?.tenantId === null && (tenantSlug || req.query.returnTo !== undefined)) throw new Error('Invalid account link destination');
   const returnTo = sanitizeReturnTo(req.query.returnTo, tenantSlug);
   const payload: SsoState = {
     ...(identityProvider?.ssoConnectionVersion ? {ssoConnectionVersion:identityProvider.ssoConnectionVersion}:{}),
@@ -184,7 +196,8 @@ export function parseSsoState(rawState: unknown): SsoState | null {
     const hasAccountLink = Object.prototype.hasOwnProperty.call(parsed, 'accountLink');
     const accountLink = hasAccountLink ? parseAccountLinkContext(parsed.accountLink) : undefined;
     if (hasAccountLink && (!accountLink || hasEnrollment || !providerId || !identityProviderKey
-      || !accountLinkProviderScopeMatches(accountLink.tenantId, identityProviderTenantId) || !tenantSlug)) return null;
+      || !accountLinkProviderScopeMatches(accountLink.tenantId, identityProviderTenantId)
+      || (accountLink.tenantId === null ? Boolean(parsed.tenantSlug || parsed.returnTo || samlRequestId) : !tenantSlug))) return null;
     return {
       ...(typeof parsed.ssoConnectionVersion==='string'&&/^[a-f0-9]{64}$/.test(parsed.ssoConnectionVersion)?{ssoConnectionVersion:parsed.ssoConnectionVersion}:{}),
       timestamp: parsed.timestamp,

@@ -1,5 +1,6 @@
 import { Router, Request, Response, type RequestHandler } from 'express'
 import { z } from 'zod'
+import { pageProcessInstances } from './process-instance-page.js'
 import {
   listProcessDefinitions,
   getProcessDefinitionById,
@@ -51,6 +52,9 @@ import {
   ProcessInstanceExternalTaskListSchema,
   ProcessInstanceDetailSchema,
   ProcessInstanceCollectionQueryParamsSchema,
+  type ProcessInstance,
+  type ProcessInstanceCollectionQueryParams,
+  ProcessInstancePageSchema,
   ProcessInstanceRetryRequestSchema,
   ProcessInstanceSchema,
   ProcessDefXmlSchema,
@@ -220,23 +224,28 @@ r.get('/mission-control-api/process-instances', requireRuntimeCollectionAction('
     const requestedKey = typeof req.query.processDefinitionKey === 'string' ? req.query.processDefinitionKey : null
     const visibleKeys = keys ? keys.filter((key) => !requestedKey || key === requestedKey) : null
     const query = visibleKeys ? getBoundedRuntimeResourceQuery(req.query) : req.query
-    const data = visibleKeys
+    const paged = req.query.includeTotal === 'true' || req.query.firstResult !== undefined ||
+      req.query.maxResults !== undefined || req.query.search !== undefined || req.query.sortOrder !== undefined
+    const redact = (rows: ProcessInstance[]) => piiRedactionService.redactPayload(req, rows, 'processDetails')
+    const page = paged ? await pageProcessInstances(engineId, req.query as ProcessInstanceCollectionQueryParams,
+      visibleKeys, scopes, redact) : null
+    const rows = page ? page.items : await redact(visibleKeys
       ? (await Promise.all(visibleKeys.map(async (processDefinitionKey) => filterRuntimeItemsByProcessDefinitionKeys(
         engineId,
         await listProcessInstancesDetailed(engineId, { ...withAuthorizedRuntimeTenantQuery(query, scopes, processDefinitionKey), processDefinitionKey }),
         [processDefinitionKey],
         scopes,
       )))).flat()
-      : await listProcessInstancesDetailed(engineId, query as any)
-    const redacted = await piiRedactionService.redactPayload(req, data, 'processDetails')
-    if (req.query.includeActionDecisions !== 'true') return res.json(z.array(ProcessInstanceSchema).parse(redacted))
-    res.json(z.array(ProcessInstanceSchema).parse(await addRuntimeProcessInstanceActionDecisions({
+      : await listProcessInstancesDetailed(engineId, query))
+    const items = req.query.includeActionDecisions === 'true' ? await addRuntimeProcessInstanceActionDecisions({
       userId: req.user!.userId,
       tenantId: req.tenant?.tenantId || null,
       engineId,
       runtimeAccessScope: (req as Request & { runtimeAccessScope?: 'engine_wide' | 'resource_aware' }).runtimeAccessScope || 'engine_wide',
-      rows: redacted,
-    })))
+      rows,
+    }) : rows
+    if (page && req.query.includeTotal === 'true') return res.json(ProcessInstancePageSchema.parse({ items, total: page.total }))
+    res.json(z.array(ProcessInstanceSchema).parse(items))
   } catch (e: any) {
     if (e?.statusCode) throw e
     throw Errors.internal(e?.message || 'Failed to load process instances')

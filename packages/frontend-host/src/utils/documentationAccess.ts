@@ -1,6 +1,11 @@
+import { accountEntry } from '../enterprise/accountEntry';
 const storageKey = 'enterpriseglue.documentation.browser-request';
 const lifetime = 15 * 60 * 1000;
-type DocumentationRequest = { state: string; challenge: string; createdAt: number };
+// Display hints only. The gateway holds the destination and verifier.
+type DocumentationRequest = { state: string; challenge: string; createdAt: number; guide?: string };
+export function documentationTitle(request: DocumentationRequest | null) {
+  return accountEntry()?.guides[request?.guide ?? ''];
+}
 const valid = (value: unknown): value is DocumentationRequest => {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as DocumentationRequest;
@@ -11,7 +16,8 @@ export function getDocumentationRequest(search: string): DocumentationRequest | 
   try {
     const query = new URLSearchParams(search);
     if (query.has('state') || query.has('challenge')) {
-      const next = { state: query.get('state'), challenge: query.get('challenge'), createdAt: Date.now() };
+      const hint = query.get('guide') ?? '';
+      const next = { ...(accountEntry()?.guides[hint] ? { guide: hint } : {}), state: query.get('state'), challenge: query.get('challenge'), createdAt: Date.now() };
       if (!valid(next)) return null;
       sessionStorage.setItem(storageKey, JSON.stringify(next));
       return next;
@@ -20,12 +26,30 @@ export function getDocumentationRequest(search: string): DocumentationRequest | 
     return valid(saved) ? saved : null;
   } catch { return null; }
 }
+// The gateway retains the PKCE verifier in its own HttpOnly cookie. This copy
+// contains only the public challenge and navigation state for a new mail tab.
+export function restoreDocumentationRequest(value: unknown) {
+  if (valid(value)) sessionStorage.setItem(storageKey, JSON.stringify(value));
+}
+
 export function clearDocumentationRequest(): void {
   try { sessionStorage.removeItem(storageKey); } catch { /* No authority is stored in browser storage. */ }
 }
 export function isDocumentationIntent(search: string): boolean {
   return new URLSearchParams(search).get('intent') === 'documentation';
 }
-export function accountDestination(documentation: boolean, registration = false): string {
-  return documentation ? '/documentation/access' : registration ? '/cloud/onboarding' : '/login';
+export function accountDestination(documentation: boolean): string {
+  return documentation ? '/documentation/access' : '/login';
+}
+
+export function configuredDocumentationOrigin(value: string): string {
+  const origin = new URL(value);
+  if (origin.protocol !== 'https:' || origin.pathname !== '/' || origin.username || origin.password || origin.search || origin.hash) {
+    throw new Error('Invalid documentation origin');
+  }
+  return origin.origin;
+}
+
+export function documentationAccountLink(origin: string): string {
+  return new URL('/?account=1', origin).href;
 }

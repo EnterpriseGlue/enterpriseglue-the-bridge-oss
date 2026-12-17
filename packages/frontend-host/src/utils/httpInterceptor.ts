@@ -10,8 +10,7 @@
 
 import { USER_KEY } from '../constants/storageKeys.js';
 import { getErrorMessageFromResponse } from '../shared/api/apiErrorUtils.js';
-import { config } from '../config.js';
-import { apiFetch } from './apiFetch.js';
+import { apiFetch, applyApiBaseUrl } from './apiFetch.js';
 import { getTenancyCapabilities } from '../services/tenancy.js';
 import { getPublicAuthRoutePolicy } from './publicAuthRoute.js';
 import { advanceBrowserSessionRevision, getBrowserSessionRevision, BrowserSessionChangedError } from './browserSession.js';
@@ -75,10 +74,13 @@ function isTenantScopedUrl(url: string): boolean {
     return false;
   }
 
-  // Provider administration is platform-scoped on the root settings page in
-  // single mode and tenant-scoped only from a canonical tenant route.
-  if (isIdentityProviderAdminUrl(url) && !window.location.pathname.match(/^\/t\/[^/]+(?:\/|$)/)) {
-    return false;
+  // Single-mode platform settings are also mounted under /t/default.
+  // Never infer platform scope from the slug alone on a pooled installation.
+  if (isIdentityProviderAdminUrl(url)) {
+    const path = window.location.pathname;
+    if (!/^\/t\/[^/]+(?:\/|$)/.test(path)) return false;
+    if (getTenancyCapabilities().mode === 'single'
+      && /^\/t\/default\/admin\/settings(?:\/|$)/.test(path)) return false;
   }
 
   // Check if it's a tenant-scoped API
@@ -102,13 +104,6 @@ function addTenantPrefix(url: string): string {
     return `/api/t/${encodeURIComponent(tenantSlug)}${url.slice('/api'.length)}`;
   }
   return `/t/${encodeURIComponent(tenantSlug)}${url}`;
-}
-
-function applyApiBaseUrl(url: string): string {
-  if (!config.apiBaseUrl) return url;
-  if (/^https?:\/\//.test(url)) return url;
-  const base = config.apiBaseUrl.replace(/\/$/, '');
-  return `${base}${url.startsWith('/') ? '' : '/'}${url}`;
 }
 
 function getTenantLoginPath(pathname: string): string {
@@ -226,7 +221,9 @@ export async function interceptedFetch(
     const outcome = await pendingRefresh.promise;
     assertCurrent();
     if (outcome === 'unauthorized') {
-      handleAuthFailure();
+      // Session probes are owned by AuthProvider. Let the router keep the
+      // requested path so sign-in can return to a member's deep link.
+      if (prefixedUrl !== `${API_BASE_URL}/auth/me`) handleAuthFailure();
     } else if (outcome === 'refreshed') {
       const headers = new Headers(getAuthHeaders());
       new Headers(fetchOptions.headers).forEach((value, name) => headers.set(name, value));

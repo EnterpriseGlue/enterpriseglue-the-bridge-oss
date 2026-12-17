@@ -2,7 +2,7 @@ import { ssoConnectionService } from '@enterpriseglue/shared/services/platform-a
 import { rotateXsrfToken } from '../../../utils/xsrf.js';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { apiLimiter } from '@enterpriseglue/shared/middleware/rateLimiter.js';
 import { authLimiter } from '@enterpriseglue/shared/middleware/rateLimiter.js';
 import { identityFlowLimiter } from '@enterpriseglue/shared/middleware/rateLimiter.js';
@@ -10,15 +10,17 @@ import { AppError, asyncHandler, Errors } from '@enterpriseglue/shared/middlewar
 import { validateBody } from '@enterpriseglue/shared/middleware/validate.js';
 import { enforceParsedPayloadLimit } from '@enterpriseglue/shared/middleware/requestSizeLimit.js';
 import { resolveTenantContext } from '@enterpriseglue/shared/middleware/tenant.js';
-import { optionalAuth, requireAuth, requireOnboarding } from '@enterpriseglue/shared/middleware/auth.js';
+import { optionalAuth, requireAuth, requireCloudAccountOrTenantAuth, requireRecentAccountAuth, requireOnboarding } from '@enterpriseglue/shared/middleware/auth.js';
 import type { InvitationEnrollmentContext } from '@enterpriseglue/shared/services/invitations.js';
 import { identityProviderService } from '@enterpriseglue/shared/services/platform-admin/IdentityProviderService.js';
 import { runWithPlatformDatabaseCapability } from '@enterpriseglue/shared/services/platform-database-context.js';
+import { lockIdentityProviderConfiguration } from '@enterpriseglue/shared/services/platform-admin/lock-identity-provider-configuration.js';
 import { loginMethodService } from '@enterpriseglue/shared/services/platform-admin/LoginMethodService.js';
-import { genericOidcService } from '@enterpriseglue/shared/services/platform-admin/GenericOidcService.js';
+import { genericOidcService, isMicrosoftTenantIndependentOidcIssuer } from '@enterpriseglue/shared/services/platform-admin/GenericOidcService.js';
 import { genericSamlService } from '@enterpriseglue/shared/services/platform-admin/GenericSamlService.js';
 import { samlAssertionReplayService } from '@enterpriseglue/shared/services/platform-admin/SamlAssertionReplayService.js';
 import { IdentityProviderAccountLinkRequiredError, identityProviderProvisioningService } from '@enterpriseglue/shared/services/platform-admin/IdentityProviderProvisioningService.js';
+import { CloudAdministratorMfaRequiredError } from '@enterpriseglue/shared/services/platform-admin/requireCloudAdministratorMfa.js';
 import { authSessionService, type IssuedAuthSession, type IssueAuthSessionInput } from '@enterpriseglue/shared/services/AuthSessionService.js';
 import { tenantService } from '@enterpriseglue/shared/services/platform-admin/TenantService.js';
 import { directLdapIdentityService } from '@enterpriseglue/shared/services/platform-admin/DirectLdapIdentityService.js';
@@ -29,14 +31,19 @@ import { config, shouldUseSecureCookies } from '@enterpriseglue/shared/config/in
 import { createAuthenticatedSessionContext } from '@enterpriseglue/shared/utils/session-identity.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { RefreshToken } from '@enterpriseglue/shared/infrastructure/persistence/entities/RefreshToken.js';
-import { In, IsNull, type FindOptionsWhere } from 'typeorm';
+import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
+import { CloudPasskey } from '@enterpriseglue/shared/infrastructure/persistence/entities/CloudPasskey.js';
+import { isCloudEmailLinkAccount } from '@enterpriseglue/shared/services/platform-admin/PlatformAdministratorMembershipService.js';
+import { In, IsNull, MoreThan, type FindOptionsWhere } from 'typeorm';
 import { verifyFederatedLogoutState } from '@enterpriseglue/shared/utils/samlRelayState.js';
 import { getActivePlatformAdministratorUserIds } from '@enterpriseglue/shared/services/platform-admin/PlatformAdministratorMembershipService.js';
 import { AuthenticatedIdentityProviderLinksSchema, AuthenticatedSessionLoginResponseSchema } from '@enterpriseglue/shared/schemas/auth/session.js';
+import { CloudMicrosoftEmailConflictSchema, CloudMicrosoftEmailCompleteSchema, CloudMicrosoftEmailDestinationSchema, CloudMicrosoftEmailRequestSchema } from '@enterpriseglue/shared/schemas/auth/cloud-microsoft-email.js';
 import { PublicLoginMethodsResponseSchema } from '@enterpriseglue/shared/schemas/platform-admin/authz.js';
 import { recordLoginExperienceMetric, type LoginExperienceMethod } from '@enterpriseglue/shared/auth/login-experience-metrics.js';
 import { runWithTenantDatabaseContext } from '@enterpriseglue/shared/services/tenant-database-context.js';
 import { buildSignedOidcState, buildSignedSamlState, createSamlRequestId, getSsoRedirectUrl, parseSignedOidcState, parseSignedSamlState, parseInvitationEnrollmentContext, type AccountLinkContext, type SsoState } from './sso-state.js';
+import { beginMicrosoftEmailProof, consumeMicrosoftEmailProof, microsoftProviderRevision, requestMicrosoftEmailProof, verifyMicrosoftEmailProof } from './cloud-microsoft-email-proof.js';
 
 const router = Router();
 const stateCookie = 'identity_oidc_state';
@@ -80,13 +87,13 @@ async function revokeFederatedSessions(provider: IdentityProvider, input: { subj
   return (await getDataSource()).transaction(async (manager) => {
     // Match issuance's provider -> session lock order. A bulk token UPDATE
     // alone can miss a switched child inserted after its statement snapshot.
-    const claim = await manager.getRepository(IdentityProvider).update({
+    const providerMatches = await lockIdentityProviderConfiguration(manager, {
       id: provider.id, isEnabled: true, authenticationMode: 'direct',
       updatedAt: Number(provider.updatedAt), protocol: provider.protocol,
       directoryTenantId: provider.directoryTenantId?.trim() || IsNull(),
       configurationJson: provider.configurationJson,
-    }, { isEnabled: true });
-    if (claim.affected !== 1) throw Errors.unauthorized('Identity provider changed while logout was in progress');
+    });
+    if (!providerMatches) throw Errors.unauthorized('Identity provider changed while logout was in progress');
     const result = await manager.getRepository(RefreshToken).update(where, { revokedAt: Date.now() });
     return result.affected || 0;
   });
@@ -164,6 +171,12 @@ async function runInSsoCallbackTenantContext<T>(
   if (routeTenantSlug && routeTenantSlug !== state.tenantSlug) {
     throw Errors.unauthorized('Identity provider callback tenant does not match the signed login state');
   }
+  if (state.accountLink?.tenantId === null) {
+    if (!isAccountSession(req) || state.tenantSlug || state.identityProviderTenantId) {
+      throw Errors.unauthorized('A verified account session is required');
+    }
+    return callback();
+  }
   if (state.accountLink) {
     if (!state.tenantSlug) throw Errors.unauthorized('Account-link tenant state is incomplete');
     const tenant = await tenantService.getById(state.accountLink.tenantId);
@@ -220,6 +233,7 @@ async function startOidcLogin(
   enrollment?: InvitationEnrollmentContext,
   accountLink?: AccountLinkContext,
 ): Promise<void> {
+  res.setHeader('Cache-Control', 'no-store');
   requireDirectOidc(provider);
   const network = await ssoConnectionService.resolve(provider.tenantId);
   const state = buildSignedOidcState(req, provider.id, { key: provider.key, tenantId: provider.tenantId, ssoConnectionVersion:network.version }, enrollment, accountLink);
@@ -236,10 +250,19 @@ async function startOidcLogin(
   };
   res.cookie(stateCookie, state, cookieOptions);
   res.cookie(verifierCookie, request.codeVerifier, cookieOptions);
+  if (accountLink?.tenantId === null) {
+    const target = new URL(request.url);
+    if (target.protocol !== 'https:' || target.username || target.password) throw Errors.forbidden('Invalid provider authorization URL');
+    target.searchParams.set('prompt', 'select_account');
+    target.searchParams.set('max_age', '0');
+    res.json({ authorizationUrl: target.href });
+    return;
+  }
   res.redirect(request.url);
 }
 
 async function startSamlLogin(req: Request, res: Response, provider: IdentityProvider, enrollment?: InvitationEnrollmentContext): Promise<void> {
+  res.setHeader('Cache-Control', 'no-store');
   requireDirectSaml(provider);
   const requestId = createSamlRequestId();
   const relayState = buildSignedSamlState(req, provider.id, { key: provider.key, tenantId: provider.tenantId }, requestId, enrollment);
@@ -273,6 +296,7 @@ async function setProviderSession(
   provider: IdentityProvider,
   evidence: {
     mfaVerified: boolean;
+    cloudAdministratorMfaVerified?: boolean;
     subjectId: string;
     sessionId?: string | null;
     nameIdFormat?: string | null;
@@ -302,6 +326,7 @@ async function setProviderSession(
       ? { sessionClass: 'cloud_account' as const }
       : {}),
     mfaVerified: evidence.mfaVerified,
+    ...(evidence.cloudAdministratorMfaVerified ? { cloudAdministratorMfaVerified: true } : {}),
     federationSession: {
       subjectId: evidence.subjectId,
       sessionId: evidence.sessionId,
@@ -423,7 +448,7 @@ router.get('/api/auth/cloud-signup/providers', apiLimiter, identityFlowLimiter, 
 router.get('/api/auth/cloud-signup/providers/:providerId/start', apiLimiter, identityFlowLimiter, asyncHandler(async (req: Request, res: Response) => {
   if (!config.cloudAccountIdentityEnabled) throw Errors.notFound('Cloud signup');
   if (Object.keys(req.query).join(',') !== 'returnTo'
-    || (req.query.returnTo !== '/cloud/onboarding' && req.query.returnTo !== '/login' && req.query.returnTo !== '/documentation/access')) {
+    || !CloudMicrosoftEmailDestinationSchema.safeParse(req.query.returnTo).success) {
     throw Errors.validation('Cloud account return path is invalid');
   }
   const provider = await identityProviderService.getDirectLoginProviderById(String(req.params.providerId || ''), null);
@@ -450,26 +475,78 @@ async function loginProviderById(req: Request, res: Response): Promise<void> {
   await authenticateMeasuredDirectLdap(req, res, provider);
 }
 
-router.get('/api/auth/me/identity-providers', apiLimiter, requireAuth, asyncHandler(async (req: Request, res: Response) => {
+// A conflict can only restrict a subsequent, explicitly confirmed connection.
+// This digest is never accepted as authentication or proof of email ownership.
+const constraintCookie = 'identity_link_constraint';
+const constraintOptions = () => ({ path: '/api/auth/me/identity-providers/', httpOnly: true,
+  secure: shouldUseSecureCookies(), sameSite: 'lax' as const });
+function subjectConstraint(expires: number, providerId: string, subject: string, directory: string, email: string) {
+  const value = JSON.stringify(['account-link-v1', expires, providerId, subject, directory, email.trim().toLowerCase()]);
+  return String(expires) + '.' + createHmac('sha256', config.jwtSecret).update(value).digest('hex');
+}
+function rememberConflict(res: Response, providerId: string, subject: string, directory: string, email: string) {
+  const maxAge = 15 * 60_000;
+  res.cookie(constraintCookie, encodeURIComponent(providerId) + ':' +
+    subjectConstraint(Date.now() + maxAge, providerId, subject, directory, email), { ...constraintOptions(), maxAge });
+}
+
+function isAccountSession(req: Request): boolean {
+  return config.tenancyMode === 'pooled' && config.tenancyCloudRequired && config.cloudAccountIdentityEnabled
+    && req.user?.sessionClass === 'cloud_account' && !!req.user.sessionId && !req.user.tenantId && !req.tenant;
+}
+
+router.post('/api/auth/me/identity-providers/:providerId/link', apiLimiter, identityFlowLimiter,
+  requireRecentAccountAuth, asyncHandler(async (req: Request, res: Response) => {
+    if (!isAccountSession(req) || req.get('origin') !== new URL(config.frontendUrl).origin) {
+      throw Errors.forbidden('A current same-origin account session is required');
+    }
+    if (!z.strictObject({ confirm: z.literal(true) }).safeParse(req.body).success || Object.keys(req.query).length) {
+      throw Errors.validation('Explicit confirmation is required');
+    }
+    const providerId = String(req.params.providerId || '');
+    const provider = await identityProviderService.getDirectLoginProviderById(providerId, null);
+    if (!provider || provider.id !== providerId || provider.tenantId !== null || provider.protocol !== 'oidc') {
+      throw Errors.notFound('Identity provider');
+    }
+    const constraint = req.cookies?.[constraintCookie];
+    const prefix = encodeURIComponent(providerId) + ':';
+    await startOidcLogin(req, res, provider, undefined, {
+      ...(typeof constraint === 'string' && constraint.startsWith(prefix)
+        ? { subjectConstraint: constraint.slice(prefix.length) } : {}),
+      userId: req.user!.userId, tenantId: null, authSessionVersion: req.user!.authSessionVersion ?? 0,
+      sessionId: req.user!.sessionId!,
+    });
+  }));
+
+router.get('/api/auth/me/identity-providers', apiLimiter, requireCloudAccountOrTenantAuth, asyncHandler(async (req: Request, res: Response) => {
   const tenantId = req.tenant?.tenantId;
-  if (!tenantId) throw Errors.forbidden('Tenant-scoped session required');
-  const tenantProviders = await identityProviderService.listEnabledDirectLoginProviders(tenantId);
+  if (!tenantId && !isAccountSession(req)) throw Errors.forbidden('Authenticated session required');
+  const tenantProviders = tenantId ? await identityProviderService.listEnabledDirectLoginProviders(tenantId) : [];
   const platformProviders = config.tenancyMode === 'pooled' && config.cloudAccountIdentityEnabled
     ? await identityProviderService.listEnabledDirectLoginProviders(null)
     : [];
   const providers = [...new Map([...tenantProviders, ...platformProviders]
-    .filter((candidate) => candidate.protocol === 'oidc' && providerCanLinkAuthenticatedAccount(candidate, tenantId))
+    .filter((candidate) => candidate.protocol === 'oidc' && (tenantId ? providerCanLinkAuthenticatedAccount(candidate, tenantId) : candidate.tenantId === null))
     .map((candidate) => [candidate.id, candidate])).values()];
   // Tenant-scoped links are readable through the current request tenant. Global
   // account links intentionally remain outside tenant RLS and are offered as an
   // explicit reconnect action; the fresh callback is idempotent for the same
   // provider subject and fails closed if it belongs to another account.
-  const providerIds = providers.filter((candidate) => candidate.tenantId === tenantId).map((candidate) => candidate.id);
-  const linked = providerIds.length === 0 ? [] : await (await getDataSource()).getRepository(ExternalIdentity).find({
+  const providerIds = providers.filter((candidate) => !!tenantId && candidate.tenantId === tenantId).map((candidate) => candidate.id);
+  const linked = !tenantId || providerIds.length === 0 ? [] : await (await getDataSource()).getRepository(ExternalIdentity).find({
     where: { tenantId, userId: req.user!.userId, providerId: In(providerIds), status: 'active' },
     select: ['providerId'],
   });
   const linkedProviderIds = new Set(linked.map((identity) => identity.providerId));
+  // The exact active browser session can attest to its own provider. Do not
+  // broaden tenant RLS or query identities belonging to other accounts.
+  if (isAccountSession(req) && platformProviders.length) {
+    const current = await (await getDataSource()).getRepository(RefreshToken).findOneBy({
+      id: req.user!.sessionId!, userId: req.user!.userId, tenantId: IsNull(),
+      revokedAt: IsNull(), expiresAt: MoreThan(Date.now()),
+    });
+    if (current?.identityProviderId && current.providerSubjectId) linkedProviderIds.add(current.identityProviderId);
+  }
   res.json(AuthenticatedIdentityProviderLinksSchema.parse({
     providers: providers.map((candidate) => ({
       id: candidate.id,
@@ -569,7 +646,17 @@ router.get('/api/auth/identity/:key/start', apiLimiter, identityFlowLimiter, res
   await startMeasuredProviderLogin(req, res, provider);
 }));
 
+function redirectForAdministratorMfa(error: unknown, res: Response): boolean {
+  if (!(error instanceof CloudAdministratorMfaRequiredError)) return false;
+  const retry = new URL('/login', config.frontendUrl);
+  retry.searchParams.set('error', error.code);
+  retry.searchParams.set('message', error.message);
+  res.redirect(retry.toString());
+  return true;
+}
+
 async function completeOidcLogin(req: Request, res: Response): Promise<void> {
+  res.setHeader('Cache-Control', 'no-store');
   if (req.method === 'POST' && !req.is('application/x-www-form-urlencoded')) {
     throw Errors.validation('OIDC POST callback requires form-urlencoded content');
   }
@@ -577,9 +664,19 @@ async function completeOidcLogin(req: Request, res: Response): Promise<void> {
   const state = typeof callback?.state === 'string' ? callback.state : '';
   const parsed = parseSignedOidcState(state);
   const redirectRejected = typeof callback?.error === 'string';
+  let restrictConnection: (() => void) | undefined;
   const selectedProvider = { current: null as IdentityProvider | null };
   try {
-    if (redirectRejected) throw Errors.unauthorized('Identity provider authentication was rejected');
+    if (redirectRejected) {
+      if (parsed?.accountLink?.tenantId === null && state && req.cookies?.[stateCookie] === state
+        && req.user?.userId === parsed.accountLink.userId && req.user?.sessionId === parsed.accountLink.sessionId) {
+        res.clearCookie(stateCookie, {path:'/'});
+        res.clearCookie(verifierCookie, {path:'/'});
+        res.redirect(new URL('/documentation/access?view=account&linkError=1', config.frontendUrl).href);
+        return;
+      }
+      throw Errors.unauthorized('Identity provider authentication was rejected');
+    }
     if (typeof callback?.code !== 'string') throw Errors.validation('Missing authorization code');
     if (!state || req.cookies?.[stateCookie] !== state) throw Errors.unauthorized('Invalid identity provider state');
     const verifier = typeof req.cookies?.[verifierCookie] === 'string' ? req.cookies[verifierCookie] : '';
@@ -596,8 +693,9 @@ async function completeOidcLogin(req: Request, res: Response): Promise<void> {
         || req.user.userId !== parsed.accountLink.userId
         || (req.user.authSessionVersion ?? 0) !== parsed.accountLink.authSessionVersion
         || req.user.sessionId !== parsed.accountLink.sessionId
-        || req.tenant?.tenantId !== parsed.accountLink.tenantId
-        || !providerCanLinkAuthenticatedAccount(provider, parsed.accountLink.tenantId))) {
+        || (parsed.accountLink.tenantId === null
+          ? !isAccountSession(req) || provider.tenantId !== null
+          : req.tenant?.tenantId !== parsed.accountLink.tenantId || !providerCanLinkAuthenticatedAccount(provider, parsed.accountLink.tenantId)))) {
         throw Errors.unauthorized('Account linking requires the current authenticated tenant session');
       }
       const rawConfiguration = configuration(provider);
@@ -606,13 +704,52 @@ async function completeOidcLogin(req: Request, res: Response): Promise<void> {
       if(!parsed.ssoConnectionVersion&&!callbackNetwork.legacy)throw Errors.unauthorized('SSO connection changed; restart sign-in');
       const verifiedClaims = await genericOidcService.exchangeCode(rawConfiguration, { code: callback.code as string, codeVerifier: verifier, nonce: parsed.nonce }, providerSecretContext(req, provider), {tenantId:provider.tenantId,expectedVersion:parsed.ssoConnectionVersion});
       if(parsed.ssoConnectionVersion&&(await ssoConnectionService.resolve(provider.tenantId)).version!==parsed.ssoConnectionVersion)throw Errors.unauthorized('SSO connection changed; restart sign-in');
-      const claims = genericOidcService.withCallbackUser(rawConfiguration, verifiedClaims, callback?.user);
+      let claims = genericOidcService.withCallbackUser(rawConfiguration, verifiedClaims, callback?.user);
+      if (!parsed.accountLink && !parsed.enrollment && !provider.tenantId && config.tenancyMode === 'pooled'
+        && claims.email_verified === true && typeof claims.email === 'string') {
+        const {sub, tid, email} = claims;
+        restrictConnection = () => rememberConflict(res, provider.id, sub, tid ?? '', email);
+      }
+      const constraint = parsed.accountLink?.subjectConstraint;
+      if (constraint) {
+        const expires = Number(constraint.split('.')[0]);
+        const expected = subjectConstraint(expires, provider.id, claims.sub, claims.tid ?? '', req.user!.email);
+        if (expires <= Date.now() || !timingSafeEqual(Buffer.from(constraint), Buffer.from(expected))) {
+          throw Errors.forbidden('Sign in with the same account to connect this method');
+        }
+      }
       const assurance = genericOidcService.authenticationAssurance(rawConfiguration, claims);
       const evidence = {
         mfaVerified: assurance.mfaVerified,
+        cloudAdministratorMfaVerified: config.cloudPlatformAdminMfaRequired && provider.tenantId === null &&
+          genericOidcService.administratorMfaVerified(rawConfiguration, claims),
         subjectId: claims.sub,
         sessionId: typeof claims.sid === 'string' ? claims.sid : null,
       };
+      if (config.tenancyMode === 'pooled' && config.tenancyCloudRequired && config.cloudAccountIdentityEnabled &&
+          !provider.tenantId && !parsed.accountLink && !parsed.enrollment && isMicrosoftTenantIndependentOidcIssuer(rawConfiguration.issuerUrl)) {
+        const linked = await runWithPlatformDatabaseCapability({ kind: 'provider-proof', providerId: provider.id, subjectId: claims.sub }, async () =>
+          (await getDataSource()).getRepository(ExternalIdentity).findOneBy({
+            providerId: provider.id, tenantId: IsNull(), subjectId: claims.sub, status: 'active',
+          }));
+        if (!claims.tid || (linked?.directoryTenantId && linked.directoryTenantId !== claims.tid)) {
+          throw Errors.unauthorized('Microsoft sign-in does not match the linked directory');
+        }
+        if (!linked?.emailHint) {
+          const destination = CloudMicrosoftEmailDestinationSchema.safeParse(parsed.returnTo);
+          if (!destination.success) throw Errors.unauthorized('Microsoft sign-in is missing account details');
+          await beginMicrosoftEmailProof(res, {
+            providerId: provider.id, providerRevision: microsoftProviderRevision(provider.configurationJson, Number(provider.updatedAt)),
+            subjectId: claims.sub, directoryTenantId: claims.tid, providerSessionId: evidence.sessionId,
+            mfaVerified: evidence.mfaVerified, destination: destination.data,
+            ...(evidence.cloudAdministratorMfaVerified ? { cloudAdministratorMfaVerified: true } : {}),
+          });
+          return;
+        }
+        // Returning users are matched by the already-linked subject. Microsoft
+        // profile email values never update the local account's verified address.
+        claims = { ...claims, email: linked.emailHint, email_verified: false };
+      }
       const enrolled = parsed.enrollment ? await identityProviderProvisioningService.enrollOidcInvitation(provider, claims, parsed.enrollment,
         enrollmentEvidence(req, { subjectId: evidence.subjectId, sessionId: evidence.sessionId }, evidence.mfaVerified)) : null;
       const user = enrolled
@@ -632,6 +769,11 @@ async function completeOidcLogin(req: Request, res: Response): Promise<void> {
         await logAudit(auditFromRequest(req, { action: AuditActions.LOGIN_SUCCESS, resourceType: 'identity_provider', resourceId: provider.id, details: { providerKey: provider.key, protocol: 'oidc' } }));
         recordLoginExperienceMetric({ method: 'oidc', event: 'succeeded', durationMs: stateDuration(parsed.timestamp) });
       }
+      if (parsed.accountLink?.tenantId === null) {
+        if (constraint) res.clearCookie(constraintCookie, constraintOptions());
+        res.redirect(new URL('/documentation/access?view=account&linked=1', config.frontendUrl).href);
+        return;
+      }
       res.redirect(getSsoRedirectUrl(parsed));
     });
   } catch (error) {
@@ -645,17 +787,78 @@ async function completeOidcLogin(req: Request, res: Response): Promise<void> {
     if (!parsed?.accountLink) recordLoginExperienceMetric({
       method: 'oidc', event: redirectRejected ? 'redirect_failed' : 'failed', durationMs: stateDuration(parsed?.timestamp),
     });
+    if (redirectForAdministratorMfa(error, res)) return;
+    if (parsed?.accountLink?.tenantId === null && selectedProvider.current) {
+      res.redirect(new URL('/documentation/access?view=account&linkError=1', config.frontendUrl).href);
+      return;
+    }
     if (error instanceof IdentityProviderAccountLinkRequiredError && parsed) {
+      restrictConnection?.();
       const tenantPrefix = parsed.tenantSlug ? `/t/${encodeURIComponent(parsed.tenantSlug)}` : '';
-      const message = encodeURIComponent('This sign-in method is not connected yet. Sign in with an existing method, then connect it from your profile.');
-      res.redirect(`${config.frontendUrl.replace(/\/$/, '')}${tenantPrefix}/login?error=account_link_required&message=${message}`);
+      const message = encodeURIComponent('Use the method you signed up with, then connect this one from your profile.');
+      res.redirect(`${config.frontendUrl.replace(/\/$/, '')}${tenantPrefix}/login?error=account_link_required&message=${message}${parsed.returnTo === '/documentation/access' ? '&intent=documentation' : ''}`);
       return;
     }
     throw error;
   }
 }
 
+router.post('/api/auth/cloud-signup/microsoft/email/request', apiLimiter, identityFlowLimiter, authLimiter,
+  validateBody(CloudMicrosoftEmailRequestSchema), asyncHandler(async (req, res) => {
+    await requestMicrosoftEmailProof(req, String(req.body.email).trim().toLowerCase());
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(202).json({ success: true });
+  }));
+
+router.get('/api/auth/cloud-signup/microsoft/email/verify', apiLimiter, identityFlowLimiter, asyncHandler(verifyMicrosoftEmailProof));
+
+router.post('/api/auth/cloud-signup/microsoft/email/complete', apiLimiter, identityFlowLimiter, authLimiter,
+  asyncHandler(async (req, res) => {
+    const proof = await consumeMicrosoftEmailProof(req, res);
+    const provider = await runWithPlatformDatabaseCapability({ kind: 'provider-lookup', providerId: proof.providerId }, () => directProviderById(proof.providerId));
+    requireDirectOidc(provider);
+    if (provider.tenantId || !isMicrosoftTenantIndependentOidcIssuer(configuration(provider).issuerUrl) ||
+        microsoftProviderRevision(provider.configurationJson, Number(provider.updatedAt)) !== proof.providerRevision) {
+      throw Errors.unauthorized('Microsoft sign-in settings changed. Sign in again.');
+    }
+    try {
+      const user = await identityProviderProvisioningService.reconcileOidcLogin(provider, {
+        sub: proof.subjectId, tid: proof.directoryTenantId, email: proof.email, email_verified: true,
+      });
+      if (!user.isActive) throw Errors.forbidden('Your account has been deactivated');
+      await setProviderSession(req, res, user, provider, {
+        mfaVerified: proof.mfaVerified, subjectId: proof.subjectId, sessionId: proof.providerSessionId,
+        cloudAdministratorMfaVerified: proof.cloudAdministratorMfaVerified,
+      });
+      await logAudit(auditFromRequest(req, { action: AuditActions.LOGIN_SUCCESS, resourceType: 'identity_provider',
+        resourceId: provider.id, details: { providerKey: provider.key, protocol: 'oidc' } }));
+      res.json(CloudMicrosoftEmailCompleteSchema.parse({ destination: proof.destination }));
+    } catch (error) {
+      if (error instanceof CloudAdministratorMfaRequiredError) {
+        res.status(401).json({ error: error.code });
+        return;
+      }
+      if (error instanceof IdentityProviderAccountLinkRequiredError) {
+        rememberConflict(res, proof.providerId, proof.subjectId, proof.directoryTenantId, proof.email);
+        // Only after the one-time, browser-bound mailbox proof. Never expose
+        // contact details, account identifiers, administrator roles or secrets.
+        const store = await getDataSource();
+        const account = await store.getRepository(User).findOneBy({ email: proof.email, isActive: true });
+        const email = !!account && await isCloudEmailLinkAccount(account, store);
+        const passkey = !!account && !!await store.getRepository(CloudPasskey).findOne({
+          where: { userId: account.id, revokedAt: IsNull() }, select: ['id'],
+        });
+        res.status(409).json(CloudMicrosoftEmailConflictSchema.parse({
+          error: 'Confirm your existing account', providerId: proof.providerId, email, passkey,
+        }));
+        return;
+      }
+      throw error;
+    }
+  }));
+
 async function completeSamlLogin(req: Request, res: Response): Promise<void> {
+  res.setHeader('Cache-Control', 'no-store');
   const samlResponse = typeof req.body?.SAMLResponse === 'string' ? req.body.SAMLResponse : '';
   const relayState = typeof req.body?.RelayState === 'string' ? req.body.RelayState : '';
   const parsed = parseSignedSamlState(relayState);
@@ -689,6 +892,7 @@ async function completeSamlLogin(req: Request, res: Response): Promise<void> {
       const assurance = genericSamlService.authenticationAssurance(rawConfiguration, profile);
       const evidence = {
         mfaVerified: assurance.mfaVerified,
+        cloudAdministratorMfaVerified: config.cloudPlatformAdminMfaRequired && provider.tenantId === null && assurance.mfaVerified,
         subjectId: identity.subjectId,
         sessionId: typeof profile.sessionIndex === 'string' ? profile.sessionIndex : null,
         nameIdFormat: typeof profile.nameIDFormat === 'string' ? profile.nameIDFormat : null,
@@ -708,6 +912,7 @@ async function completeSamlLogin(req: Request, res: Response): Promise<void> {
       await logAudit(auditFromRequest(req, { action: AuditActions.LOGIN_FAILED, resourceType: 'identity_provider', resourceId: selectedProvider.current.id, details: { providerKey: selectedProvider.current.key, protocol: 'saml', reason: 'session_not_issued' } }));
     }
     recordLoginExperienceMetric({ method: 'saml', event: 'failed', durationMs: stateDuration(parsed?.timestamp) });
+    if (redirectForAdministratorMfa(error, res)) return;
     throw error;
   }
 }
@@ -718,8 +923,19 @@ async function completeSamlLogin(req: Request, res: Response): Promise<void> {
 router.get('/api/t/:tenantSlug/auth/identity/callback', resolveTenantContext({ required: true }), apiLimiter, identityFlowLimiter, optionalAuth, asyncHandler(completeOidcLogin));
 router.post('/api/t/:tenantSlug/auth/identity/callback', resolveTenantContext({ required: true }), apiLimiter, identityFlowLimiter, oidcCallbackFormPayloadLimit, optionalAuth, asyncHandler(completeOidcLogin));
 router.post('/api/t/:tenantSlug/auth/providers/saml/callback', resolveTenantContext({ required: true }), apiLimiter, identityFlowLimiter, asyncHandler(completeSamlLogin));
-router.get('/api/auth/identity/callback', apiLimiter, identityFlowLimiter, optionalAuth, asyncHandler(completeOidcLogin));
-router.post('/api/auth/identity/callback', apiLimiter, identityFlowLimiter, oidcCallbackFormPayloadLimit, optionalAuth, asyncHandler(completeOidcLogin));
+// Only a previously signed, cookie-bound account link may enter the account
+// authentication path. Ordinary login and tenant enrollment keep their middleware.
+function callbackAuthentication(req: Request, res: Response, next: import('express').NextFunction) {
+  const state = (req.method === 'POST' ? req.body : req.query)?.state;
+  if (typeof state === 'string' && state === req.cookies?.[stateCookie] &&
+      parseSignedOidcState(state)?.accountLink?.tenantId === null) {
+    return requireCloudAccountOrTenantAuth(req, res, next);
+  }
+  return optionalAuth(req, res, next);
+}
+
+router.get('/api/auth/identity/callback', apiLimiter, identityFlowLimiter, callbackAuthentication, asyncHandler(completeOidcLogin));
+router.post('/api/auth/identity/callback', apiLimiter, identityFlowLimiter, oidcCallbackFormPayloadLimit, callbackAuthentication, asyncHandler(completeOidcLogin));
 router.post('/api/auth/providers/saml/callback', apiLimiter, identityFlowLimiter, asyncHandler(completeSamlLogin));
 
 router.post('/api/auth/identity/:key/ldap/login', apiLimiter, identityFlowLimiter, authLimiter, resolveRootLoginTenant, validateBody(ldapLoginSchema), asyncHandler(async (req: Request, res: Response) => {

@@ -5,7 +5,7 @@
 
 import { Resend } from 'resend';
 import * as nodemailer from 'nodemailer';
-import escapeHtml from 'escape-html';
+import { renderMessage } from './email/message-layout.js';
 import { logger } from '@enterpriseglue/shared/utils/logger.js';
 import {
   fetchAdminIntegrationEndpoint,
@@ -96,31 +96,13 @@ export async function sendEmail(params: SendEmailParams): Promise<SendEmailResul
 export async function sendTestEmail(params: TestEmailParams): Promise<SendEmailResult> {
   const { provider, apiKey, fromName, fromEmail, toEmail, smtpHost, smtpPort, smtpSecure, smtpUser } = params;
 
-  const subject = 'EnterpriseGlue - Test Email Configuration';
-  const html = `
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <meta charset="utf-8">
-      </head>
-      <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 20px;">
-        <div style="max-width: 600px; margin: 0 auto;">
-          <h1 style="color: #198038;">✅ Email Configuration Test Successful</h1>
-          <p>Your email configuration is working correctly.</p>
-          <table style="border-collapse: collapse; margin-top: 20px;">
-            <tr><td style="padding: 8px; border: 1px solid #ddd;"><strong>Provider:</strong></td><td style="padding: 8px; border: 1px solid #ddd;">${escapeHtml(provider)}</td></tr>
-            <tr><td style="padding: 8px; border: 1px solid #ddd;"><strong>From Name:</strong></td><td style="padding: 8px; border: 1px solid #ddd;">${escapeHtml(fromName)}</td></tr>
-            <tr><td style="padding: 8px; border: 1px solid #ddd;"><strong>From Email:</strong></td><td style="padding: 8px; border: 1px solid #ddd;">${escapeHtml(fromEmail)}</td></tr>
-            <tr><td style="padding: 8px; border: 1px solid #ddd;"><strong>Sent At:</strong></td><td style="padding: 8px; border: 1px solid #ddd;">${new Date().toISOString()}</td></tr>
-          </table>
-          <p style="color: #666; margin-top: 20px; font-size: 14px;">
-            This is a test email from EnterpriseGlue to verify your email configuration.
-          </p>
-        </div>
-      </body>
-    </html>
-  `;
-  const text = `Email Configuration Test Successful\n\nProvider: ${provider}\nFrom: ${fromName} <${fromEmail}>\nSent: ${new Date().toISOString()}`;
+  const {subject, html, text} = renderMessage({
+    subject: 'EnterpriseGlue - Test Email Configuration',
+    heading: 'Email configuration test',
+    detail: 'This message confirms that the email provider can send to this address.',
+    facts: [['Provider', provider], ['From name', fromName], ['From email', fromEmail], ['Sent at', new Date().toISOString()]],
+    actions: [],
+  });
 
   return sendEmail({
     provider,
@@ -298,22 +280,21 @@ async function sendWithSMTP(params: SMTPEmailParams): Promise<SendEmailResult> {
     host: smtpHost,
     port: smtpPort || 587,
     secure: smtpSecure ?? (smtpPort === 465),
+    disableFileAccess: true,
+    disableUrlAccess: true,
     auth: {
       user: smtpUser || fromEmail,
       pass: apiKey, // apiKey stores the SMTP password
     },
   });
 
-  // Escape HTML to prevent injection when sending via SMTP.
-  const safeHtml = escapeHtml(String(html || ''));
-
   try {
     const info = await transporter.sendMail({
-      from: `${escapeHtml(fromName)} <${escapeHtml(fromEmail)}>`,
+      from: { name: fromName, address: fromEmail },
       to,
       replyTo,
-      subject: escapeHtml(subject),
-      html: safeHtml,
+      subject,
+      html,
       text,
     });
 

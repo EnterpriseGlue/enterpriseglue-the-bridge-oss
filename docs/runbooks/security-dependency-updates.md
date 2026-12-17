@@ -26,9 +26,10 @@ Application and frozen-bootstrap production stores consume this same patched
 lockfile. Rebuild and scan both exact images; standalone consumers must also
 refresh their own installed qs resolution.
 
-The workspace pins glob 14.0.2 and minimatch 11.0.1 for
+The workspace pins glob 14.0.6 and minimatch 11.0.9 for
 [CVE-2026-118773](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) and
 [CVE-2026-118764](https://github.com/advisories/GHSA-g3hv-75wg-m249).
+Glob 14.0.6 also addresses [CVE-2026-137196](https://github.com/advisories/GHSA-qxr8-q827-836c).
 TypeORM's actual entity/migration discovery and Archiver's recursive ZIP export
 must remain compatible with these major upgrades, including excluded files and
 Unicode paths. Keep the frozen bootstrap's compiled entities, migration
@@ -63,14 +64,11 @@ lockfile. Old stores are removed before copying, rather than overlaid. Its
 unchanged migration inventory and signed TypeORM schema-plan checks remain
 mandatory; dependency compatibility must be proved by the bootstrap harness.
 
-The pnpm workspace applies a source patch to Tedious 20.0.0's five diagnostic
-callers and removes that driver's `sprintf-js` dependency. The owned bounded
-formatter implements only its fixed decimal/string/unsigned hexadecimal
-literals, rejecting precision and unbounded padding. Tedious keeps its original
-package identity and SQL Server protocol behavior; no advisory is suppressed.
-The patch is root-workspace composition, not an upstream fix. Consumers of
-standalone npm packages do not automatically inherit pnpm root patches. A
-driver upgrade must revisit this patch and qualify real SQL Server behavior.
+The workspace pins Tedious 20.4.1 through mssql 12.7.0 to address
+GHSA-2mw9-3rwf-qwcg. The driver now formats diagnostics without sprintf-js.
+Verify the native hexadecimal formatter, fixed call widths and real SQL Server
+behavior on upgrades. Standalone npm consumers must verify the driver version
+in their own lockfile because the workspace override applies only here.
 
 The host pins MSAL Node 7.1.0 and redirects Azure Identity 4.13.2's MSAL
 dependency to that same version. Azure Identity's declared range still selects
@@ -115,12 +113,25 @@ packages at 1.2.0-r7 or later. These floors belong in the Dockerfile command so
 cached package-upgrade layers cannot retain an earlier vulnerable revision.
 The Alpine acquisition toolchains require `brotli-libs` at 1.2.1-r0 or later,
 matching that distribution's security fix rather than Wolfi's revision scheme.
-Their runtime base is pinned to Alpine 3.24, whose Node package includes the
-Node 24.22.1 security fixes; the older Alpine 3.23 repository does not provide
-that patched package. An explicit `nodejs>=24.22.1-r0` floor invalidates stale
-install layers, and a build assertion retains the supported Node 24 major.
-The Wolfi application pins Node 24.22.1-r2, and the frozen bootstrap pins
-Node 26.12.1-r2 within its existing runtime major. Both require c-ares 1.34.9-r0
-or later. These runtime updates preserve the frozen compiled bootstrap code
-and schema contract; upstream security advisories must also be checked when
-distribution vulnerability metadata has not yet caught up.
+Their runtime base is pinned to Alpine 3.24 with a `nodejs>=24.24.0-r0` floor
+and a build assertion that retains the supported Node 24 major.
+The Wolfi application uses the official Node.js 24.24.0 binary from the
+digest-pinned Node image. Its build wraps the unchanged binary in a signed APK
+so scans can identify the installed runtime version. The build-only public
+key and package repository are available during installation through a
+temporary key directory and a build mount. For the next update, verify the
+upstream release signature, update the image digest and APK pin together,
+and scan the exact rebuilt images on the supported architectures.
+
+The frozen bootstrap uses Wolfi's `nodejs-26=26.15.0-r0` package. Both Wolfi
+images require c-ares 1.34.9-r0 or later. These updates preserve the compiled
+bootstrap code and schema contract. Check upstream security advisories when
+distribution vulnerability metadata is incomplete.
+
+## Version parser
+
+For CVE-2026-137201, keep semver 6 consumers on 6.3.2 or a later 6.x
+patch and semver 7 consumers on 7.8.6 or a later 7.x patch. Check the
+resolved versions in both the application and bootstrap images before
+removing the scoped overrides. Run the dependency security contract after
+regenerating the workspace lockfile.

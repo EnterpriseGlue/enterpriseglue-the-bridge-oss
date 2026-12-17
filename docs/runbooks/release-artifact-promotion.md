@@ -125,6 +125,28 @@ update, requires the mismatch to be visible, restores the baseline digest
 pair, and verifies unavailable candidate/registry inputs fail closed. It never
 writes an application release tag or production `latest` alias.
 
+## Checking the application release
+
+The image workflow derives the `ENTERPRISEGLUE_RELEASE_VERSION` build
+argument from the candidate's `image_version` (`vX.Y.Z` becomes `X.Y.Z`).
+Both production Dockerfiles receive that value. Vite embeds it in the loaded
+frontend bundle through `VITE_ENTERPRISEGLUE_RELEASE_VERSION`. The static
+archive inherits the same value. The backend reads the release from its
+image environment. Preserve this value when deploying the image.
+
+An authenticated account or tenant session can request
+`GET /api/auth/me/version`. The response is private and uncached. Its only
+field, `version`, contains the responding backend's release, `development`
+for a local development build, or `null` when the release is unavailable.
+Untagged production builds leave the release unset. The plugin host
+compatibility default and the npm package versions have separate lifecycles.
+
+When checking a rollout, compare both values under Account with the
+candidate tag. A tab opened before promotion can still run an older bundle.
+If a fresh tab still reports different releases, check the static asset
+deployment and the serving replicas against the promoted image digests.
+Version labels alone cannot verify artifact provenance.
+
 ## Runtime library security
 
 The backend, frontend, and managed-shard bootstrap runtimes install the signed
@@ -154,6 +176,15 @@ candidate and is not supported.
 Do not replace this status with a release-event job. A release event occurs
 after the tag exists and cannot prevent a partially published version.
 
+## Weekly security patch batch
+
+The scheduled Release Please preparation runs on Wednesdays at 03:30 UTC.
+Review eligible security fixes together in the pending release PR. Check that
+the complete batch recommends a patch version and verify the exact candidate.
+Publish the approved batch through the protected release workflow and record
+its publication and deployment evidence. Use the same batch to carry forward
+any scoped security exceptions due for remediation.
+
 ## Recovery
 
 First identify the exact release tag and its 40-character source commit. Do not
@@ -167,6 +198,11 @@ move or recreate the tag.
   does not make an earlier chart comparison mismatch safe. A conflicting
   candidate requires a reviewed source fix and newly qualified queue candidate;
   never overwrite the existing candidate or public semantic tag.
+- When Rekor reports an equivalent entry while signing, candidate staging
+  checks for a registry signature from the expected GitHub workflow on the
+  exact digest. If the signature is absent, Cosign starts one fresh keyless
+  signing attempt and verifies the result. Invalid signatures, other registry
+  errors, and another signing failure stop qualification.
 - Manual `Release Candidate Stage` recovery accepts only the current protected
   `main` commit and its matching `release_tag`. This supports a release commit
   that has already reached `main` without allowing a privileged workflow to
@@ -204,7 +240,25 @@ Create a new patch release only when shipped content must change. Authentication
 failures, registry timeouts, runner loss, signature retries, and incomplete
 alias promotion are recovery events for the existing release.
 
-## Optional Oracle image recovery
+## Oracle image publication and recovery
+
+Approved Release Please publication dispatches include the Oracle Thick-mode
+image by default. Set `publish_oracle_image=false` for an approved exception.
+The release workflow queues the Oracle publisher for the approved tag and
+commit after verifying the GitHub release and publishing its detailed notes.
+Its job summary links to the Oracle run. A handoff retry links an existing run
+for the same release and surfaces its failure for operator recovery.
+
+The Oracle workflow's signed GHCR receipt confirms availability. A queued run
+is still awaiting qualification and publication. For an already released
+version, dispatch the Oracle workflow separately with its exact `source_ref`
+and `release_tag` after publication approval.
+
+The Oracle qualification workflow uses the pinned browser helper from the
+released source when available. A frozen release that declares the earlier
+Chromium installation step is qualified with Chromium from its own Playwright
+lockfile. Both paths run the release's Oracle SSO rehearsal and encryption
+negotiation checks on the retained image.
 
 `oracle-image-release.yml` publishes the optional Oracle backend only from an
 existing stable release source. Its pinned Cosign OCI 1.1 signing mode requires
@@ -216,9 +270,11 @@ only on its scratch backend digest before a control repair can merge.
 
 When publication fails before the stable Oracle image tag exists, supply
 `qualification_run_id` to reuse the original run's retained AMD64 and ARM64
-images. The run must be a completed first-party manual publication on `main`
-at the exact released source, with both native qualification jobs passing and
-both artifacts unexpired. Recovery skips rebuilding and requalifying images,
+images. The run must be a completed first-party publication dispatch on
+`main` for the exact released tag and source, with both native qualification
+jobs passing and both artifacts unexpired. The publisher run title records
+the release source even when the original protected workflow ran on a later
+commit. Recovery skips rebuilding and requalifying images,
 checks the retained image IDs, architecture, host version and nonzero AES256
 session evidence, then refreshes security scans before signing and publishing.
 An existing stable image tag or an unknown registry response stops writes.
@@ -227,6 +283,29 @@ packages, charts or release notes.
 The retained publication receipt records the released source, protected
 controller revision, original qualification run and unchanged architecture
 image IDs separately.
+
+The Oracle publisher signs the receipt as an attestation on the immutable
+GHCR digest and verifies the signed payload before reporting success. The
+GitHub Actions archive provides a supplementary copy of the receipt and scan
+reports. An archive failure raises a workflow warning. Required scans,
+signatures, provenance, and registry receipt verification still gate success.
+
+Retrieve the receipt using the published digest and the protected workflow
+identity.
+
+```bash
+cosign verify-attestation \
+  --type https://enterpriseglue.ai/attestations/oracle-image-publication/v1 \
+  --certificate-identity https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/.github/workflows/oracle-image-release.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  'ghcr.io/enterpriseglue/enterpriseglue-the-bridge-oss-backend-oracle@sha256:<digest>' |
+  jq -r '.payload | @base64d | fromjson | .predicate'
+```
+
+For an older image without this receipt attestation, verify the published
+manifest, its two platform signatures, build provenance, and per-platform
+SBOM attestations directly in GHCR. Keep the version tag pinned while
+recovering this evidence.
 
 ```bash
 gh workflow run oracle-image-release.yml --ref main \
@@ -349,6 +428,12 @@ are observed without duplicate dispatch, immutable conflicts and unknown
 registry state stop writes, and image recovery triggers toolchain publication
 after image success. Package publishers retain dependency order and verify
 existing canonical payloads before publishing missing versions.
+
+The toolchain publisher can use the protected workflow revision to recognize a
+reviewed name for the Carbon font build plugin in older frozen source. The
+front-end guard still checks external font removal, pinned font dependencies,
+and the font content security policy. The publisher restores the exact checker
+from the frozen checkout before preparing publication artifacts.
 
 Before the GitHub release exists, retry the original explicit `release-please`
 dispatch with its frozen source, tag, release PR and required code PRs, adding

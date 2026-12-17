@@ -1,9 +1,11 @@
 import React from 'react'
 import { useParams, useLocation, useSearchParams } from 'react-router-dom'
+import { AccountPanel } from '../../../enterprise/accountPanels'
 import { useTenantNavigate } from '../../../shared/hooks/useTenantNavigate'
 import { sanitizePathParam } from '../../../shared/utils/sanitize'
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
 import { useAuth } from '../../../shared/hooks/useAuth'
+import { getTenancyCapabilities } from '../../../services/tenancy'
 import {
   Button,
   DataTableSkeleton,
@@ -246,6 +248,9 @@ export default function ProjectDetail() {
   const [query, setQuery] = React.useState('')
   const queryClient = useQueryClient()
   const { user, hasPlatformPermission, hasProjectPermission, permissions, sessionRevision } = useAuth()
+  const showAccessDiagnostics = getTenancyCapabilities().mode !== 'pooled' || user?.platformRole === 'admin'
+  const describeRestrictedAccess = React.useCallback((diagnostic: string, message = 'Ask a project owner for access.') =>
+    showAccessDiagnostics ? diagnostic : message, [showAccessDiagnostics])
   const uploadInputRef = React.useRef<HTMLInputElement | null>(null)
   // Modal hooks
   const deleteFileModal = useModal<FileItem>()
@@ -788,7 +793,10 @@ export default function ProjectDetail() {
   const canRequestEngineAccess = requestEngineAccessDecision.allowed || canManageProjectSettings
   const requestEngineAccessUnavailableReason = canRequestEngineAccess
     ? null
-    : requestEngineAccessDecision.reason || `Missing permission ${ProjectPermission.PROJECT_SETTINGS}`
+    : describeRestrictedAccess(
+      requestEngineAccessDecision.reason || `Missing permission ${ProjectPermission.PROJECT_SETTINGS}`,
+      'Ask a project owner to connect an engine.',
+    )
   const canManageGitConnection = hasProjectPermissionForCurrentUser(ProjectPermission.GIT_CONNECT)
   const hasDeployPermission = hasProjectPermissionOrAction(ProjectPermission.DEPLOY, 'project.deploy.create')
   const canViewDeploymentOptions = canViewFiles
@@ -829,23 +837,23 @@ export default function ProjectDetail() {
       : legacyDeploymentTargetPolicyAllowed)
 
   const getProjectPermissionUnavailableReason = React.useCallback((permission: string): string | null => (
-    hasProjectPermissionForCurrentUser(permission) ? null : `Missing permission ${permission}`
-  ), [hasProjectPermissionForCurrentUser])
+    hasProjectPermissionForCurrentUser(permission) ? null : describeRestrictedAccess(`Missing permission ${permission}`)
+  ), [describeRestrictedAccess, hasProjectPermissionForCurrentUser])
 
   const getProjectDetailRowActionUnavailableReason = React.useCallback((_item: FileItem, action: ProjectDetailRowAction): string | null => {
     switch (action) {
       case 'rename':
       case 'move':
-        return canEditFiles ? null : 'Missing permission to edit project files'
+        return canEditFiles ? null : describeRestrictedAccess('Missing permission to edit project files')
       case 'download':
       case 'downloadPdf':
         return getProjectPermissionUnavailableReason(ProjectPermission.FILES_VIEW)
       case 'delete':
-        return canDeleteFiles ? null : 'Missing permission to delete project files'
+        return canDeleteFiles ? null : describeRestrictedAccess('Missing permission to delete project files')
       default:
         return null
     }
-  }, [getProjectPermissionUnavailableReason, canEditFiles, canDeleteFiles])
+  }, [getProjectPermissionUnavailableReason, canEditFiles, canDeleteFiles, describeRestrictedAccess])
 
   const syncPermissions = React.useMemo(() => [
     ...((platformSettings?.syncPushEnabled ?? true) ? [ProjectPermission.GIT_PUSH] : []),
@@ -858,8 +866,8 @@ export default function ProjectDetail() {
     if (syncPermissions.length === 0) return null
     if (syncPermissions.some((permission) => hasProjectPermissionForCurrentUser(permission))) return null
     const permissionText = syncPermissions.length === 1 ? syncPermissions[0] : syncPermissions.join(' or ')
-    return `Missing permission ${permissionText}`
-  }, [anySyncEnabled, hasGitConnection, hasProjectPermissionForCurrentUser, syncPermissions])
+    return describeRestrictedAccess(`Missing permission ${permissionText}`)
+  }, [anySyncEnabled, describeRestrictedAccess, hasGitConnection, hasProjectPermissionForCurrentUser, syncPermissions])
 
   const getProjectDetailToolbarActionUnavailableReason = React.useCallback((action: ProjectDetailToolbarAction): string | null => {
     switch (action) {
@@ -870,28 +878,30 @@ export default function ProjectDetail() {
           ? null
           : getProjectPermissionUnavailableReason(ProjectPermission.FILES_VIEW)
       case 'upload':
-        return upload.unavailableReason || getProjectPermissionUnavailableReason(ProjectPermission.FILES_CREATE)
+        return upload.unavailableReason
+          ? describeRestrictedAccess(upload.unavailableReason, 'Ask a project owner for access to upload files.')
+          : getProjectPermissionUnavailableReason(ProjectPermission.FILES_CREATE)
       case 'create':
-        return canCreateFiles ? null : 'Missing permission to create project files'
+        return canCreateFiles ? null : describeRestrictedAccess('Missing permission to create project files')
       default:
         return null
     }
-  }, [canViewDeploymentOptions, canViewMembers, canCreateFiles, getProjectPermissionUnavailableReason, upload.unavailableReason])
+  }, [canViewDeploymentOptions, canViewMembers, canCreateFiles, describeRestrictedAccess, getProjectPermissionUnavailableReason, upload.unavailableReason])
 
   const getProjectDetailToolbarActionDiagnosticDecision = React.useCallback((
     action: ProjectDetailToolbarAction,
     reason?: string | null
   ): UiAuthzDecision | null => (
-    buildProjectDetailToolbarDiagnosticDecision(projectId || '', action, reason)
-  ), [projectId])
+    showAccessDiagnostics ? buildProjectDetailToolbarDiagnosticDecision(projectId || '', action, reason) : null
+  ), [projectId, showAccessDiagnostics])
 
   const downloadProjectUnavailableReason = getProjectPermissionUnavailableReason(ProjectPermission.FILES_VIEW)
   const gitSettingsUnavailableReason = (canManageProjectSettings || canManageGitConnection)
     ? null
-    : `Missing permission ${ProjectPermission.PROJECT_SETTINGS} or ${ProjectPermission.GIT_CONNECT}`
+    : describeRestrictedAccess(`Missing permission ${ProjectPermission.PROJECT_SETTINGS} or ${ProjectPermission.GIT_CONNECT}`)
   const deploymentTargetsUnavailableReason = canReadProjectEngineTargets
     ? null
-    : `Missing permission ${ProjectPermission.DEPLOYMENT_TARGETS_VIEW} or ${PlatformPermission.PROJECT_ENGINE_TARGETS_VIEW}`
+    : describeRestrictedAccess(`Missing permission ${ProjectPermission.DEPLOYMENT_TARGETS_VIEW} or ${PlatformPermission.PROJECT_ENGINE_TARGETS_VIEW}`)
   const deploymentTargetsManageUnavailableReason = canManageProjectEngineTargets
     ? null
     : hasServerDeploymentTargetAvailability
@@ -1173,8 +1183,8 @@ export default function ProjectDetail() {
   action: ProjectDetailBulkAction,
   reason?: string | null
 ): UiAuthzDecision | null => (
-    buildProjectDetailBulkDiagnosticDecision(projectId || '', action, reason, syncPermissions)
-  ), [projectId, syncPermissions])
+    showAccessDiagnostics ? buildProjectDetailBulkDiagnosticDecision(projectId || '', action, reason, syncPermissions) : null
+  ), [projectId, showAccessDiagnostics, syncPermissions])
 
   const resolveMemberName = React.useCallback((member: ProjectMember) => {
     const userInfo = member.user
@@ -1517,6 +1527,29 @@ export default function ProjectDetail() {
     finally { operation.finish(); }
   }
 
+  const creatingFromTemplate = React.useRef(false)
+  async function createFromTemplate(name: string, xml: string) {
+    if (!canCreateFiles || !projectId || busy || creatingFromTemplate.current || folderId || !name.trim() || !xml.trim()) return
+    const scope = viewAuthority
+    creatingFromTemplate.current = true
+    setBusy(true)
+    try {
+      const file = await filesApi.create(projectId, { name, type: 'bpmn', folderId: null, xml })
+      await queryClient.invalidateQueries({ queryKey: ['contents', projectId] })
+      if (activeTemplateScope.current === scope && file?.id) tenantNavigate('/starbase/editor/' + encodeURIComponent(file.id))
+    } catch (error) {
+      if (activeTemplateScope.current === scope) showToast({ kind: 'error', title: 'Could not create diagram', subtitle: parseApiError(error, 'Try again.').message })
+    } finally {
+      creatingFromTemplate.current = false
+      setBusy(false)
+    }
+  }
+  const activeTemplateScope = React.useRef(viewAuthority)
+  React.useLayoutEffect(() => {
+    activeTemplateScope.current = viewAuthority
+    return () => { activeTemplateScope.current = '' }
+  }, [viewAuthority])
+
   async function submitCreateFile() {
     if (!canCreateFiles) return
     if (!projectId) return
@@ -1672,6 +1705,17 @@ export default function ProjectDetail() {
           />
         )}
 
+        {contentsQ.isSuccess && !folderId && projectId && user && (
+          <AccountPanel name="project" props={{
+            accountId: user.id, tenantId: user.session?.tenant.id, projectId, busy,
+            diagramCount: contentsQ.data.files.filter(file => file.type === 'bpmn').length,
+            memberCount: membersQ.isSuccess && canViewMembers ? activeMembers.length : undefined,
+            pendingCount: membersQ.isSuccess && canViewMembers ? pendingInvites.length : undefined,
+            createFromTemplate: canCreateFiles ? createFromTemplate : undefined,
+            createBlank: canCreateFiles ? () => createFileModal.openModal('bpmn') : undefined,
+            openMembers: canViewMembers && canOpenAddMember ? openProjectMembers : undefined,
+          }} />
+        )}
         {!contentsQ.isLoading && !contentsQ.isError && (
           <StarbaseTableShell>
             <ProjectContentsTable
@@ -2042,6 +2086,7 @@ export default function ProjectDetail() {
           canAssignScopedAccess={canAssignScopedProjectAccess}
           projectAccessAuthority={projectAccessAuthority}
           scopedAssignmentsVisible={canAssignScopedProjectAccess || canInspectScopedProjectLineage}
+          showAccessDiagnostics={showAccessDiagnostics}
           scopedAssignmentsLoading={projectRoleAssignmentsQ.isLoading}
           scopedAssignmentsError={projectRoleAssignmentsQ.isError}
           scopedRoleAssignments={scopedProjectRoleAssignments}
@@ -2110,11 +2155,11 @@ export default function ProjectDetail() {
           canUpdateMemberRoles={canUpdateMemberRoles}
           canRemoveMembers={canRemoveMembers}
           canAssignScopedAccess={canAssignScopedProjectAccess}
-          addMembersUnavailableReason={canAddMembers ? null : `Missing permission ${ProjectPermission.MEMBERS_ADD}`}
-          inviteMembersUnavailableReason={canInviteMembers ? null : `Missing permission ${ProjectPermission.MEMBERS_INVITE}`}
-          updateMemberRolesUnavailableReason={canUpdateMemberRoles ? null : `Missing permission ${ProjectPermission.MEMBERS_UPDATE_ROLE}`}
-          removeMembersUnavailableReason={canRemoveMembers ? null : `Missing permission ${ProjectPermission.MEMBERS_REMOVE}`}
-          assignScopedAccessUnavailableReason={canAssignScopedProjectAccess ? null : `Missing permission ${ProjectPermission.MEMBERS_ADD} or ${ProjectPermission.MEMBERS_UPDATE_ROLE}`}
+          addMembersUnavailableReason={canAddMembers ? null : describeRestrictedAccess(`Missing permission ${ProjectPermission.MEMBERS_ADD}`)}
+          inviteMembersUnavailableReason={canInviteMembers ? null : describeRestrictedAccess(`Missing permission ${ProjectPermission.MEMBERS_INVITE}`)}
+          updateMemberRolesUnavailableReason={canUpdateMemberRoles ? null : describeRestrictedAccess(`Missing permission ${ProjectPermission.MEMBERS_UPDATE_ROLE}`)}
+          removeMembersUnavailableReason={canRemoveMembers ? null : describeRestrictedAccess(`Missing permission ${ProjectPermission.MEMBERS_REMOVE}`)}
+          assignScopedAccessUnavailableReason={canAssignScopedProjectAccess ? null : describeRestrictedAccess(`Missing permission ${ProjectPermission.MEMBERS_ADD} or ${ProjectPermission.MEMBERS_UPDATE_ROLE}`)}
           isMemberEmailValid={isMemberEmailValid}
           memberLookupEmail={debouncedMemberEmail}
           memberLookup={memberLookupQ.data || null}
@@ -2162,7 +2207,7 @@ export default function ProjectDetail() {
           transferOwnershipMember={transferOwnershipModal.data as ProjectMember | null}
           onCloseTransferOwnership={() => transferOwnershipModal.closeModal()}
           submitTransferOwnership={submitTransferOwnership}
-          transferOwnershipUnavailableReason={canTransferOwnership ? null : `Missing permission ${ProjectPermission.OWNERSHIP_TRANSFER}`}
+          transferOwnershipUnavailableReason={canTransferOwnership ? null : describeRestrictedAccess(`Missing permission ${ProjectPermission.OWNERSHIP_TRANSFER}`)}
         />
 
         {/* Engine Access Modal */}

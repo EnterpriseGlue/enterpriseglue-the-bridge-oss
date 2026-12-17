@@ -1,3 +1,4 @@
+import { readEngineGatewaySettings } from '@enterpriseglue/shared/services/platform-admin/EngineGatewaySettingsService.js';
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import request from 'supertest';
@@ -251,6 +252,10 @@ vi.mock('@enterpriseglue/shared/config/index.js', () => ({
   },
 }));
 
+vi.mock('@enterpriseglue/shared/services/platform-admin/EngineGatewaySettingsService.js', () => ({
+  readEngineGatewaySettings: vi.fn(),
+}));
+
 function transactionalDataSource(getRepository: (entity: any) => any) {
   return {
     getRepository,
@@ -282,6 +287,7 @@ describe('mission-control engines routes', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(readEngineGatewaySettings).mockResolvedValue({ defaultGatewayBaseUrl: null, exampleGatewayEnginePath: null });
     apiClientAuthMock.authenticateToken.mockReset();
     permissionServiceMock.hasPermission.mockReset();
     permissionServiceMock.getKnownEngineIdsForUser.mockReset();
@@ -2133,6 +2139,49 @@ describe('mission-control engines routes', () => {
     expect(response.status).toBe(400);
     expect(response.body).toMatchObject({ field: 'baseUrl' });
     expect(String(response.body.error || '')).toContain('host.docker.internal:8080/engine-rest');
+  });
+
+  it('displays the gateway path of a legacy direct engine while returning the saved URL', async () => {
+    const baseUrl = 'https://gateway.example.test:8443/post-approval/engine-rest';
+    vi.mocked(readEngineGatewaySettings).mockResolvedValue({
+      defaultGatewayBaseUrl: 'https://gateway.example.test:8443', exampleGatewayEnginePath: null,
+    });
+    const engine = { id: 'e1', name: 'Existing engine', tenantId: 'tenant-default', tenancyMode: 'dedicated', connectionMode: 'direct', baseUrl };
+    vi.mocked(getDataSource).mockResolvedValue({
+      getRepository: () => ({ find: vi.fn().mockResolvedValue([engine]), findOne: vi.fn().mockResolvedValue(engine) }),
+    } as never);
+    const response = await request(server).get('/engines-api/engines');
+
+    expect(response.status).toBe(200);
+    expect(response.body[0]).toMatchObject({ baseUrl, gatewayDisplayPath: '/post-approval/engine-rest' });
+  });
+
+  it('saves the absolute gateway endpoint and requires the previewed gateway origin', async () => {
+    const insert = vi.fn().mockResolvedValue({});
+    vi.mocked(getDataSource).mockResolvedValue({ getRepository: () => ({ insert }) } as never);
+    vi.mocked(readEngineGatewaySettings).mockResolvedValue({
+      defaultGatewayBaseUrl: 'https://gateway.example.test', exampleGatewayEnginePath: '/example/engine-rest',
+    });
+    const payload = {
+      name: 'Sidecar engine',
+      type: 'operaton',
+      connectionMode: 'customer_sidecar',
+      expectedGatewayOrigin: 'https://gateway.example.test',
+      gatewayPath: '/post-approval/engine-rest',
+    };
+
+    const stale = await request(server).post('/engines-api/engines').send({
+      ...payload, expectedGatewayOrigin: 'https://other.example.test',
+    });
+    expect(stale.status).toBe(409);
+    expect(insert).not.toHaveBeenCalled();
+
+    const created = await request(server).post('/engines-api/engines').send(payload);
+    expect(created.status).toBe(201);
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({
+      baseUrl: 'https://gateway.example.test/post-approval/engine-rest',
+      connectionMode: 'customer_sidecar',
+    }));
   });
 
   it('accepts ION, Operaton, and Camunda 7 engine types', async () => {

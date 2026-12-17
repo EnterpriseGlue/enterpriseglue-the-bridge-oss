@@ -1,7 +1,7 @@
 import { SsoConnectionViewSchema, SsoConnectionUpdateSchema, SsoConnectionTestSchema, SsoConnectionTestResultSchema, SsoProxyCatalogueViewSchema, SsoProxyCatalogueUpdateSchema } from './platform-admin/sso-connection.js';
-import { DocumentationLogoutResponseSchema, DocumentationConfigurationResponseSchema, DocumentationGrantRequestSchema, DocumentationGrantResponseSchema, DocumentationExchangeRequestSchema, DocumentationExchangeResponseSchema, DocumentationAccessResponseSchema, DocumentationWorkspacesResponseSchema, DocumentationWorkspaceQuerySchema } from './auth/documentation.js';
+import { DocumentationLogoutResponseSchema, DocumentationConfigurationResponseSchema, DocumentationGrantRequestSchema, DocumentationGrantResponseSchema, DocumentationExchangeRequestSchema, DocumentationExchangeResponseSchema, DocumentationAccessResponseSchema, DocumentationSubscriberIdentitySchema, DocumentationWorkspacesResponseSchema, DocumentationWorkspaceQuerySchema } from './auth/documentation.js';
 import { z } from 'zod';
-import { extendZodWithOpenApi, OpenAPIRegistry, OpenApiGeneratorV3 } from '@asteasolutions/zod-to-openapi';
+import { extendZodWithOpenApi, OpenAPIRegistry, OpenApiGeneratorV3, type ResponseConfig } from '@asteasolutions/zod-to-openapi';
 
 // Extend zod BEFORE loading schema modules — zod 4 requires this to run
 // before any schema is created so that .openapi() is available on instances.
@@ -59,6 +59,7 @@ const {
   AuthenticatedSessionLoginResponseSchema,
   AuthenticatedSessionOnboardingResponseSchema,
   AuthenticatedSessionUserSchema,
+  AccountVersionSchema,
   AuthenticatedIdentityProviderLinksSchema,
   RefreshAccessTokenResponseSchema,
   LogoutResponseSchema,
@@ -135,6 +136,8 @@ const {
   ExternalEngineTenantMappingsUpsertResponseSchema,
   EndpointAuthenticationPolicyErrorSchema,
   CreateEngineRequestSchema,
+  ExplicitEngineCreateRequestSchema,
+  GatewayEngineCreateRequestSchema,
   UpdateEngineRequestSchema,
   ExternalEngineRegistrationRequestSchema,
   ExternalEngineDecommissionRequestSchema,
@@ -158,6 +161,7 @@ const {
   ProcessInstanceSchema: MissionControlProcessInstanceSchema,
   ProcessInstanceVariablesModifyRequestSchema,
   ProcessInstanceCollectionQueryParamsSchema,
+  ProcessInstancePageSchema,
   ProcessInstanceRetryRequestSchema,
   ProcessInstanceDetailSchema: MissionControlProcessInstanceDetailSchema,
   ProcessInstanceIncidentListSchema,
@@ -397,6 +401,53 @@ function authzExemption(method: string, path: string): Record<string, unknown> {
   if (!exemption) return {};
   return { [AUTHZ_OPENAPI_EXEMPTION_KEY]: toOpenApiAuthzExemption(exemption) };
 }
+
+const ssoRedirectHeaders = {
+  'Cache-Control': { schema: { type: 'string', enum: ['no-store'] } },
+  Location: { schema: { type: 'string', format: 'uri' } },
+} satisfies NonNullable<ResponseConfig['headers']>;
+
+const ssoReturnQuery = z.object({
+  returnTo: z.string().optional().describe('Internal frontend path after sign-in'),
+  tenantSlug: z.string().optional().describe('Tenant routing hint for global compatibility URLs'),
+});
+
+const oidcCallbackQuery = z.object({
+  code: z.string().optional().describe('Authorization code on success'),
+  state: z.string().optional().describe('Browser-bound state required on success'),
+  error: z.string().optional().describe('Identity provider error when authorization is declined'),
+});
+
+const oidcCallbackForm = z.union([
+  z.object({ code: z.string(), state: z.string(), user: z.string().optional().describe('Serialized Apple profile, when supplied') }),
+  z.object({ error: z.string(), state: z.string().optional() }),
+]);
+
+const oidcCallbackResponses = {
+  302: { description: 'Redirect to the frontend after processing the provider response bound to the initiating browser cookies, including the account view for a completed or cancelled connection', headers: ssoRedirectHeaders },
+  400: { description: 'Missing authorization code or invalid callback input' },
+  401: { description: 'Authorization rejected, browser state invalid or expired, or session binding failed' },
+  403: { description: 'Account or enrollment is forbidden' },
+  404: { description: 'Identity provider or tenant unavailable' },
+};
+
+const oidcCallbackFormBody = {
+  required: true,
+  content: { 'application/x-www-form-urlencoded': { schema: oidcCallbackForm } },
+};
+
+const samlCallbackBody = {
+  required: true,
+  content: { 'application/x-www-form-urlencoded': { schema: z.object({ SAMLResponse: z.string(), RelayState: z.string() }) } },
+};
+
+const samlCallbackResponses = {
+  302: { description: 'Redirect to the frontend after verifying the SAML assertion and initiating browser cookie', headers: ssoRedirectHeaders },
+  400: { description: 'Missing SAML response' },
+  401: { description: 'Invalid, expired, or cross-tenant assertion or browser state' },
+  403: { description: 'Account or enrollment is forbidden' },
+  404: { description: 'Identity provider or tenant unavailable' },
+};
 
 const PluginControlErrorResponseSchema = z.object({
   code: z.enum([
@@ -650,11 +701,31 @@ registry.registerPath({
 });
 
 registry.registerPath({
+  method: 'post',
+  path: '/api/auth/me/identity-providers/{providerId}/link',
+  security: [{ AccessTokenCookie: [] }],
+  ...authzExemption('POST', '/api/auth/me/identity-providers/:providerId/link'),
+  request: {
+    params: z.object({ providerId: z.string() }),
+    body: { required: true, content: { 'application/json': { schema: z.strictObject({ confirm: z.literal(true) }) } } },
+  },
+  responses: {
+    200: { description: 'Continue the confirmed sign-in method connection with the provider',
+      headers: { 'Cache-Control': { schema: { type: 'string', enum: ['no-store'] } } },
+      content: { 'application/json': { schema: z.object({ authorizationUrl: z.url() }) } } },
+    400: { description: 'Explicit confirmation required' },
+    401: { description: 'Authentication required' },
+    403: { description: 'Recent account authentication and same-origin confirmation required' },
+    404: { description: 'Unavailable provider' },
+  },
+});
+
+registry.registerPath({
   method: 'get',
   path: '/api/auth/me/identity-providers',
   ...authzExemption('GET', '/api/auth/me/identity-providers'),
   responses: {
-    200: { description: 'Sanitized tenant and eligible global Cloud OIDC providers for the current user account', content: { 'application/json': { schema: AuthenticatedIdentityProviderLinksSchema } } },
+    200: { description: 'Sanitized eligible OIDC providers. A positive link is established by the current tenant or exact account session. Other global providers require verification.', content: { 'application/json': { schema: AuthenticatedIdentityProviderLinksSchema } } },
     401: { description: 'Not authenticated' },
   },
 });
@@ -662,14 +733,16 @@ registry.registerPath({
 registry.registerPath({
   method: 'get',
   path: '/api/auth/me/identity-providers/{providerId}/link',
+  security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
   ...authzExemption('GET', '/api/auth/me/identity-providers/:providerId/link'),
   request: {
     params: z.object({ providerId: z.string() }),
     query: z.object({ returnTo: z.string().optional() }),
   },
   responses: {
-    302: { description: 'Redirect to the selected tenant or global Cloud OIDC provider for authenticated account linking' },
-    401: { description: 'Not authenticated' },
+    302: { description: 'Redirect to the selected tenant or global Cloud OIDC provider for authenticated account linking', headers: ssoRedirectHeaders },
+    401: { description: 'No active account-linking session' },
+    403: { description: 'Tenant-scoped session required' },
     404: { description: 'Identity provider not found' },
   },
 });
@@ -1061,7 +1134,7 @@ registry.registerPath({
   },
 });
 
-const ProcessInstanceErrorSchema = z.object({
+const AppErrorSchema = z.object({
   error: z.string(),
   code: z.string(),
   field: z.string().optional(),
@@ -1070,8 +1143,8 @@ const ProcessInstanceErrorSchema = z.object({
 const processInstanceErrorResponse = (description: string, code?: string) => ({
   description,
   content: { 'application/json': { schema: code
-    ? ProcessInstanceErrorSchema.extend({ code: z.literal(code) })
-    : ProcessInstanceErrorSchema } },
+    ? AppErrorSchema.extend({ code: z.literal(code) })
+    : AppErrorSchema } },
 });
 // These guarded reads share explicit tenant and tenant-host compatibility mounts.
 function registerProcessInstanceRead(config: Parameters<typeof registry.registerPath>[0]) {
@@ -1096,7 +1169,7 @@ function registerProcessInstanceRead(config: Parameters<typeof registry.register
         ...config.responses,
         400: {
           description: 'Missing or invalid engine selector, query or tenant context',
-          content: { 'application/json': { schema: z.union([ProcessInstanceErrorSchema, InvalidQueryParametersResponseSchema]) } },
+          content: { 'application/json': { schema: z.union([AppErrorSchema, InvalidQueryParametersResponseSchema]) } },
         },
         401: processInstanceErrorResponse('Authentication required or invalid credentials'),
         403: processInstanceErrorResponse('Tenant, engine or runtime-resource access denied', 'FORBIDDEN'),
@@ -1115,7 +1188,7 @@ registerProcessInstanceRead({
   ...authzExtension('engine.runtime.process-instances.read', 'GET', '/mission-control-api/process-instances'),
   request: { query: ProcessInstanceCollectionQueryParamsSchema },
   responses: {
-    200: { description: 'List authorized process instances (runtime + historic)', content: { 'application/json': { schema: z.array(MissionControlProcessInstanceSchema) } } },
+    200: { description: 'Authorized runtime and historic instances. With includeTotal=true, returns { items, total } and defaults to 50 rows. firstResult is a zero-based offset across all selected states. Pages sort by start time and then instance ID.', content: { 'application/json': { schema: z.union([z.array(MissionControlProcessInstanceSchema), ProcessInstancePageSchema]) } } },
   },
 });
 
@@ -1334,7 +1407,8 @@ registry.register('EngineTenancyErrorResponse', EngineTenancyErrorResponseSchema
 registry.register('ExternalEngineTenantMappingsUpsertRequest', ExternalEngineTenantMappingsUpsertRequestSchema)
 registry.register('ExternalEngineTenantMappingsUpsertResponse', ExternalEngineTenantMappingsUpsertResponseSchema)
 registry.register('EndpointAuthenticationPolicyError', EndpointAuthenticationPolicyErrorSchema)
-registry.register('CreateEngineRequest', CreateEngineRequestSchema)
+registry.register('CreateEngineRequest', ExplicitEngineCreateRequestSchema)
+registry.register('GatewayEngineCreateRequest', GatewayEngineCreateRequestSchema)
 registry.register('UpdateEngineRequest', UpdateEngineRequestSchema)
 registry.register('ExternalEngineRegistrationRequest', ExternalEngineRegistrationRequestSchema)
 
@@ -1425,12 +1499,13 @@ registry.registerPath({
   ...authzExtension('engine.inventory.create', 'POST', '/engines-api/engines'),
   request: {
     body: {
-      description: 'Use customer_sidecar only when baseUrl addresses the customer-owned gateway, never the downstream engine.',
+      description: 'Supply an absolute baseUrl or, for a customer_sidecar on a self-hosted installation, gatewayPath and expectedGatewayOrigin. The saved engine always has an absolute baseUrl.',
       content: { 'application/json': { schema: CreateEngineRequestSchema, example: customerSidecarCreateExample } },
     },
   },
   responses: {
     201: { description: 'Created', content: { 'application/json': { schema: EngineSchema } } },
+    409: { description: 'The expected gateway origin differs from the current configured gateway' },
     400: { description: 'Endpoint or tenancy policy rejected the engine registration', content: { 'application/json': { schema: z.union([EndpointAuthenticationPolicyErrorSchema, EngineTenancyErrorResponseSchema]) } } },
     403: { description: 'Manual engine onboarding is disabled or the tenant reference is not authorized', content: { 'application/json': { schema: EngineTenancyErrorResponseSchema } } },
   },
@@ -2382,7 +2457,7 @@ const {
   SetLockedRequest,
   RequestAccessRequest,
   EngineProjectAccessRequestResultSchema,
-  AssignOwnerRequest,
+  AssignOwnerRequest, AssignEngineOwnerRequest, AssignEngineDelegateRequest,
   UserSearchResultSchema,
   UserListItemSchema,
   GovernanceProjectSummarySchema,
@@ -2918,8 +2993,9 @@ registry.registerPath({
 registry.registerPath({
   method: 'get',
   path: '/api/admin/engines',
+  security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
   ...authzExtension('platform.governance.read', 'GET', '/api/admin/engines'),
-  request: { query: z.object({ search: z.string().optional() }) },
+  request: { query: z.object({ search: z.string().optional(), accessDirectory: z.literal('true').optional() }) },
   responses: { 200: { description: 'Non-secret engine candidates for governance, SSO mapping, and access-control administration', content: { 'application/json': { schema: z.array(GovernanceEngineSummarySchema) } } } },
 });
 
@@ -2942,17 +3018,19 @@ registry.registerPath({
 registry.registerPath({
   method: 'post',
   path: '/api/admin/engines/{engineId}/assign-owner',
+  security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
   ...authzExtension('platform.governance.manage', 'POST', '/api/admin/engines/{engineId}/assign-owner'),
-  request: { params: z.object({ engineId: z.string() }), body: { content: { 'application/json': { schema: AssignOwnerRequest } } } },
-  responses: { 200: { description: 'Owner assigned', content: { 'application/json': { schema: SuccessResponseSchema } } }, 403: { description: 'Engine access is SSO-managed or the caller lacks permission' } },
+  request: { params: z.object({ engineId: z.string() }), body: { content: { 'application/json': { schema: AssignEngineOwnerRequest } } } },
+  responses: { 200: { description: 'Owner assigned', content: { 'application/json': { schema: SuccessResponseSchema } } }, 403: { description: 'Engine access is SSO-managed or the caller lacks permission' }, 404: { description: 'Engine or user is unavailable' }, 409: { description: 'Appointment changed since review' } },
 });
 
 registry.registerPath({
   method: 'post',
   path: '/api/admin/engines/{engineId}/assign-delegate',
+  security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
   ...authzExtension('platform.governance.manage', 'POST', '/api/admin/engines/{engineId}/assign-delegate'),
-  request: { params: z.object({ engineId: z.string() }), body: { content: { 'application/json': { schema: AssignOwnerRequest } } } },
-  responses: { 200: { description: 'Delegate assigned', content: { 'application/json': { schema: z.object({ success: z.boolean(), engineId: z.string(), delegateId: z.string().nullable(), previousDelegateId: z.string().nullable() }) } } }, 403: { description: 'Engine access is SSO-managed or the caller lacks permission' } },
+  request: { params: z.object({ engineId: z.string().uuid() }), body: { content: { 'application/json': { schema: AssignEngineDelegateRequest } } } },
+  responses: { 200: { description: 'Delegate assigned', content: { 'application/json': { schema: z.object({ success: z.boolean(), engineId: z.string(), delegateId: z.string().nullable(), previousDelegateId: z.string().nullable() }) } } }, 403: { description: 'Engine access is SSO-managed or the caller lacks permission' }, 404: { description: 'Engine or user is unavailable' }, 409: { description: 'Appointment changed since review' } },
 });
 
 // Admin Users
@@ -2994,11 +3072,38 @@ registry.register('TenancyCapabilities', TenancyCapabilitiesSchema);
 registry.register('SignedTenantWorkloadReceipt', SignedTenantWorkloadReceiptSchema);
 registry.register('TenantCloudIdentityResponse', TenantCloudIdentityResponseSchema);
 registry.register('PlatformCloudIdentityClaims', PlatformCloudIdentityClaimsSchema);
-registry.register('PlatformCloudIdentityRequest', PlatformCloudIdentityRequestSchema);
+const PlatformCloudIdentityOpenApiRequest = PlatformCloudIdentityRequestSchema.openapi({
+  oneOf: [
+    { not: { required: ['includeRequester'] } },
+    { required: ['includeRequester'], properties: { action: { type: 'string', enum: ['platform.tenants.self_create'] } } },
+  ],
+});
+registry.register('PlatformCloudIdentityRequest', PlatformCloudIdentityOpenApiRequest);
 registry.register('PlatformCloudIdentityResponse', PlatformCloudIdentityResponseSchema);
 registry.register('TenantReleaseWorkAssignmentResponse', TenantReleaseWorkAssignmentResponseSchema);
 registry.register('SignedTenantReleaseActivationReceipt', SignedTenantReleaseActivationReceiptSchema);
 registry.register('ReleaseEffectSettlementStatus', ReleaseEffectSettlementStatusSchema);
+const { CloudOrganizationNotificationSchema } = await import('./platform-admin/cloud-organization-notification.js');
+registry.registerComponent('securitySchemes', 'ReleaseControllerBearer', {
+  type: 'http', scheme: 'bearer', description: 'Private credential for the release controller',
+});
+registry.registerPath({
+  method: 'post', path: '/api/workloads/cloud/organization-notifications',
+  ...authzExemption('POST', '/api/workloads/cloud/organization-notifications'),
+  security: [{ ReleaseControllerBearer: [] }],
+  request: {
+    headers: z.object({ 'x-enterpriseglue-release-id': z.string().min(1).max(256) }),
+    body: { required: true, content: { 'application/json': { schema: CloudOrganizationNotificationSchema } } },
+  },
+  responses: {
+    204: { description: 'The configured transport accepted the fixed notification' },
+    400: { description: 'Invalid notification or serving release identity' },
+    401: { description: 'Private release-controller bearer credential required' },
+    404: { description: 'Cloud email or the bound verified account is unavailable' },
+    409: { description: 'The review address or transport is not configured. Delivery did not start.' },
+    503: { description: 'Delivery outcome unavailable' },
+  },
+});
 registry.registerPath({
   method: 'post', path: '/api/workloads/tenants/{tenantId}/release-assignment-operations',
   ...authzExemption('POST', '/api/workloads/tenants/{tenantId}/release-assignment-operations'),
@@ -3181,13 +3286,14 @@ registry.registerPath({
 registry.registerPath({
   method: 'get', path: '/api/auth/my-tenants',
   ...authzExemption('GET', '/api/auth/my-tenants'),
-  responses: { 200: { description: 'Active tenant memberships for the authenticated principal', content: { 'application/json': { schema: z.array(NativeTenantMembershipSchema) } } } },
+  request: { query: z.object({ includeSelectionHints: z.literal('true').optional() }) },
+  responses: { 200: { description: 'Tenant memberships and optional organization selection hints for the authenticated principal', content: { 'application/json': { schema: z.array(NativeTenantMembershipSchema) } } } },
 });
 registry.registerPath({
   method: 'post', path: '/api/auth/switch-tenant',
   ...authzExemption('POST', '/api/auth/switch-tenant'),
   request: { body: { content: { 'application/json': { schema: z.object({ tenantSlug: TenantSlugSchema }) } } } },
-  responses: { 200: { description: 'Tenant-bound replacement session issued', content: { 'application/json': { schema: z.object({ tenantId: z.string(), tenantSlug: TenantSlugSchema }) } } }, 403: { description: 'Active target-tenant membership is required' } },
+  responses: { 200: { description: 'Tenant-bound replacement session issued', content: { 'application/json': { schema: z.object({ tenantId: z.string(), tenantSlug: TenantSlugSchema }) } } }, 403: { description: 'Active target-tenant membership and its login policy are required. Company SSO denial uses TENANT_COMPANY_SSO_REQUIRED.' } },
 });
 registry.registerPath({
   method: 'get', path: '/api/platform/tenants',
@@ -3208,12 +3314,13 @@ registry.registerPath({
 });
 registry.registerPath({
   method: 'post', path: '/api/platform/cloud-identity',
+  description: 'The optional includeRequester field is accepted for platform.tenants.self_create. It adds verified account metadata derived from the current session to a version 2 claim.',
   ...requestActionAuthzExtension([
     'platform.tenants.self_create',
     'platform.tenants.read',
     'platform.tenants.manage',
   ], 'POST', '/api/platform/cloud-identity'),
-  request: { body: { content: { 'application/json': { schema: PlatformCloudIdentityRequestSchema } } } },
+  request: { body: { content: { 'application/json': { schema: PlatformCloudIdentityOpenApiRequest } } } },
   responses: {
     200: { description: 'Short-lived identity for exactly one authorized platform tenant action', content: { 'application/json': { schema: PlatformCloudIdentityResponseSchema } } },
     400: { description: 'The requested action is missing, unsupported, or malformed' },
@@ -3247,7 +3354,18 @@ registry.registerPath({
   method: 'put', path: '/api/t/{tenantSlug}/tenant/login-policy',
   ...authzExtension('tenant.settings.manage', 'PUT', '/api/t/{tenantSlug}/tenant/login-policy'),
   request: { params: TenantPathSchema, body: { content: { 'application/json': { schema: TenantLoginPolicySchema } } } },
-  responses: { 200: { description: 'Tenant login policy updated', content: { 'application/json': { schema: TenantLoginPolicySchema } } } },
+  responses: { 200: { description: 'Tenant login policy updated', content: { 'application/json': { schema: TenantLoginPolicySchema } } },
+    409: { description: 'Company SSO-only policy requires an enabled direct tenant provider' } },
+});
+registry.registerPath({
+  method: 'post', path: '/api/t/{tenantSlug}/tenant/login-policy/recover',
+  ...authzExtension('platform.tenants.manage', 'POST', '/api/t/{tenantSlug}/tenant/login-policy/recover'),
+  request: { params: TenantPathSchema }, responses: { 200: { description: 'Restores the managed tenant login policy to automatic',
+    content: { 'application/json': { schema: TenantLoginPolicySchema } } },
+    401: { description: 'An authenticated recovery session is required' },
+    403: { description: 'Platform tenant management permission and CSRF proof are required' },
+    404: { description: 'The managed tenant or recovery route is unavailable' },
+  },
 });
 registry.registerPath({
   method: 'get', path: '/api/t/{tenantSlug}/tenant/domains',
@@ -3289,6 +3407,37 @@ registry.registerPath({
   ...authzExtension('tenant.settings.manage', 'DELETE', '/api/t/{tenantSlug}/tenant/discovery-domains/{domainId}'),
   request: { params: TenantDiscoveryDomainPathSchema },
   responses: { 204: { description: 'Organization discovery disabled for this domain' } },
+});
+registry.registerPath({
+  method: 'get', path: '/api/auth/work-domain-organizations',
+  ...authzExemption('GET', '/api/auth/work-domain-organizations'),
+  responses: { 200: { description: 'Organizations discoverable through the authenticated account’s verified work email', content: { 'application/json': { schema: z.array(z.object({
+    tenantSlug: z.string(), name: z.string(), pending: z.boolean(), autoAcceptMembers: z.boolean(),
+  })) } } } },
+});
+registry.registerPath({
+  method: 'post', path: '/api/auth/work-domain-organizations',
+  ...authzExemption('POST', '/api/auth/work-domain-organizations'),
+  request: { body: { content: { 'application/json': { schema: z.object({ tenantSlug: z.string().min(1).max(63), automatic: z.boolean().optional() }).strict() } } } },
+  responses: { 200: { description: 'Membership outcome', content: { 'application/json': { schema: z.object({ state: z.enum(['pending', 'accepted']) }) } } }, 403: { description: 'Membership unavailable or company SSO required' } },
+});
+registry.registerPath({
+  method: 'put', path: '/api/t/{tenantSlug}/tenant/discovery-domains/{domainId}/membership',
+  ...authzExtension('tenant.members.manage', 'PUT', '/api/t/{tenantSlug}/tenant/discovery-domains/{domainId}/membership'),
+  request: { params: TenantDiscoveryDomainPathSchema, body: { content: { 'application/json': { schema: z.object({ autoAcceptMembers: z.boolean() }).strict() } } } },
+  responses: { 204: { description: 'Membership policy updated for a verified domain' } },
+});
+registry.registerPath({
+  method: 'get', path: '/api/t/{tenantSlug}/tenant/membership-requests',
+  ...authzExtension('tenant.members.manage', 'GET', '/api/t/{tenantSlug}/tenant/membership-requests'),
+  request: { params: TenantPathSchema },
+  responses: { 200: { description: 'Pending membership requests', content: { 'application/json': { schema: z.array(z.object({ userId: z.string(), email: z.email() })) } } } },
+});
+registry.registerPath({
+  method: 'post', path: '/api/t/{tenantSlug}/tenant/membership-requests/{userId}',
+  ...authzExtension('tenant.members.manage', 'POST', '/api/t/{tenantSlug}/tenant/membership-requests/{userId}'),
+  request: { params: TenantPathSchema.extend({ userId: z.string().min(1) }), body: { content: { 'application/json': { schema: z.object({ decision: z.enum(['approve', 'decline']) }).strict() } } } },
+  responses: { 200: { description: 'Membership decision recorded and email submission result', content: { 'application/json': { schema: z.object({ notification: z.enum(['submitted', 'unconfirmed']) }) } } } },
 });
 registry.registerPath({
   method: 'get', path: '/api/t/{tenantSlug}/tenant/members',
@@ -3598,9 +3747,20 @@ registry.registerPath({
   responses: { 200: { description: 'Project member candidate lookup', content: { 'application/json': { schema: ProjectMemberLookupSchema } } } },
 });
 
+const organizationInvitationServers = [
+  {
+    url: '/t/{tenantSlug}',
+    description: 'Organization selected by URL name',
+    variables: { tenantSlug: { default: 'default', description: 'Organization URL name' } },
+  },
+  { url: '/', description: 'Single-organization deployment or verified organization hostname' },
+];
+
 registry.registerPath({
   method: 'get',
   path: '/starbase-api/projects/{projectId}/members/capabilities',
+  servers: organizationInvitationServers,
+  description: 'Returns the email and local sign-in options configured for the resolved organization.',
   ...authzExtension('project.members.invite', 'GET', '/starbase-api/projects/{projectId}/members/capabilities'),
   request: { params: z.object({ projectId: z.string().uuid() }) },
   responses: { 200: { description: 'Project member invitation capabilities', content: { 'application/json': { schema: ProjectMemberCapabilitiesSchema } } } },
@@ -3625,6 +3785,7 @@ registry.registerPath({
 registry.registerPath({
   method: 'post',
   path: '/starbase-api/projects/{projectId}/pending-invites/{invitationId}/reissue',
+  servers: organizationInvitationServers,
   ...authzExtension('project.members.invite', 'POST', '/starbase-api/projects/{projectId}/pending-invites/{invitationId}/reissue'),
   request: { params: z.object({ projectId: z.string().uuid(), invitationId: z.string().uuid() }) },
   responses: { 200: { description: 'Manual project invitation reissued', content: { 'application/json': { schema: ReissuedManualProjectInvitationSchema } } }, 403: { description: 'Project access is SSO-managed or the caller lacks permission' } },
@@ -3633,6 +3794,7 @@ registry.registerPath({
 registry.registerPath({
   method: 'post',
   path: '/starbase-api/projects/{projectId}/members',
+  servers: organizationInvitationServers,
   ...authzExtension('project.members.add', 'POST', '/starbase-api/projects/{projectId}/members'),
   request: { params: z.object({ projectId: z.string().uuid() }), body: { content: { 'application/json': { schema: AddProjectMemberRequest } } } },
   responses: { 201: { description: 'Member added directly or invitation created', content: { 'application/json': { schema: ProjectMemberAddResponseSchema } } }, 403: { description: 'Project access is SSO-managed or the caller lacks permission' } },
@@ -3702,6 +3864,8 @@ registry.registerPath({
 registry.registerPath({
   method: 'get',
   path: '/engines-api/engines/{engineId}/members/capabilities',
+  servers: organizationInvitationServers,
+  description: 'Returns the email and local sign-in options configured for the resolved organization.',
   ...authzExtension('engine.members.invite', 'GET', '/engines-api/engines/{engineId}/members/capabilities'),
   request: { params: z.object({ engineId: z.string() }) },
   responses: { 200: { description: 'Engine member invitation capabilities', content: { 'application/json': { schema: EngineMemberCapabilitiesSchema } } } },
@@ -3718,6 +3882,7 @@ registry.registerPath({
 registry.registerPath({
   method: 'post',
   path: '/engines-api/engines/{engineId}/members',
+  servers: organizationInvitationServers,
   ...authzExtension('engine.members.add', 'POST', '/engines-api/engines/{engineId}/members'),
   request: { params: z.object({ engineId: z.string() }), body: { content: { 'application/json': { schema: AddEngineMemberRequest } } } },
   responses: { 201: { description: 'Member added directly or invitation created', content: { 'application/json': { schema: EngineMemberAddResponseSchema } } }, 403: { description: 'Engine access is SSO-managed or the caller lacks permission' } },
@@ -3742,26 +3907,40 @@ registry.registerPath({
 registry.registerPath({
   method: 'post',
   path: '/engines-api/engines/{engineId}/pending-invites/{invitationId}/reissue',
+  servers: organizationInvitationServers,
   ...authzExtension('engine.members.invite', 'POST', '/engines-api/engines/{engineId}/pending-invites/{invitationId}/reissue'),
   request: { params: z.object({ engineId: z.string(), invitationId: z.string().uuid() }) },
   responses: { 200: { description: 'Manual invitation reissued', content: { 'application/json': { schema: ReissuedManualEngineInvitationSchema } } }, 403: { description: 'Engine access is SSO-managed or the caller lacks permission' } },
 });
 
-registry.registerPath({
-  method: 'post',
-  path: '/engines-api/engines/{engineId}/delegate',
-  ...authzExtension('engine.delegate.manage', 'POST', '/engines-api/engines/{engineId}/delegate'),
-  request: { params: z.object({ engineId: z.string() }), body: { content: { 'application/json': { schema: AssignDelegateRequest } } } },
-  responses: { 200: { description: 'Delegate assigned', content: { 'application/json': { schema: z.object({ message: z.string() }) } } }, 403: { description: 'Engine access is SSO-managed or the caller lacks permission' } },
-});
-
-registry.registerPath({
-  method: 'post',
-  path: '/engines-api/engines/{engineId}/transfer-ownership',
-  ...authzExtension('engine.ownership.transfer', 'POST', '/engines-api/engines/{engineId}/transfer-ownership'),
-  request: { params: z.object({ engineId: z.string() }), body: { content: { 'application/json': { schema: TransferEngineOwnershipRequest } } } },
-  responses: { 200: { description: 'Ownership transferred', content: { 'application/json': { schema: z.object({ message: z.string() }) } } }, 403: { description: 'Engine access is SSO-managed or the caller lacks permission' } },
-});
+// Engine management mounts the same handlers on the tenant router and its compatibility root.
+for (const tenantScoped of [false, true]) {
+  const prefix = tenantScoped ? '/t/{tenantSlug}' : '';
+  const params = tenantScoped
+    ? z.object({ tenantSlug: TenantSlugSchema, engineId: z.string() })
+    : z.object({ engineId: z.string() });
+  for (const [command, action, schema, success] of [
+    ['delegate', 'engine.delegate.manage', AssignDelegateRequest, 'Delegate updated'],
+    ['transfer-ownership', 'engine.ownership.transfer', TransferEngineOwnershipRequest, 'Ownership transferred'],
+  ] as const) {
+    const route = `${prefix}/engines-api/engines/{engineId}/${command}`;
+    registry.registerPath({
+      method: 'post', path: route,
+      description: tenantScoped ? 'Change the appointment within the selected tenant.' : 'Compatibility route. In pooled deployments the host must resolve to a verified tenant.',
+      security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+      ...authzExtension(action, 'POST', route),
+      request: { params, body: { content: { 'application/json': { schema } } } },
+      responses: {
+        200: { description: success, content: { 'application/json': { schema: z.object({ message: z.string() }) } } },
+        400: { description: 'Invalid appointment' },
+        401: { description: 'Authentication required' },
+        403: { description: 'Engine access is SSO-managed or the caller lacks permission' },
+        404: { description: 'Engine or user unavailable in this scope' },
+        409: { description: 'The current appointments differ from the expected revision' },
+      },
+    });
+  }
+}
 
 registry.registerPath({
   method: 'post',
@@ -4249,6 +4428,28 @@ for (const [method, path, requestSchema, responseSchema] of [
   });
 }
 
+registry.registerPath({
+  method: 'get',
+  path: '/api/auth/documentation/subscriber',
+  description: 'Returns the current verified email to the documentation gateway. The bearer must be an active documentation session.',
+  ...authzExemption('GET', '/api/auth/documentation/subscriber'),
+  security: [{ BearerAuth: [] }],
+  request: { headers: z.object({
+    'x-enterpriseglue-documentation-key': z.string().min(1).describe('Dedicated documentation gateway credential'),
+  }) },
+  responses: {
+    200: {
+      description: 'Verified email for subscriber matching',
+      headers: { 'Cache-Control': { schema: { type: 'string', enum: ['no-store'] } } },
+      content: { 'application/json': { schema: DocumentationSubscriberIdentitySchema } },
+    },
+    401: { description: 'Invalid gateway credential or invalid, expired or revoked documentation session' },
+    403: { description: 'The account is no longer eligible' },
+    404: { description: 'Documentation integration is disabled' },
+    429: { description: 'Request rate limit exceeded' },
+  },
+});
+
 // POST /api/auth/login
 registry.registerPath({
   method: 'get',
@@ -4256,24 +4457,74 @@ registry.registerPath({
   ...authzExemption('GET', '/api/auth/cloud-signup/providers'),
   responses: { 200: { description: 'Sanitized, explicitly enabled Cloud account identity methods', content: { 'application/json': { schema: z.array(z.object({ id: z.string(), displayName: z.string(), protocol: z.enum(['oidc', 'saml']) }).strict()) } } }, 404: { description: 'Cloud account identity is disabled' } },
 });
+const { CloudMicrosoftEmailConflictSchema, CloudMicrosoftEmailRequestSchema, CloudMicrosoftEmailDestinationSchema, CloudMicrosoftEmailCompleteSchema } = await import('./auth/cloud-microsoft-email.js');
 registry.registerPath({
   method: 'get',
   path: '/api/auth/cloud-signup/providers/{providerId}/start',
   ...authzExemption('GET', '/api/auth/cloud-signup/providers/:providerId/start'),
-  request: { params: z.object({ providerId: z.string() }), query: z.object({ returnTo: z.enum(['/cloud/onboarding', '/login', '/documentation/access']) }).strict() },
-  responses: { 302: { description: 'Start a signed provider flow returning to Cloud onboarding, organization login or documentation access' }, 404: { description: 'Cloud account identity or provider unavailable' } },
+  request: { params: z.object({ providerId: z.string() }), query: z.object({ returnTo: CloudMicrosoftEmailDestinationSchema }).strict() },
+  responses: { 302: { description: 'Start a signed provider flow returning to Cloud onboarding, organization login or documentation access', headers: ssoRedirectHeaders }, 400: { description: 'Invalid account return path' }, 404: { description: 'Cloud account identity or provider unavailable' } },
+});
+registry.registerPath({
+  method: 'post', path: '/api/auth/cloud-signup/microsoft/email/request',
+  ...authzExemption('POST', '/api/auth/cloud-signup/microsoft/email/request'),
+  request: { body: { content: { 'application/json': { schema: CloudMicrosoftEmailRequestSchema } } } },
+  responses: {
+    202: { description: 'Verification message accepted for delivery', content: { 'application/json': { schema: z.object({ success: z.literal(true) }) } } },
+    400: { description: 'Invalid email address' }, 401: { description: 'Missing or expired Microsoft browser proof' },
+    403: { description: 'Missing or invalid browser CSRF token' }, 404: { description: 'Cloud signup is disabled' },
+    503: { description: 'Outbound email is unavailable' },
+  },
+});
+registry.registerPath({
+  method: 'get', path: '/api/auth/cloud-signup/microsoft/email/verify',
+  ...authzExemption('GET', '/api/auth/cloud-signup/microsoft/email/verify'),
+  request: { query: z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }) },
+  responses: { 302: { description: 'A valid link sets a short-lived proof cookie in the initiating browser. A non-secret flow ID can restore local navigation in another tab. Invalid HTML navigations redirect to recovery without setting a cookie.' },
+    401: { description: 'Invalid, replaced or expired proof' }, 404: { description: 'Cloud signup is disabled' } },
+});
+registry.registerPath({
+  method: 'post', path: '/api/auth/cloud-signup/microsoft/email/complete',
+  ...authzExemption('POST', '/api/auth/cloud-signup/microsoft/email/complete'),
+  responses: {
+    200: { description: 'Consumes the proofs and issues a Cloud session', content: { 'application/json': { schema: CloudMicrosoftEmailCompleteSchema } } },
+    401: { description: 'Missing, invalid, expired or consumed proof, or provider changed' },
+    403: { description: 'Invalid browser CSRF token or deactivated account' }, 404: { description: 'Cloud signup or the provider is unavailable' },
+    409: { description: 'Proof consumed. Confirm the existing account before optional connection. Method availability is advisory. No session issued. No-store.',
+      content: { 'application/json': { schema: CloudMicrosoftEmailConflictSchema } } },
+  },
+});
+const { CloudEmailSignupChallengeSchema, CloudEmailSignupRequestSchema } = await import('./auth/cloud-email-signup.js');
+registry.registerPath({
+  method: 'get', path: '/api/auth/cloud-signup/email/challenge',
+  ...authzExemption('GET', '/api/auth/cloud-signup/email/challenge'),
+  responses: {
+    200: { description: 'Public email verification widget key, or null when disabled', content: { 'application/json': { schema: CloudEmailSignupChallengeSchema } } },
+    404: { description: 'Managed Cloud account identity is disabled' },
+  },
 });
 registry.registerPath({
   method: 'post', path: '/api/auth/cloud-signup/email/request',
   ...authzExemption('POST', '/api/auth/cloud-signup/email/request'),
-  request: { body: { content: { 'application/json': { schema: z.object({ email: z.email().max(320), intent: z.enum(['cloud', 'documentation']).optional() }).strict() } } } },
-  responses: { 202: { description: 'Generic response; a verification link or existing-account guidance is sent when eligible', content: { 'application/json': { schema: z.object({ message: z.string() }) } } }, 404: { description: 'Managed Cloud account identity is disabled' }, 503: { description: 'Outbound email is unavailable' } },
+  request: { body: { content: { 'application/json': { schema: CloudEmailSignupRequestSchema } } } },
+  responses: { 202: { description: 'Generic response; a verification link or existing-account guidance is sent when eligible', content: { 'application/json': { schema: z.object({ message: z.string() }) } } }, 400: { description: 'Disposable address or missing, invalid, expired or reused configured challenge' }, 404: { description: 'Managed Cloud account identity is disabled' }, 503: { description: 'Email or verification service unavailable' } },
 });
 registry.registerPath({
   method: 'get', path: '/api/auth/cloud-signup/email/verify',
   ...authzExemption('GET', '/api/auth/cloud-signup/email/verify'),
   request: { query: z.object({ token: z.string(), intent: z.enum(['cloud', 'documentation']).optional() }) },
-  responses: { 302: { description: 'Sets short-lived, HttpOnly address-proof cookie and redirects to passkey registration; does not create an account' }, 401: { description: 'Invalid or expired link' } },
+  responses: { 302: { description: 'Sets a short-lived HttpOnly proof cookie and redirects to the applicable email continuation' }, 401: { description: 'Invalid or expired link' }, 404: { description: 'Managed Cloud account identity is disabled' } },
+});
+registry.registerPath({
+  method: 'post', path: '/api/auth/cloud-signup/email/complete',
+  ...authzExemption('POST', '/api/auth/cloud-signup/email/complete'),
+  responses: {
+    200: { description: 'Consumes the proof and signs in the existing Cloud email-link account', content: { 'application/json': { schema: z.object({ success: z.literal(true) }) } } },
+    201: { description: 'Consumes the proof and creates a signed-in Cloud email-link account', content: { 'application/json': { schema: z.object({ success: z.literal(true) }) } } },
+    401: { description: 'Missing, ineligible, expired or consumed email proof' },
+    403: { description: 'Missing or invalid browser CSRF token' },
+    404: { description: 'Managed Cloud account identity is disabled' },
+  },
 });
 registry.registerPath({
   method: 'post', path: '/api/auth/cloud-signup/email/passkey/options',
@@ -4297,6 +4548,19 @@ registry.registerPath({
   request: { body: { content: { 'application/json': { schema: z.object({ id: z.string(), rawId: z.string(), type: z.literal('public-key'), response: z.record(z.string(), z.unknown()), clientExtensionResults: z.record(z.string(), z.unknown()) }).passthrough() } } } },
   responses: { 200: { description: 'Consumes the challenge and issues a tenant-neutral Cloud account session after verified user-presence and user-verification evidence', content: { 'application/json': { schema: z.object({ success: z.literal(true) }) } } }, 401: { description: 'Invalid, expired, or reused passkey assertion' } },
 });
+registry.registerPath({
+  method: 'post', path: '/api/auth/cloud-passkey/register/options',
+  security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+  ...authzExemption('POST', '/api/auth/cloud-passkey/register/options'),
+  responses: { 200: { description: 'Session-bound WebAuthn registration options for a signed-in Cloud email-link account', content: { 'application/json': { schema: z.object({ challenge: z.string() }).passthrough() } } }, 401: { description: 'Eligible Cloud email-link session required' } },
+});
+registry.registerPath({
+  method: 'post', path: '/api/auth/cloud-passkey/register/complete',
+  security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+  ...authzExemption('POST', '/api/auth/cloud-passkey/register/complete'),
+  request: { body: { content: { 'application/json': { schema: z.object({ id: z.string(), rawId: z.string(), type: z.literal('public-key'), response: z.record(z.string(), z.unknown()), clientExtensionResults: z.record(z.string(), z.unknown()) }).passthrough() } } } },
+  responses: { 201: { description: 'Adds a verified passkey to the authenticated account', content: { 'application/json': { schema: z.object({ success: z.literal(true) }) } } }, 400: { description: 'Invalid registration payload' }, 401: { description: 'Ineligible session or invalid, expired or consumed registration challenge' }, 413: { description: 'Registration payload exceeds the supported limit' } },
+});
 
 registry.registerPath({
   method: 'post',
@@ -4317,13 +4581,30 @@ registry.registerPath({
   },
 });
 
+registry.registerPath({
+  method: 'post', path: '/api/auth/recovery/session',
+  security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+  ...authzExemption('POST', '/api/auth/recovery/session'),
+  request: { body: { required: true, content: { 'application/json': { schema: z.object({}).strict() } } } },
+  responses: {
+    204: { description: 'Short platform-administrator recovery session issued in browser cookies' },
+    401: { description: 'A recent verified platform-administrator Cloud session is required' },
+    403: { description: 'Valid CSRF proof is required' },
+  },
+});
+
+registry.registerComponent('securitySchemes', 'OnboardingTokenCookie', {
+  type: 'apiKey', in: 'cookie', name: 'onboardingToken',
+  description: 'Browser-bound token from a verified invitation.',
+});
+
 // POST /api/auth/complete-onboarding
 registry.registerPath({ method: 'get', path: '/api/auth/onboarding/login-methods', ...authzExemption('GET', '/api/auth/onboarding/login-methods'), responses: {
   200: { description: 'Enrollment methods for the verified invitation tenant; requires the onboarding cookie', content: { 'application/json': { schema: identityProviderMigrationSchemas.PublicLoginMethodsResponseSchema } } },
   401: { description: 'Missing, stale or invalid onboarding context' },
 } });
-registry.registerPath({ method: 'get', path: '/api/auth/onboarding/providers/{providerId}/start', ...authzExemption('GET', '/api/auth/onboarding/providers/:providerId/start'), request: { params: z.object({ providerId: z.string() }) }, responses: {
-  302: { description: 'Start invitation-bound OIDC or SAML enrollment using the onboarding cookie; no account ID or invitation credential is accepted as input' },
+registry.registerPath({ method: 'get', path: '/api/auth/onboarding/providers/{providerId}/start', security: [{ OnboardingTokenCookie: [] }], ...authzExemption('GET', '/api/auth/onboarding/providers/:providerId/start'), request: { params: z.object({ providerId: z.string() }), query: ssoReturnQuery }, responses: {
+  302: { description: 'Start invitation-bound OIDC or SAML enrollment using the onboarding cookie', headers: ssoRedirectHeaders },
   401: { description: 'Missing, stale or invalid onboarding context' }, 404: { description: 'Provider unavailable in the invitation tenant' },
 } });
 registry.registerPath({ method: 'post', path: '/api/auth/onboarding/providers/{providerId}/login', ...authzExemption('POST', '/api/auth/onboarding/providers/:providerId/login'), request: {
@@ -4378,8 +4659,8 @@ registry.registerPath({ method: 'get', path: '/api/t/{tenantSlug}/auth/onboardin
   200: { description: 'Enrollment methods for the verified invitation tenant; requires the onboarding cookie', content: { 'application/json': { schema: identityProviderMigrationSchemas.PublicLoginMethodsResponseSchema } } },
   401: { description: 'Missing, stale or invalid onboarding context' },
 } });
-registry.registerPath({ method: 'get', path: '/api/t/{tenantSlug}/auth/onboarding/providers/{providerId}/start', ...authzExemption('GET', '/api/t/:tenantSlug/auth/onboarding/providers/:providerId/start'), request: { params: z.object({ tenantSlug: TenantSlugSchema, providerId: z.string() }) }, responses: {
-  302: { description: 'Start invitation-bound OIDC or SAML enrollment using the onboarding cookie; no account ID or invitation credential is accepted as input' },
+registry.registerPath({ method: 'get', path: '/api/t/{tenantSlug}/auth/onboarding/providers/{providerId}/start', security: [{ OnboardingTokenCookie: [] }], ...authzExemption('GET', '/api/t/:tenantSlug/auth/onboarding/providers/:providerId/start'), request: { params: z.object({ tenantSlug: TenantSlugSchema, providerId: z.string() }), query: ssoReturnQuery }, responses: {
+  302: { description: 'Start invitation-bound OIDC or SAML enrollment using the onboarding cookie', headers: ssoRedirectHeaders },
   401: { description: 'Missing, stale or invalid onboarding context' }, 404: { description: 'Provider unavailable in the invitation tenant' },
 } });
 registry.registerPath({ method: 'post', path: '/api/t/{tenantSlug}/auth/onboarding/providers/{providerId}/login', ...authzExemption('POST', '/api/t/:tenantSlug/auth/onboarding/providers/:providerId/login'), request: {
@@ -4435,6 +4716,25 @@ registry.registerPath({
   path: '/api/auth/me',
   ...authzExemption('GET', '/api/auth/me'),
   responses: { 200: { description: 'Current user profile', content: { 'application/json': { schema: AuthenticatedSessionUserSchema } } }, 401: { description: 'Not authenticated' } },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/auth/me/version',
+  security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+  ...authzExemption('GET', '/api/auth/me/version'),
+  summary: 'Read the release of the backend serving the current account request',
+  description: 'Account and tenant sessions use the same path without a tenant selector.',
+  responses: {
+    200: {
+      description: 'Product release (X.Y.Z), development for a local build, or null when unavailable.',
+      headers: { 'Cache-Control': { schema: { type: 'string', enum: ['private, no-store'] } } },
+      content: { 'application/json': { schema: AccountVersionSchema, example: { version: '1.2.3' } } },
+    },
+    401: { description: 'Not authenticated', content: { 'application/json': { schema: AppErrorSchema } } },
+    403: { description: 'Account verification or session policy prevented access', content: { 'application/json': { schema: AppErrorSchema } } },
+    429: { description: 'API request limit reached', content: { 'application/json': { schema: z.object({ error: z.string() }) } } },
+  },
 });
 
 // PATCH /api/auth/me
@@ -4522,19 +4822,35 @@ registry.registerPath({
   method: 'get',
   path: '/api/auth/platform-settings',
   summary: 'Read non-secret settings and effective governance behavior for the authenticated UI',
-  description: 'Returns policy modes plus derived read-only behavior. The behavior describes platform policy only; clients must still enforce the current principal permission snapshot and per-record ownership.',
+  description: 'Returns policy modes and derived read-only behavior. On single-tenant installations, authorized manual engine registrars also receive the gateway origin and example path. Clients must still enforce the current principal permission snapshot and per-record ownership.',
   ...authzExemption('GET', '/api/auth/platform-settings'),
   responses: { 200: { description: 'Public platform settings', content: { 'application/json': { schema: PublicPlatformSettingsSchema } } } },
 });
 
-registry.registerPath({ method: 'get', path: '/api/auth/identity/{key}/start', ...authzExemption('GET', '/api/auth/identity/{key}/start'), request: { params: z.object({ key: z.string() }) }, responses: { 302: { description: 'Redirect to the selected OIDC identity provider' } } });
-registry.registerPath({ method: 'get', path: '/api/auth/identity/callback', ...authzExemption('GET', '/api/auth/identity/callback'), responses: { 302: { description: 'Provider-neutral OIDC callback redirect' } } });
+registry.registerPath({ method: 'get', path: '/api/auth/identity/{key}/start', ...authzExemption('GET', '/api/auth/identity/{key}/start'), request: { params: z.object({ key: z.string() }), query: ssoReturnQuery }, responses: { 302: { description: 'Redirect to the selected OIDC or SAML identity provider', headers: ssoRedirectHeaders }, 404: { description: 'Identity provider not found' } } });
+registry.registerPath({
+  method: 'get', path: '/api/auth/identity/callback',
+  ...authzExemption('GET', '/api/auth/identity/callback'),
+  request: { query: oidcCallbackQuery },
+  responses: oidcCallbackResponses,
+});
+registry.registerPath({
+  method: 'post', path: '/api/auth/identity/callback',
+  ...authzExemption('POST', '/api/auth/identity/callback'),
+  request: { body: oidcCallbackFormBody },
+  responses: { ...oidcCallbackResponses, 413: { description: 'Callback form exceeds the supported size' } },
+});
 registry.registerPath({ method: 'post', path: '/api/auth/identity/{key}/ldap/login', ...authzExemption('POST', '/api/auth/identity/{key}/ldap/login'), request: { params: z.object({ key: z.string() }), body: { content: { 'application/json': { schema: z.object({ username: z.string(), password: z.string() }) } } } }, responses: { 200: { description: 'LDAP identity login', content: { 'application/json': { schema: AuthenticatedSessionLoginResponseSchema } } }, 401: { description: 'Invalid directory credentials' } } });
 registry.registerPath({ method: 'get', path: '/api/auth/providers/enabled', ...authzExemption('GET', '/api/auth/providers/enabled'), responses: { 200: { description: 'Compatibility response for enabled provider-neutral direct-login options. New clients use /api/auth/login-methods.', content: { 'application/json': { schema: z.array(z.object({ id: z.string(), key: z.string(), displayName: z.string(), organization: z.string().nullable(), protocol: z.enum(['oidc', 'saml', 'ldap']), loginMethod: z.enum(['redirect', 'password']) })) } } } } });
 registry.registerPath({ method: 'get', path: '/api/auth/login-methods', ...authzExemption('GET', '/api/auth/login-methods'), responses: { 200: { description: 'Policy-resolved login methods safe to show before authentication', content: { 'application/json': { schema: identityProviderMigrationSchemas.PublicLoginMethodsResponseSchema } } } } });
-registry.registerPath({ method: 'get', path: '/api/auth/providers/{providerId}/start', ...authzExemption('GET', '/api/auth/providers/{providerId}/start'), request: { params: z.object({ providerId: z.string() }) }, responses: { 302: { description: 'Redirect to the selected provider-neutral OIDC or SAML identity provider' }, 404: { description: 'Identity provider not found' } } });
+registry.registerPath({ method: 'get', path: '/api/auth/providers/{providerId}/start', ...authzExemption('GET', '/api/auth/providers/{providerId}/start'), request: { params: z.object({ providerId: z.string() }), query: ssoReturnQuery }, responses: { 302: { description: 'Redirect to the selected provider-neutral OIDC or SAML identity provider', headers: ssoRedirectHeaders }, 404: { description: 'Identity provider not found' } } });
 registry.registerPath({ method: 'post', path: '/api/auth/providers/{providerId}/login', ...authzExemption('POST', '/api/auth/providers/{providerId}/login'), request: { params: z.object({ providerId: z.string() }), body: { content: { 'application/json': { schema: z.object({ username: z.string(), password: z.string() }) } } } }, responses: { 200: { description: 'Provider-neutral LDAP identity login', content: { 'application/json': { schema: AuthenticatedSessionLoginResponseSchema } } }, 401: { description: 'Invalid directory credentials' } } });
-registry.registerPath({ method: 'post', path: '/api/auth/providers/saml/callback', ...authzExemption('POST', '/api/auth/providers/saml/callback'), request: { body: { content: { 'application/x-www-form-urlencoded': { schema: z.object({ SAMLResponse: z.string(), RelayState: z.string() }) } } } }, responses: { 302: { description: 'Provider-neutral SAML callback redirect' }, 401: { description: 'Invalid identity provider state' } } });
+registry.registerPath({
+  method: 'post', path: '/api/auth/providers/saml/callback',
+  ...authzExemption('POST', '/api/auth/providers/saml/callback'),
+  request: { body: samlCallbackBody },
+  responses: samlCallbackResponses,
+});
 registry.registerPath({
   method: 'post',
   path: '/api/auth/providers/{providerId}/oidc/backchannel-logout',
@@ -4565,10 +4881,26 @@ registry.registerPath({
 
 const TenantProviderParamsSchema = z.object({ tenantSlug: z.string(), providerId: z.string() });
 registry.registerPath({ method: 'get', path: '/api/t/{tenantSlug}/auth/login-methods', ...authzExemption('GET', '/api/t/{tenantSlug}/auth/login-methods'), request: { params: z.object({ tenantSlug: z.string() }) }, responses: { 200: { description: 'Tenant-scoped policy-resolved login methods safe to show before authentication', content: { 'application/json': { schema: identityProviderMigrationSchemas.PublicLoginMethodsResponseSchema } } } } });
-registry.registerPath({ method: 'get', path: '/api/t/{tenantSlug}/auth/providers/{providerId}/start', ...authzExemption('GET', '/api/t/{tenantSlug}/auth/providers/{providerId}/start'), request: { params: TenantProviderParamsSchema }, responses: { 302: { description: 'Redirect to the selected tenant-scoped OIDC or SAML identity provider' }, 404: { description: 'Identity provider not found in the resolved tenant scope' } } });
+registry.registerPath({ method: 'get', path: '/api/t/{tenantSlug}/auth/providers/{providerId}/start', ...authzExemption('GET', '/api/t/{tenantSlug}/auth/providers/{providerId}/start'), request: { params: TenantProviderParamsSchema, query: ssoReturnQuery }, responses: { 302: { description: 'Redirect to the selected tenant-scoped OIDC or SAML identity provider', headers: ssoRedirectHeaders }, 404: { description: 'Identity provider not found in the resolved tenant scope' } } });
 registry.registerPath({ method: 'post', path: '/api/t/{tenantSlug}/auth/providers/{providerId}/login', ...authzExemption('POST', '/api/t/{tenantSlug}/auth/providers/{providerId}/login'), request: { params: TenantProviderParamsSchema, body: { content: { 'application/json': { schema: z.object({ username: z.string(), password: z.string() }) } } } }, responses: { 200: { description: 'Tenant-scoped provider-neutral LDAP identity login', content: { 'application/json': { schema: AuthenticatedSessionLoginResponseSchema } } }, 401: { description: 'Invalid directory credentials' } } });
-registry.registerPath({ method: 'get', path: '/api/t/{tenantSlug}/auth/identity/callback', ...authzExemption('GET', '/api/t/{tenantSlug}/auth/identity/callback'), request: { params: TenantPathSchema }, responses: { 302: { description: 'Release-aware tenant-scoped OIDC callback redirect' }, 401: { description: 'Invalid, expired, or cross-tenant state' } } });
-registry.registerPath({ method: 'post', path: '/api/t/{tenantSlug}/auth/providers/saml/callback', ...authzExemption('POST', '/api/t/{tenantSlug}/auth/providers/saml/callback'), request: { params: TenantPathSchema, body: { content: { 'application/x-www-form-urlencoded': { schema: z.object({ SAMLResponse: z.string(), RelayState: z.string() }) } } } }, responses: { 302: { description: 'Release-aware tenant-scoped SAML callback redirect' }, 401: { description: 'Invalid, expired, or cross-tenant assertion state' } } });
+registry.registerPath({
+  method: 'get', path: '/api/t/{tenantSlug}/auth/identity/callback',
+  ...authzExemption('GET', '/api/t/{tenantSlug}/auth/identity/callback'),
+  request: { params: TenantPathSchema, query: oidcCallbackQuery },
+  responses: oidcCallbackResponses,
+});
+registry.registerPath({
+  method: 'post', path: '/api/t/{tenantSlug}/auth/identity/callback',
+  ...authzExemption('POST', '/api/t/{tenantSlug}/auth/identity/callback'),
+  request: { params: TenantPathSchema, body: oidcCallbackFormBody },
+  responses: { ...oidcCallbackResponses, 413: { description: 'Callback form exceeds the supported size' } },
+});
+registry.registerPath({
+  method: 'post', path: '/api/t/{tenantSlug}/auth/providers/saml/callback',
+  ...authzExemption('POST', '/api/t/{tenantSlug}/auth/providers/saml/callback'),
+  request: { params: TenantPathSchema, body: samlCallbackBody },
+  responses: samlCallbackResponses,
+});
 
 // Tenant SSO config
 const TenantSsoConfigResponseSchema = z.object({
@@ -4819,6 +5151,8 @@ const {
   DeploymentEligibilityEvaluateRequestSchema,
   DeploymentEligibilityEvaluateResponseSchema,
   RoleAssignmentCreateSchema,
+  EngineDirectRolesSchema,
+  EngineAccessDirectorySchema,
   RoleAssignmentCreateResponseSchema,
   RoleAssignmentSchema,
   RoleDetailSchema,
@@ -4965,6 +5299,20 @@ registry.registerPath({
     }),
   },
   responses: { 200: { description: 'List role assignments', content: { 'application/json': { schema: z.array(RoleAssignmentSchema) } } } },
+});
+registry.registerPath({
+  method: 'get', path: '/api/authz/engines/{id}/access',
+  security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+  ...authzExtension('platform.authz.assignments.read', 'GET', '/api/authz/engines/{id}/access'),
+  request: { params: z.object({ id: z.string().min(1) }) },
+  responses: { 200: { description: 'Engine people, grant sources and role capabilities visible to the caller.', content: { 'application/json': { schema: EngineAccessDirectorySchema } } }, 403: { description: 'Engine access visibility is required.' }, 404: { description: 'Engine unavailable in the current tenant' } },
+});
+registry.registerPath({
+  method: 'put', path: '/api/authz/engines/{id}/direct-roles',
+  security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+  ...authzExtension('platform.authz.assignments.create', 'PUT', '/api/authz/engines/{id}/direct-roles'),
+  request: { params: z.object({ id: z.string().min(1) }), body: { content: { 'application/json': { schema: EngineDirectRolesSchema } } } },
+  responses: { 200: { description: 'Direct roles updated together.', content: { 'application/json': { schema: AuthzMutationSuccessResponseSchema } } }, 403: { description: 'Changes are restricted.' }, 409: { description: 'The direct grants changed since the edit began.' } },
 });
 registry.registerPath({ method: 'post', path: '/api/authz/role-assignments', ...authzExtension('platform.authz.assignments.create', 'POST', '/api/authz/role-assignments'), request: { body: { content: { 'application/json': { schema: RoleAssignmentCreateSchema } } } }, responses: { 201: { description: 'Role assignment created', content: { 'application/json': { schema: RoleAssignmentCreateResponseSchema } } }, 403: { description: 'The selected engine/project access domain is SSO-managed or the caller lacks permission' } } });
 registry.registerPath({ method: 'delete', path: '/api/authz/role-assignments/{id}', ...authzExtension('platform.authz.assignments.delete', 'DELETE', '/api/authz/role-assignments/:id'), request: { params: z.object({ id: z.string() }) }, responses: { 204: { description: 'Manual role assignment removed' }, 403: { description: 'The assignment access domain is SSO-managed, source-owned, or the caller lacks permission' } } });

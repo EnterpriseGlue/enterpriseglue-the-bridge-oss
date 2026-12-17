@@ -1,3 +1,4 @@
+import { Tenant } from '@enterpriseglue/shared/infrastructure/persistence/entities/Tenant.js';
 import { createHash, randomBytes } from 'crypto';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { Invitation, type InvitationDeliveryMethod, type InvitationResourceType } from '@enterpriseglue/shared/infrastructure/persistence/entities/Invitation.js';
@@ -49,6 +50,7 @@ export interface CreateInvitationResult {
 }
 
 export interface InvitationInfo {
+  projectId?: string;
   email: string;
   tenantSlug: string;
   resourceType: InvitationResourceType;
@@ -165,6 +167,8 @@ function toInvitationInfo(invitation: Invitation, now: number): InvitationInfo {
     email: invitation.email,
     tenantSlug: invitation.tenantSlug,
     resourceType: invitation.resourceType,
+    ...(invitation.resourceType === 'project' && invitation.resourceId && invitation.status !== 'revoked'
+      && Number(invitation.expiresAt) > now ? { projectId: invitation.resourceId } : {}),
     resourceName: invitation.resourceName,
     resourceRole: invitation.resourceRole,
     resourceRoles: parseRoles(invitation.resourceRolesJson),
@@ -238,6 +242,9 @@ export class InvitationService {
         throw Errors.conflict('An invitation cannot initialize an existing account; sign in to that account first');
       }
     }
+    const organization = deliveryMethod === 'email' && (input.resourceType === 'project' || input.resourceType === 'engine')
+      ? await dataSource.getRepository(Tenant).findOne({ where: { id: tenantId }, select: ['name'] })
+      : undefined;
     const inviteToken = randomBytes(32).toString('hex');
     const inviteTokenHash = hashOpaqueToken(inviteToken);
     const oneTimePassword = generatePassword();
@@ -289,7 +296,7 @@ export class InvitationService {
     if (deliveryMethod === 'email') {
       const result = await sendInvitationEmail({
         to: input.email,
-        tenantName: input.resourceName || tenantSlug,
+        tenantName: organization?.name?.trim() || (input.resourceType === 'tenant' && input.resourceName) || tenantSlug,
         inviteUrl,
         resourceType: input.resourceType,
         invitedByName: input.invitedByName,

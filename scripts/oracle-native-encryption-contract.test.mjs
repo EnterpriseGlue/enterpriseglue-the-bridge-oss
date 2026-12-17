@@ -1,33 +1,42 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseEncryptionEvidence } from './verify-oracle-session-encryption.mjs';
 import { oracleClientComponent, addOracleClientComponent } from './complete-oracle-image-sbom.mjs';
 
-for (const protocol of ['oidc', 'saml', 'ldap']) {
-  test(`${protocol} browser preflight recognizes Linux ARM64 and CFT executables but rejects non-executable files`, () => {
+test('identity browser preflight accepts the pinned server or an executable local Chromium', (t) => {
+  for (const protocol of ['oidc', 'saml', 'ldap']) {
     const source = readFileSync(`scripts/run-local-${protocol}-rehearsal-test.sh`, 'utf8');
-    const line = source.split('\n').find(value => value.startsWith('if [[ -z "$headless_shell_path"'));
-    assert.ok(line);
-    const check = line.slice(line.indexOf('find '), line.indexOf('; then'));
-    const directory = mkdtempSync(path.join(tmpdir(), 'eg-headless-preflight-'));
-    const execute = () => execFileSync('bash', ['-c', `headless_shell_path="$HEADLESS_SHELL_TEST_DIR"; ${check}`], {
-      env: { ...process.env, HEADLESS_SHELL_TEST_DIR: directory }, stdio: 'pipe',
-    });
-    try {
-      assert.throws(execute);
-      for (const name of ['headless_shell', 'chrome-headless-shell', 'chrome-headless-shell.exe']) {
-        const file = path.join(directory, name);
-        writeFileSync(file, 'fixture'); chmodSync(file, 0o600);
-        assert.throws(execute);
-        chmodSync(file, 0o755); execute(); rmSync(file);
-      }
-    } finally { rmSync(directory, { recursive: true, force: true }); }
+    assert.match(source, /bash "[^"]+\/scripts\/check-rehearsal-chromium\.sh"/);
+  }
+
+  const directory = mkdtempSync(path.join(tmpdir(), 'eg-headless-preflight-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  writeFileSync(path.join(directory, 'pnpm'), '#!/usr/bin/env bash\nprintf "Chrome Headless Shell\\n  Install location: %s\\n" "$HEADLESS_SHELL_TEST_DIR"\n', { mode: 0o755 });
+  const execute = (endpoint = '') => execFileSync('bash', ['scripts/check-rehearsal-chromium.sh'], {
+    env: {
+      ...process.env,
+      PATH: `${directory}:${process.env.PATH}`,
+      HEADLESS_SHELL_TEST_DIR: directory,
+      PW_TEST_CONNECT_WS_ENDPOINT: endpoint,
+    },
+    stdio: 'pipe',
   });
-}
+
+  assert.throws(() => execute());
+  execute('ws://127.0.0.1:12345/test');
+  for (const name of ['headless_shell', 'chrome-headless-shell', 'chrome-headless-shell.exe']) {
+    const file = path.join(directory, name);
+    writeFileSync(file, 'fixture', { mode: 0o600 });
+    assert.throws(() => execute());
+    chmodSync(file, 0o755);
+    execute();
+    rmSync(file);
+  }
+});
 
 test('Oracle SBOM includes the correct architecture distribution and licence without losing scanner inventory', () => {
   const installer = readFileSync('backend/install-oracle-instant-client.sh', 'utf8');
@@ -64,6 +73,7 @@ test('default and Oracle production image flavors share the compiled application
 test('Oracle publication requires a released SHA and retained security-qualified bytes', () => {
   const publish = readFileSync('.github/workflows/oracle-image-release.yml', 'utf8');
   assert.match(publish, /workflow_dispatch:/);
+  assert.match(publish, /run-name: 'Oracle image \/ \$\{\{ inputs.release_tag \}\} \/ \$\{\{ inputs.source_ref \}\}'/);
   assert.doesNotMatch(publish.slice(publish.indexOf('  validate:'), publish.indexOf('  qualify:')), /actions\/checkout@/);
   assert.match(publish, /ref: \$\{\{ needs.validate.outputs.source_ref \}\}/);
   assert.doesNotMatch(publish, /ref: \$\{\{ inputs.source_ref \}\}/);
@@ -71,9 +81,17 @@ test('Oracle publication requires a released SHA and retained security-qualified
   assert.ok(publish.indexOf('scripts/scan-oracle-image.sh') < publish.indexOf('docker push'));
   assert.match(publish, /--type cyclonedx/);
   assert.match(publish, /actions\/attest-build-provenance@/);
+  const receipt = publish.slice(publish.indexOf('      - name: Sign and verify the publication receipt'), publish.indexOf('      - uses: actions/upload-artifact@'));
+  assert.match(receipt, /cosign attest .*--predicate oracle-image-publication\.json "\$subject"/);
+  assert.match(receipt, /cosign verify-attestation[\s\S]*--certificate-github-workflow-sha[\s\S]*\.predicate\) == \$receipt\[0\]/);
+  assert.doesNotMatch(receipt, /continue-on-error/);
+  assert.match(publish, /id: archive\n        if: always\(\)\n        continue-on-error: true/);
+  assert.match(publish, /steps\.archive\.outcome == 'failure'/);
   assert.match(publish, /COSIGN_EXPERIMENTAL: '1'/);
   assert.match(publish, /run-id: \$\{\{ needs.validate.outputs.qualification_run_id \|\| github.run_id \}\}/);
   assert.match(publish, /needs.qualify.result == 'skipped' && needs.validate.outputs.qualification_run_id != ''/);
+  const qualification = readFileSync('.github/workflows/oracle-native-encryption-reusable.yml', 'utf8');
+  assert.match(qualification, /bash scripts\/run-ci-playwright\.sh pnpm run test:oracle:nne:sso/);
   const harness = readFileSync('scripts/run-ci-identity-protocol-rehearsals.sh', 'utf8');
   assert.ok(harness.indexOf('scripts/scan-oracle-image.sh') < harness.indexOf('run_compose up --no-build'));
   const scan = readFileSync('scripts/scan-oracle-image.sh', 'utf8');
@@ -81,6 +99,40 @@ test('Oracle publication requires a released SHA and retained security-qualified
   assert.doesNotMatch(scan, /--ignore-unfixed/);
   assert.match(scan, /--format cyclonedx "\$image" > "\$output_dir\/sbom.cdx.json"/);
   assert.doesNotMatch(scan, /"\$output_dir:\/evidence"|--output \/evidence/);
+});
+
+test('Oracle qualification runs the declared browser setup for the exact source', (t) => {
+  const qualification = readFileSync('.github/workflows/oracle-native-encryption-reusable.yml', 'utf8');
+  const step = qualification.split('      - name: Qualify compiled Oracle image and SSO\n')[1].split('\n      - name:')[0];
+  const script = step.split('        run: |\n')[1].split('\n').map(line => line.slice(10)).join('\n');
+  const directory = mkdtempSync(path.join(tmpdir(), 'eg-qualification-browser-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  mkdirSync(path.join(directory, 'scripts'));
+  writeFileSync(path.join(directory, 'git'), [
+    '#!/usr/bin/env bash',
+    'case "$*" in',
+    '  "rev-parse HEAD") printf "%s\\n" "$FIXTURE_HEAD" ;;',
+    '  "show HEAD:.github/workflows/oracle-native-encryption-reusable.yml") printf "%s\\n" "$FIXTURE_RECIPE" ;;',
+    '  *) exit 1 ;;',
+    'esac',
+    '',
+  ].join('\n'), { mode: 0o755 });
+  writeFileSync(path.join(directory, 'pnpm'), '#!/usr/bin/env bash\nprintf "%s\\n" "$*"\n', { mode: 0o755 });
+  const source = 'a'.repeat(40);
+  const legacyRecipe = '      - run: pnpm exec playwright install --with-deps chromium';
+  const run = (sourceRef = source, recipe = legacyRecipe) => execFileSync('bash', ['-c', script], {
+    cwd: directory,
+    env: { ...process.env, PATH: `${directory}:${process.env.PATH}`, FROZEN_SOURCE_REF: sourceRef,
+      FIXTURE_HEAD: source, FIXTURE_RECIPE: recipe },
+    stdio: 'pipe',
+    encoding: 'utf8',
+  });
+  assert.equal(run(), 'exec playwright install --with-deps chromium\nrun test:oracle:nne:sso\n');
+  for (const args of [[''], ['b'.repeat(40)], [source, '']]) {
+    assert.throws(() => run(...args), /does not declare a supported Chromium setup/);
+  }
+  writeFileSync(path.join(directory, 'scripts/run-ci-playwright.sh'), 'printf "pinned browser: %s\\n" "$*"\n');
+  assert.equal(run(''), 'pinned browser: pnpm run test:oracle:nne:sso\n');
 });
 
 const workflow = readFileSync('.github/workflows/oracle-image-release.yml', 'utf8');
@@ -98,6 +150,7 @@ function releaseFixture() {
     release: { draft: false, prerelease: false, tag_name: 'v0.31.0' },
     commit: { sha: source }, comparison: { status: 'ahead' },
     run: { path: '.github/workflows/oracle-image-release.yml', event: 'workflow_dispatch',
+      display_title: 'Publish Qualified Oracle Backend Image',
       head_branch: 'main', head_sha: source, status: 'completed', conclusion: 'failure',
       repository: { full_name: 'EnterpriseGlue/enterpriseglue-the-bridge-oss' },
       head_repository: { full_name: 'EnterpriseGlue/enterpriseglue-the-bridge-oss' } },
@@ -163,6 +216,19 @@ test('Oracle recovery reuses completed native qualification from the exact first
   assert.equal(result.calls.find(call => call.method === 'jobs').argument.filter, 'latest');
 });
 
+test('Oracle recovery reuses an exact release qualified from a later protected workflow revision', async () => {
+  const fixture = releaseFixture();
+  fixture.environment.QUALIFICATION_RUN_ID = '123';
+  fixture.run.head_sha = 'b'.repeat(40);
+  fixture.run.display_title = `Oracle image / ${fixture.release.tag_name} / ${fixture.commit.sha}`;
+  assert.equal((await verifyRelease(fixture)).outputs.qualification_run_id, '123');
+  for (const title of [`Oracle image / v0.32.0 / ${fixture.commit.sha}`,
+    `Oracle image / ${fixture.release.tag_name} / ${fixture.run.head_sha}`]) {
+    fixture.run.display_title = title;
+    await assert.rejects(verifyRelease(fixture), /Oracle recovery requires/);
+  }
+});
+
 for (const [name, change] of [
   ['invalid run ID', f => { f.environment.QUALIFICATION_RUN_ID = 'main'; }],
   ['unsafe integer', f => { f.environment.QUALIFICATION_RUN_ID = '9007199254740992'; }],
@@ -211,7 +277,7 @@ const publisherCosignCommands = workflow.split('\n').flatMap((line, index, lines
 if (process.env.ORACLE_COSIGN_MODE_CANARY === 'true') {
   test('pinned Cosign accepts the publisher OCI mode only with its declared experimental environment', () => {
     const version = execFileSync('cosign', ['version', '--json'], { encoding: 'utf8' });
-    assert.equal(JSON.parse(version).gitVersion, 'v3.1.3');
+    assert.equal(JSON.parse(version).gitVersion, 'v3.1.5');
     const env = { ...process.env, COSIGN_EXPERIMENTAL: '' };
     const args = ['sign', '--registry-referrers-mode=oci-1-1', '--help'];
     assert.throws(() => execFileSync('cosign', args, { env, stdio: 'pipe' }), /COSIGN_EXPERIMENTAL/);
@@ -219,12 +285,14 @@ if (process.env.ORACLE_COSIGN_MODE_CANARY === 'true') {
   });
 
   test('the exact pinned CLI accepts every Cosign invocation from the Oracle publisher', () => {
-    assert.equal(publisherCosignCommands.length, 3);
+    assert.equal(publisherCosignCommands.length, 4);
     for (const command of publisherCosignCommands) {
       execFileSync('bash', ['-c', `set -euo pipefail\n${command} --help`], {
         env: { ...process.env, COSIGN_EXPERIMENTAL: '1', arch: 'amd64',
           image: 'ghcr.io/enterpriseglue/enterpriseglue-release-canary-backend',
-          ref: 'ghcr.io/enterpriseglue/enterpriseglue-release-canary-backend@sha256:' + 'a'.repeat(64), digest: 'sha256:' + 'a'.repeat(64) },
+          ref: 'ghcr.io/enterpriseglue/enterpriseglue-release-canary-backend@sha256:' + 'a'.repeat(64), digest: 'sha256:' + 'a'.repeat(64),
+          subject: 'ghcr.io/enterpriseglue/enterpriseglue-release-canary-backend@sha256:' + 'a'.repeat(64),
+          predicate_type: 'https://enterpriseglue.ai/attestations/oracle-image-publication/v1' },
         stdio: 'pipe',
       });
     }
@@ -253,6 +321,32 @@ if (process.env.ORACLE_COSIGN_SCRATCH_SUBJECT) {
         env: { ...process.env, COSIGN_EXPERIMENTAL: '1' }, encoding: 'utf8', stdio: 'pipe', timeout: 180000,
       });
       assert.ok(verified.trim(), 'The signed CycloneDX attestation must be verified.');
+    } finally { rmSync(directory, { recursive: true, force: true }); }
+  });
+
+  test('the Oracle receipt is retrievable from the signed scratch digest without an Actions archive', () => {
+    const subject = process.env.ORACLE_COSIGN_SCRATCH_SUBJECT;
+    const identity = process.env.ORACLE_COSIGN_CERTIFICATE_IDENTITY;
+    assert.match(subject, /^ghcr\.io\/enterpriseglue\/enterpriseglue-release-canary-backend@sha256:[0-9a-f]{64}$/);
+    assert.match(identity, /^https:\/\/github\.com\/EnterpriseGlue\/enterpriseglue-the-bridge-oss\/\.github\/workflows\/release-canary\.yml@refs\/heads\/[A-Za-z0-9._/-]+$/);
+    const predicateType = 'https://enterpriseglue.ai/attestations/oracle-image-publication/v1';
+    const [image, digest] = subject.split('@');
+    const receipt = { schemaVersion: 'enterpriseglue-oracle-image-publication/v1', image, digest };
+    const directory = mkdtempSync(path.join(tmpdir(), 'eg-oracle-receipt-canary-'));
+    const command = publisherCosignCommands.find(value => value.includes('--predicate oracle-image-publication.json'));
+    assert.ok(command);
+    try {
+      writeFileSync(path.join(directory, 'oracle-image-publication.json'), JSON.stringify(receipt));
+      const env = { ...process.env, COSIGN_EXPERIMENTAL: '1', subject, predicate_type: predicateType };
+      execFileSync('bash', ['-c', `set -euo pipefail\n${command}`], { cwd: directory, env, stdio: 'pipe', timeout: 180000 });
+      const verified = execFileSync('cosign', ['verify-attestation', '--type', predicateType,
+        '--certificate-identity', identity, '--certificate-oidc-issuer', 'https://token.actions.githubusercontent.com', subject], {
+        env, encoding: 'utf8', stdio: 'pipe', timeout: 180000,
+      });
+      const statements = verified.trim().split('\n').map(line => JSON.parse(Buffer.from(JSON.parse(line).payload, 'base64')));
+      const statement = statements.find(item => item.subject.some(entry => entry.digest.sha256 === digest.slice(7)));
+      assert.ok(statement, 'The receipt must match the signed scratch subject.');
+      assert.deepEqual(statement.predicate, receipt);
     } finally { rmSync(directory, { recursive: true, force: true }); }
   });
 }

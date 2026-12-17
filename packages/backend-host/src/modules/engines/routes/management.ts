@@ -1,3 +1,5 @@
+import { AssignDelegateRequest, TransferEngineOwnershipRequest } from '@enterpriseglue/shared/schemas/platform-admin/engine-management.js';
+import { OSS_DEFAULT_TENANT_ID } from '@enterpriseglue/shared/authz/tenant-scope.js';
 /**
  * Engine Management API Routes
  * Handles engine ownership, membership, environment tags, and project access
@@ -112,9 +114,7 @@ const updateMemberRoleSchema = z.object({
   role: z.enum(['operator', 'deployer']),
 });
 
-const assignDelegateSchema = z.object({
-  email: z.string().email().nullable(),
-});
+
 
 const pendingInviteIdSchema = z.object({
   engineId: z.string(),
@@ -264,8 +264,9 @@ router.get(
   validateParams(engineIdSchema),
   requireAction('engine.members.invite', { resourceResolver: 'engine.byId', resourceIdFrom: 'params' }),
   asyncHandler(async (req, res) => {
-    const emailConfig = await getEmailConfigForTenant((req as any).tenant?.tenantId);
-    const ssoRequired = await invitationService.isLocalLoginDisabled();
+    const tenantId = req.tenant?.tenantId;
+    const emailConfig = await getEmailConfigForTenant(tenantId);
+    const ssoRequired = await invitationService.isLocalLoginDisabled(tenantId);
 
     res.json({
       ssoRequired,
@@ -382,7 +383,8 @@ router.post(
 
         await logAudit({
           userId: granterId,
-          action: 'engine.member.added',
+          tenantId: req.tenant?.tenantId || OSS_DEFAULT_TENANT_ID,
+        action: 'engine.member.added',
           resourceType: 'engine',
           resourceId: engineId,
           ipAddress: req.headers['x-forwarded-for'] as string || req.socket.remoteAddress,
@@ -418,11 +420,12 @@ router.post(
       }
 
       const engine = await engineRepo.findOne({ where: { id: engineId }, select: ['name'] });
-      const tenantSlug = String(req.params.tenantSlug || '').trim() || 'default';
+      const tenantSlug = req.tenant?.tenantSlug || String(req.params.tenantSlug || '').trim() || 'default';
       const inviteResult = await invitationService.createInvitation({
         userId: pendingUser.id,
         email: emailLower,
         tenantSlug,
+        tenantId: req.tenant?.tenantId,
         resourceType: 'engine',
         resourceId: engineId,
         resourceName: engine?.name || engineId,
@@ -435,6 +438,7 @@ router.post(
 
       await logAudit({
         userId: granterId,
+        tenantId: req.tenant?.tenantId || OSS_DEFAULT_TENANT_ID,
         action: 'engine.member.invited',
         resourceType: 'engine',
         resourceId: engineId,
@@ -589,6 +593,7 @@ router.post(
         userId: String(invitation.userId),
         email: invitation.email,
         tenantSlug: invitation.tenantSlug,
+        tenantId: req.tenant?.tenantId,
         resourceType: 'engine',
         resourceId: engineId,
         resourceName: engine?.name || invitation.resourceName || engineId,
@@ -601,6 +606,7 @@ router.post(
 
       await logAudit({
         userId: requesterId,
+        tenantId: req.tenant?.tenantId || OSS_DEFAULT_TENANT_ID,
         action: 'engine.member.invite.reissued',
         resourceType: 'engine',
         resourceId: engineId,
@@ -634,7 +640,7 @@ router.post(
   apiLimiter,
   requireAuth,
   validateParams(engineIdSchema),
-  validateBody(assignDelegateSchema),
+  validateBody(AssignDelegateRequest),
   requireAction('engine.delegate.manage', { resourceResolver: 'engine.byId', resourceIdFrom: 'params' }),
   asyncHandler(async (req, res) => {
     try {
@@ -659,7 +665,9 @@ router.post(
         delegateId = targetUser.id;
       }
 
-      await engineService.assignDelegate(engineId, delegateId);
+      await engineService.assignDelegate(engineId, delegateId, req.tenant?.tenantId || OSS_DEFAULT_TENANT_ID, req.body.expected);
+      await logAudit({ action: 'engine.delegate.update', resourceType: 'engine', resourceId: engineId, userId: req.user!.userId,
+        tenantId: req.tenant?.tenantId || OSS_DEFAULT_TENANT_ID, details: { delegateId, reason: req.body.reason } });
 
       res.json({ message: delegateId ? 'Delegate assigned' : 'Delegate removed' });
     } catch (error) {
@@ -681,7 +689,7 @@ router.post(
   apiLimiter,
   requireAuth,
   validateParams(engineIdSchema),
-  validateBody(z.object({ newOwnerEmail: z.string().email() })),
+  validateBody(TransferEngineOwnershipRequest),
   requireAction('engine.ownership.transfer', { resourceResolver: 'engine.byId', resourceIdFrom: 'params' }),
   asyncHandler(async (req, res) => {
     try {
@@ -700,7 +708,9 @@ router.post(
         throw Errors.notFound('User with this email');
       }
 
-      await engineService.transferOwnership(engineId, newOwner.id);
+      await engineService.transferOwnership(engineId, newOwner.id, req.tenant?.tenantId || OSS_DEFAULT_TENANT_ID, req.body.expected);
+      await logAudit({ action: 'engine.ownership.transfer', resourceType: 'engine', resourceId: engineId, userId: req.user!.userId,
+        tenantId: req.tenant?.tenantId || OSS_DEFAULT_TENANT_ID, details: { newOwnerId: newOwner.id, reason: req.body.reason } });
 
       res.json({ message: 'Ownership transferred successfully' });
     } catch (error) {

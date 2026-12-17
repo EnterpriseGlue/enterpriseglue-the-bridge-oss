@@ -1,6 +1,10 @@
+import { accountEntry } from '../enterprise/accountEntry';
 import React from 'react'
-import { Navigate, RouteObject, useLocation } from 'react-router-dom'
-import { apiClient } from '../shared/api/client'
+import { SkeletonText } from '@carbon/react'
+import { Navigate, Outlet, RouteObject, useLocation } from 'react-router-dom'
+import { OrganizationSelection } from '../features/organizations/OrganizationSelection'
+import { WorkspaceShell } from '../features/organizations/WorkspaceShell'
+import { ORGANIZATION_SELECTION_PATH } from '../features/organizations/organizationPaths'
 
 // Extension registry for EE plugin integration
 import { extensions, isMultiTenantEnabled, type EnterpriseExtensionRoute } from '../enterprise/extensionRegistry'
@@ -9,6 +13,7 @@ import { getExtensionRouteAuthz, prepareExtensionRoutes } from '../enterprise/ex
 // Shared components
 import LayoutWithProSidebar from '../features/shared/components/LayoutWithProSidebar'
 import { PageLoadingState } from '../features/shared/components/LoadingState'
+import PublicAuthShell from '../shared/components/PublicAuthShell'
 
 // Starbase pages
 const ProjectOverview = React.lazy(() => import('../features/starbase/pages/ProjectOverview'))
@@ -45,16 +50,17 @@ import { RequireEmailVerification } from '../shared/components/RequireEmailVerif
 import { RequirePasswordReset } from '../shared/components/RequirePasswordReset'
 
 // Auth pages
-import Login from '../pages/Login'
-import ForgotPassword from '../pages/ForgotPassword'
-import PasswordResetWithToken from '../pages/PasswordResetWithToken'
-import ResetPassword from '../pages/ResetPassword'
-import ResendVerification from '../pages/ResendVerification'
-import VerifyEmail from '../pages/VerifyEmail'
-import Signup from '../pages/Signup'
-import DocumentationAccess from '../pages/DocumentationAccess'
-import CloudEmailAuth from '../pages/CloudEmailAuth'
-import AcceptInvite from '../pages/AcceptInvite'
+const Login = React.lazy(() => import('../pages/Login'))
+const ForgotPassword = React.lazy(() => import('../pages/ForgotPassword'))
+const PasswordResetWithToken = React.lazy(() => import('../pages/PasswordResetWithToken'))
+const ResetPassword = React.lazy(() => import('../pages/ResetPassword'))
+const ResendVerification = React.lazy(() => import('../pages/ResendVerification'))
+const VerifyEmail = React.lazy(() => import('../pages/VerifyEmail'))
+const Signup = React.lazy(() => import('../pages/Signup'))
+const DocumentationAccess = React.lazy(() => import('../pages/DocumentationAccess'))
+const CloudEmailAuth = React.lazy(() => import('../pages/CloudEmailAuth'))
+const CloudMicrosoftEmail = React.lazy(() => import('../pages/CloudMicrosoftEmail'))
+const AcceptInvite = React.lazy(() => import('../pages/AcceptInvite'))
 
 // Admin pages
 const AuditLogViewer = React.lazy(() => import('../pages/AuditLogViewer'))
@@ -88,7 +94,7 @@ import {
   PLATFORM_SETTINGS_HUB_PLATFORM_PERMISSIONS,
   USER_MANAGEMENT_PLATFORM_PERMISSIONS,
 } from '../shared/auth/permissions'
-import { evaluateActionSnapshot } from '../shared/auth/guards'
+import { evaluateActionSnapshot, UnauthorizedEmptyState } from '../shared/auth/guards'
 
 /**
  * Default tenant slug for OSS single-tenant mode and EE default tenant.
@@ -97,43 +103,12 @@ import { evaluateActionSnapshot } from '../shared/auth/guards'
  */
 const DEFAULT_TENANT_SLUG = 'default'
 
-function DefaultTenantRedirect({ onboardingPath }: { onboardingPath?: string } = {}) {
+function DefaultTenantRedirect() {
   const location = useLocation()
-  const { user, permissions } = useAuth()
-  const multiTenant = isMultiTenantEnabled()
-  const [targetSlug, setTargetSlug] = React.useState<string | null>(multiTenant ? null : DEFAULT_TENANT_SLUG)
-  const [noMembership, setNoMembership] = React.useState(false)
-  React.useEffect(() => {
-    if (!multiTenant) return
-    let cancelled = false
-    apiClient.get<Array<{ tenantId: string; tenantSlug: string; tenantStatus: string }>>('/api/auth/my-tenants')
-      .then(async (memberships) => {
-        if (cancelled) return
-        const currentTenantId = user?.session?.tenant.id || null
-        const membership = memberships.find((candidate) => candidate.tenantStatus === 'active' && candidate.tenantId === currentTenantId)
-          || memberships.find((candidate) => candidate.tenantStatus === 'active')
-        if (membership) {
-          if (membership.tenantId !== currentTenantId) {
-            await apiClient.post('/api/auth/switch-tenant', { tenantSlug: membership.tenantSlug })
-            if (!cancelled) window.location.replace(`/t/${encodeURIComponent(membership.tenantSlug)}${location.pathname === '/' ? '' : location.pathname}${location.search}${location.hash}`)
-            return
-          }
-          setTargetSlug(membership.tenantSlug)
-        }
-        else setNoMembership(true)
-      })
-      .catch(() => { if (!cancelled) setNoMembership(true) })
-    return () => { cancelled = true }
-  }, [multiTenant, user?.session?.tenant.id, location.pathname, location.search, location.hash])
-  if (noMembership) return <Navigate to={onboardingPath && hasPlatformPermission(permissions, 'platform:tenants:self-create') ? onboardingPath : '/admin/tenants'} replace />
-  if (!targetSlug) return <PageLoadingState message="Finding your tenant..." />
-  const targetPath = location.pathname === '/' ? '' : location.pathname
-  return (
-    <Navigate
-      to={`/t/${encodeURIComponent(targetSlug)}${targetPath}${location.search}${location.hash}`}
-      replace
-    />
-  )
+  if (isMultiTenantEnabled()) {
+    return <Navigate to={ORGANIZATION_SELECTION_PATH} state={{ destination: location.state?.destination }} replace />
+  }
+  return <Navigate to={`/t/${DEFAULT_TENANT_SLUG}${location.pathname}${location.search}${location.hash}`} replace />
 }
 
 function MissionControlRoleGuard({
@@ -191,6 +166,12 @@ function EnginesRouteGuard({ children }: { children: React.ReactNode }) {
   return <>{children}</>
 }
 
+function TenantSettingsRouteGuard({ children }: { children: React.ReactNode }) {
+  const { permissions } = useAuth()
+  const access = evaluateActionSnapshot(permissions, 'tenant.settings.manage', { type: 'tenant', id: permissions?.tenant?.resourceId ?? null })
+  return access.allowed ? <>{children}</> : <UnauthorizedEmptyState reason="You don’t have permission to view this page." />
+}
+
 function StarbaseRouteGuard({ children }: { children: React.ReactNode }) {
   const { user, permissions } = useAuth()
   const location = useLocation()
@@ -229,7 +210,7 @@ function LazyRoute({ children, message = 'Loading page...' }: { children: React.
  * Creates protected child routes that are shared between root (/) and tenant (/t/:tenantSlug) layouts
  * @param isRootLevel - true for root routes (uses "/" prefix), false for tenant routes (no prefix)
  */
-export function createProtectedChildRoutes(isRootLevel: boolean): RouteObject[] {
+export function createProtectedChildRoutes(isRootLevel: boolean, directoryPath?: string): RouteObject[] {
   const multiTenantEnabled = isMultiTenantEnabled()
   const fallbackPath = isRootLevel ? '/' : '..'
   const pathPrefix = isRootLevel ? '/' : ''
@@ -238,7 +219,8 @@ export function createProtectedChildRoutes(isRootLevel: boolean): RouteObject[] 
     return [
       {
         path: '/admin/tenants',
-        element: <ProtectedRoute requireAdmin><LazyRoute message="Loading tenants..."><TenantsPage /></LazyRoute></ProtectedRoute>,
+        element: directoryPath ? <Navigate to={directoryPath} replace />
+          : <ProtectedRoute requireAdmin><LazyRoute message="Loading tenants..."><TenantsPage /></LazyRoute></ProtectedRoute>,
       },
       { path: '*', element: <DefaultTenantRedirect /> },
     ]
@@ -252,7 +234,9 @@ export function createProtectedChildRoutes(isRootLevel: boolean): RouteObject[] 
       path: `${pathPrefix}admin/settings`, 
       element: multiTenantEnabled && !isRootLevel ? (
         <ProtectedRoute requireAdmin={false}>
-          <ExtensionPage name="tenant-settings-page" fallback={<LazyRoute message="Loading tenant settings..."><TenantSettingsPage /></LazyRoute>} />
+          <TenantSettingsRouteGuard>
+            <ExtensionPage name="tenant-settings-page" fallback={<LazyRoute message="Loading tenant settings..."><TenantSettingsPage /></LazyRoute>} />
+          </TenantSettingsRouteGuard>
         </ProtectedRoute>
       ) : (
         <ProtectedRoute requireAdmin requiredPlatformPermissions={PLATFORM_SETTINGS_HUB_PLATFORM_PERMISSIONS}>
@@ -676,11 +660,19 @@ export function createProtectedChildRoutes(isRootLevel: boolean): RouteObject[] 
       path: `${pathPrefix}engines`, 
       element: (
         <FeatureFlagGuard flag="engines" fallback={<Navigate to={fallbackPath} replace />}>
-          <EnginesRouteGuard>
-            <ExtensionPage name="engines-page" fallback={<LazyRoute message="Loading engines..."><EnginesPage /></LazyRoute>} />
-          </EnginesRouteGuard>
+          <EnginesRouteGuard><Outlet /></EnginesRouteGuard>
         </FeatureFlagGuard>
-      )
+      ),
+      children: [
+        {
+          index: true,
+          element: <ExtensionPage name="engines-page" fallback={<LazyRoute message="Loading engines..."><EnginesPage /></LazyRoute>} />,
+        },
+        {
+          path: ':engineId/access',
+          element: <LazyRoute message="Loading engine access..."><EnginesPage view="access" /></LazyRoute>,
+        },
+      ],
     },
 
     // Settings
@@ -696,26 +688,35 @@ export function createProtectedChildRoutes(isRootLevel: boolean): RouteObject[] 
 /**
  * Public routes that don't require authentication
  */
-export function getPublicRoutes(): RouteObject[] {
+export function getPublicRoutes(onboardingPath?: string): RouteObject[] {
+  const deferred = (Page: React.ComponentType) => (
+    <React.Suspense fallback={<PublicAuthShell title="Loading"><SkeletonText paragraph lineCount={3} /></PublicAuthShell>}>
+      <Page />
+    </React.Suspense>
+  )
   return [
-    { path: '/login', element: <Login /> },
-    { path: '/t/:tenantSlug/login', element: <Login /> },
-    { path: '/admin-recovery', element: <Login /> },
-    { path: '/t/:tenantSlug/admin-recovery', element: <Login /> },
-    { path: '/t/:tenantSlug/invite/:token', element: <AcceptInvite /> },
-    { path: '/forgot-password', element: <ForgotPassword /> },
-    { path: '/t/:tenantSlug/forgot-password', element: <ForgotPassword /> },
-    { path: '/password-reset', element: <PasswordResetWithToken /> },
-    { path: '/t/:tenantSlug/password-reset', element: <PasswordResetWithToken /> },
-    { path: '/verify-email', element: <VerifyEmail /> },
-    { path: '/t/:tenantSlug/verify-email', element: <VerifyEmail /> },
-    { path: '/resend-verification', element: <ResendVerification /> },
-    { path: '/t/:tenantSlug/resend-verification', element: <ResendVerification /> },
-    { path: '/documentation/access', element: <DocumentationAccess /> },
-    { path: '/signup', element: <Signup /> },
-    { path: '/signup/email', element: <CloudEmailAuth /> },
-    { path: '/signup/email/passkey', element: <CloudEmailAuth /> },
-    { path: '/signup/email/signin', element: <CloudEmailAuth /> },
+    { path: '/login', element: deferred(Login) },
+    { path: '/t/:tenantSlug/login', element: deferred(Login) },
+    { path: '/admin-recovery', element: deferred(Login) },
+    { path: '/t/:tenantSlug/admin-recovery', element: deferred(Login) },
+    { path: '/t/:tenantSlug/invite/:token', element: deferred(AcceptInvite) },
+    { path: '/forgot-password', element: deferred(ForgotPassword) },
+    { path: '/t/:tenantSlug/forgot-password', element: deferred(ForgotPassword) },
+    { path: '/password-reset', element: deferred(PasswordResetWithToken) },
+    { path: '/t/:tenantSlug/password-reset', element: deferred(PasswordResetWithToken) },
+    { path: '/verify-email', element: deferred(VerifyEmail) },
+    { path: '/t/:tenantSlug/verify-email', element: deferred(VerifyEmail) },
+    { path: '/resend-verification', element: deferred(ResendVerification) },
+    { path: '/t/:tenantSlug/resend-verification', element: deferred(ResendVerification) },
+    { path: '/signup', element: deferred(Signup) },
+    ...(accountEntry() ? [
+      { path: '/documentation/access', element: deferred(() => <DocumentationAccess onboardingPath={onboardingPath} />) },
+      { path: '/signup/email', element: deferred(CloudEmailAuth) },
+      { path: '/signup/email/continue', element: deferred(CloudEmailAuth) },
+      { path: '/signup/email/passkey', element: deferred(CloudEmailAuth) },
+      { path: '/signup/email/signin', element: deferred(CloudEmailAuth) },
+      { path: '/signup/microsoft/email', element: deferred(CloudMicrosoftEmail) },
+    ] : []),
     { 
       path: '/git/oauth/callback', 
       element: (
@@ -730,7 +731,7 @@ export function getPublicRoutes(): RouteObject[] {
       path: '/reset-password', 
       element: (
         <ProtectedRoute>
-          <ResetPassword />
+          {deferred(ResetPassword)}
         </ProtectedRoute>
       )
     },
@@ -738,7 +739,7 @@ export function getPublicRoutes(): RouteObject[] {
       path: '/t/:tenantSlug/reset-password', 
       element: (
         <ProtectedRoute>
-          <ResetPassword />
+          {deferred(ResetPassword)}
         </ProtectedRoute>
       )
     },
@@ -749,15 +750,27 @@ export function getPublicRoutes(): RouteObject[] {
  * Creates the root redirect route (OSS: redirects to /t/default/)
  * For unified tenant routing, we redirect root to the default tenant path
  */
-export function createRootLayoutRoute(enterpriseChildren: RouteObject[] = []): RouteObject {
+export const APP_ROOT_ROUTE_ID = 'host-root-layout'
+export const TENANT_LAYOUT_ROUTE_ID = 'host-tenant-layout'
+
+function findOnboardingPath(enterpriseChildren: RouteObject[]) {
   // Route ownership stays with the registered extension. Never send an account
   // without a tenant to an absent onboarding page or grant operator access.
   const onboardingRoute = (enterpriseChildren as EnterpriseExtensionRoute[]).find((route) =>
     route.element && typeof route.path === 'string'
     && /^\/?[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(route.path)
     && getExtensionRouteAuthz(route)?.actionId === 'platform.tenants.self_create')
-  const onboardingPath = onboardingRoute?.path ? `/${onboardingRoute.path.replace(/^\//, '')}` : undefined
+  return onboardingRoute?.path ? `/${onboardingRoute.path.replace(/^\//, '')}` : undefined
+}
+
+export function createRootLayoutRoute(enterpriseChildren: RouteObject[] = []): RouteObject {
+  const onboardingPath = findOnboardingPath(enterpriseChildren)
+  const directory = accountEntry()?.directoryPath
+  const directoryPath = directory && (enterpriseChildren as EnterpriseExtensionRoute[]).some(route =>
+    route.element && route.path?.replace(/^\//, '') === directory.slice(1)
+    && getExtensionRouteAuthz(route)?.actionId === 'platform.tenants.read') ? directory : undefined
   return {
+    id: APP_ROOT_ROUTE_ID,
     path: '/',
     element: (
       <ProtectedRoute>
@@ -770,8 +783,12 @@ export function createRootLayoutRoute(enterpriseChildren: RouteObject[] = []): R
     ),
     children: [
       // Redirect root to default tenant for unified routing
-      { index: true, element: isMultiTenantEnabled() ? <DefaultTenantRedirect onboardingPath={onboardingPath} /> : <Navigate to={`/t/${DEFAULT_TENANT_SLUG}`} replace /> },
-      ...createProtectedChildRoutes(true),
+      { index: true, element: isMultiTenantEnabled() ? <DefaultTenantRedirect /> : <Navigate to={`/t/${DEFAULT_TENANT_SLUG}`} replace /> },
+      ...(isMultiTenantEnabled() ? [{
+        path: ORGANIZATION_SELECTION_PATH,
+        element: <OrganizationSelection onboardingPath={onboardingPath} />,
+      }] : []),
+      ...createProtectedChildRoutes(true, directoryPath),
       ...enterpriseChildren,
     ],
   }
@@ -782,6 +799,7 @@ export function createRootLayoutRoute(enterpriseChildren: RouteObject[] = []): R
  */
 export function createTenantLayoutRoute(enterpriseChildren: RouteObject[] = []): RouteObject {
   return {
+    id: TENANT_LAYOUT_ROUTE_ID,
     path: '/t/:tenantSlug',
     element: (
       <ProtectedRoute>
@@ -825,13 +843,16 @@ export function createAppRoutes(
     ...(extensions?.tenantRoutes || []),
   ], { scope: 'tenant' });
 
-  return [
-    ...getPublicRoutes(),
+  const rootChildren = [...allRootChildren, ...nativePluginRootChildren]
+  const onboardingPath = findOnboardingPath(rootChildren)
+  const routes = [
+    ...getPublicRoutes(onboardingPath),
     // Native plugin routes have already passed signed manifest parity,
     // contribution availability, and activation validation. Keep them out of
     // the legacy extension-route FGA validator; their data operations are
     // authorized again by the plugin broker at invocation time.
-    createRootLayoutRoute([...allRootChildren, ...nativePluginRootChildren]),
+    createRootLayoutRoute(rootChildren),
     createTenantLayoutRoute([...allTenantChildren, ...nativePluginTenantChildren]),
   ]
+  return isMultiTenantEnabled() ? [{ element: <WorkspaceShell onboardingPath={onboardingPath} />, children: routes }] : routes
 }

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import request from 'supertest';
 import express from 'express';
 import meRouter from '../../../../../packages/backend-host/src/modules/auth/routes/me.js';
@@ -16,7 +16,8 @@ vi.mock('@enterpriseglue/shared/middleware/auth.js', () => ({
     next();
   },
   requireCloudAccountOrTenantAuth: (req: any, _res: any, next: any) => {
-    req.user = { userId: 'user-1', type: 'access', platformRole: 'user' };
+    req.user = { userId: 'user-1', type: 'access', platformRole: 'user',
+      ...(req.get('test-method') ? {sessionClass:'cloud_account',sessionId:'session',authenticationMethod:req.get('test-method')} : {}) };
     next();
   },
 }));
@@ -44,16 +45,43 @@ vi.mock('@enterpriseglue/shared/services/platform-admin/PlatformAdministratorMem
 
 describe('GET /api/auth/me', () => {
   let app: express.Application;
+  let tenant: { tenantId: string; tenantSlug: string } | undefined;
 
   beforeEach(() => {
+    tenant = undefined;
     app = express();
     app.disable('x-powered-by');
     app.use(express.json());
+    app.use((req, _res, next) => {
+      req.tenant = tenant;
+      next();
+    });
     app.use(meRouter);
     vi.clearAllMocks();
   });
 
-  it('returns current user profile', async () => {
+  describe('GET /api/auth/me/version', () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it.each([
+      ['0.45.2', '0.45.2'],
+      [undefined, null],
+      ['', null],
+      ['internal-build@host', null],
+      ['1.2.3\nprivate', null],
+      ['01.2.3', null],
+    ])('only reports a release for a valid build value %j', async (value, version) => {
+      vi.stubEnv('ENTERPRISEGLUE_HOST_VERSION', '0.16.0');
+      vi.stubEnv('ENTERPRISEGLUE_RELEASE_VERSION', value);
+      const response = await request(app).get('/api/auth/me/version').expect(200);
+      expect(response.body).toEqual({ version });
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(getDataSource).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([undefined, { tenantId: 'org-northwind', tenantSlug: 'northwind' }])('returns the current profile with the verified tenant scope %j', async (scope) => {
+    tenant = scope;
     const mockUser = {
       id: 'user-1',
       email: 'test@example.com',
@@ -79,9 +107,18 @@ describe('GET /api/auth/me', () => {
     expect(response.body.email).toBe('test@example.com');
     expect(response.body.session).toEqual({
       principal: { type: 'user', id: 'user-1' },
-      tenant: { id: null },
+      tenant: scope ? { id: scope.tenantId, slug: scope.tenantSlug } : { id: null },
     });
   });
+
+  it.each([['oidc',false],['passkey',false],['email_link',true]] as const)(
+    'shows passkey enrollment only to an eligible session (%s)', async (method, eligible) => {
+      const account = {id:'user-1',email:'user@example.test',isActive:true,isEmailVerified:true,createdAt:1000};
+      (getDataSource as unknown as Mock).mockResolvedValue({ getRepository: () => ({findOneBy:async()=>account}) });
+      const response = await request(app).get('/api/auth/me').set('test-method',method);
+      expect(response.status).toBe(200);
+      expect(response.body.capabilities.canEnrollPasskey).toBe(eligible);
+    });
 
   it('returns branding settings', async () => {
     const mockSettings = {

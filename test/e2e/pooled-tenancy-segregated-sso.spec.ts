@@ -169,7 +169,7 @@ async function captureResponsiveScreenshot(page: Page, fileName: string): Promis
 async function assertTenantSession(context: BrowserContext, tenant: { id: string; slug: string }, siblingSlug: string) {
   const meResponse = await context.request.get('/api/auth/me');
   const me = await expectStatus(meResponse, 200);
-  expect(me.session?.tenant).toEqual({ id: tenant.id });
+  expect(me.session?.tenant).toEqual({ id: tenant.id, slug: tenant.slug });
 
   const membershipsResponse = await context.request.get('/api/auth/my-tenants');
   const memberships = await membershipsResponse.json().catch(() => []);
@@ -316,7 +316,7 @@ async function oidcLoginFromOrganizationFinder(browser: Browser, tenantSlug: str
   const context = await newAppContext(browser);
   const page = await context.newPage();
   await page.goto('/login');
-  await expect(page.getByRole('heading', { name: 'Find your organization' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Login' })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Email address' })).toBeFocused();
   await captureManualScreenshot(page, '01-neutral-organization-finder.jpg');
   await page.getByRole('textbox', { name: 'Email address' }).fill(email);
@@ -351,7 +351,7 @@ async function assertOrganizationFinderResponsive(browser: Browser): Promise<voi
     const page = await context.newPage();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/login');
-    await expect(page.getByRole('heading', { name: 'Find your organization' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Login' })).toBeVisible();
     await assertNoHorizontalOverflow(page);
     await captureResponsiveScreenshot(page, '01-neutral-organization-finder-narrow.jpg');
   } finally {
@@ -513,6 +513,7 @@ test.describe('Native pooled tenancy with segregated SSO', () => {
         tenantScopedLoginRequired: true,
         databaseIsolation: 'postgres_rls',
         organizationDiscoveryEnabled: true,
+        documentationAccessEnabled: false,
       });
 
       const tenants: Record<string, JsonObject & { id: string; slug: string }> = {};
@@ -744,7 +745,7 @@ test.describe('Native pooled tenancy with segregated SSO', () => {
 
       await expectStatus(await post(admin, '/api/auth/switch-tenant', { tenantSlug: 'alpha' }), 200);
       await admin.goto('/t/alpha/admin/settings');
-      await expect(admin.getByRole('heading', { name: 'Tenant sign-in and identity' })).toBeVisible();
+      await expect(admin.getByRole('heading', { name: 'Organization sign-in and identity' })).toBeVisible();
       await expect(admin.getByText('alpha.example', { exact: true })).toBeVisible();
       await captureManualScreenshot(admin, '03-alpha-tenant-sign-in-settings.jpg');
       const alphaProviderLabel = admin.getByRole('cell', { name: 'Alpha OIDC', exact: true });
@@ -754,25 +755,35 @@ test.describe('Native pooled tenancy with segregated SSO', () => {
 
       await admin.setViewportSize({ width: 390, height: 844 });
       await assertNoHorizontalOverflow(admin);
-      await expect(admin.getByRole('heading', { name: 'Tenant sign-in and identity' })).toBeVisible();
+      await expect(admin.getByRole('heading', { name: 'Organization sign-in and identity' })).toBeVisible();
       await captureResponsiveScreenshot(admin, '02-alpha-tenant-settings-narrow.jpg');
 
       await admin.setViewportSize({ width: 1280, height: 900 });
       await admin.evaluate(() => { document.documentElement.style.zoom = '2'; });
       await assertNoHorizontalOverflow(admin);
-      await expect(admin.getByRole('heading', { name: 'Tenant sign-in and identity' })).toBeVisible();
+      await expect(admin.getByRole('heading', { name: 'Organization sign-in and identity' })).toBeVisible();
       await captureResponsiveScreenshot(admin, '03-alpha-tenant-settings-200-percent-zoom.jpg');
       await admin.evaluate(() => { document.documentElement.style.zoom = '1'; });
       await admin.setViewportSize({ width: 1440, height: 900 });
 
       await admin.goto('/t/alpha');
       await expect(admin.getByRole('heading', { name: /dashboard/i })).toBeVisible({ timeout: 30_000 });
-      const tenantPicker = admin.locator('.cds--header__menu-title', { hasText: 'Alpha Industries' });
-      await expect(tenantPicker).toBeVisible();
-      await tenantPicker.click();
-      await expect(admin.getByRole('link', { name: 'Bravo Services' })).toBeVisible();
-      await expect(admin.getByRole('link', { name: 'Charlie Operations' })).toBeVisible();
+      const header = admin.getByRole('banner', { name: 'EnterpriseGlue application header' });
+      await expect(header.locator('.cds--header__menu-title', { hasText: 'Alpha Industries' })).toHaveCount(0);
+      await header.getByRole('button', { name: 'Account menu' }).click();
+      const accountPanel = header.getByRole('region', { name: 'Account settings' });
+      await expect(accountPanel.getByText('Alpha Industries', { exact: true })).toBeVisible();
+      await accountPanel.getByRole('button', { name: 'Switch organization' }).click();
+      const organizationList = accountPanel.getByRole('listbox', { name: 'Your organizations' });
+      await expect(organizationList.getByRole('option', { name: /Alpha Industries/ })).toBeFocused();
+      const bravoChoice = organizationList.getByRole('option', { name: /Bravo Services/ });
+      await expect(bravoChoice).toBeVisible();
+      await expect(organizationList.getByRole('option', { name: /Charlie Operations/ })).toBeVisible();
+      await admin.keyboard.press('ArrowDown');
+      await expect(bravoChoice).toBeFocused();
       await captureManualScreenshot(admin, '05-tenant-picker-with-memberships.jpg', { stabilize: false });
+      await admin.keyboard.press('Escape');
+      await expect(accountPanel).toHaveCount(0);
 
       await expectStatus(await admin.request.get('/api/auth/login-methods'), 404);
       await expectStatus(await admin.request.get('/api/identity/providers'), 404);

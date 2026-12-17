@@ -8,6 +8,7 @@ import {
   isPluginLargeTextColumn,
   pluginKeyColumnLength,
 } from '../pluginColumnPolicy.js';
+import { isOracleLargeTextColumn } from '../oracleLargeTextColumns.js';
 import { databaseConfig as config } from '@enterpriseglue/shared/config/database.js';
 import { oracleApplicationConnectString, oracleNetworkEncryptionOptions } from '../../../db/oracle-network-encryption.js';
 import {
@@ -15,7 +16,7 @@ import {
   Project, ProjectEngineTarget, Folder, File, Version, Comment, ProjectMember, ProjectMemberRole,
   Batch,
   EnvironmentTag, ExternalEngineRegistration, ExternalEngineSystem, PlatformSettings, PlatformSettingsSectionOwnership, AdminConfigObjectOwnership, EmailTemplate, EmailSendConfig,
-  Tenant, TenantDiscoveryChallenge, TenantDiscoveryDomain, TenantDomain, TenantLifecycleOperation, TenantLoginPolicy, TenantRoutingAlias, CloudEmailSignup, CloudPasskey, CloudPasskeyChallenge,
+  Tenant, TenantDiscoveryChallenge, TenantDiscoveryDomain, TenantDomainMembership, TenantDomain, TenantLifecycleOperation, TenantLoginPolicy, TenantRoutingAlias, CloudEmailSignup, CloudPasskey, CloudPasskeyChallenge,
   EngineMember, EngineProjectAccess, EngineAccessRequest, PermissionGrant,
   RbacPermission, RbacRole, RbacRoleAssignment, ConfigRoleAssignmentOverride, RbacRolePermission, SamlAssertionReplay, SsoNormalizedIdentity, ExternalIdentity, SsoSyncEvent, SsoSyncRun,
   GitProvider, IdentityEntitlementMapping, IdentityProvider, IdentityProvisioningDirectory, IdentityProvisioningCredential, IdentityProvisioningDiagnostic, ScimUserLink, ScimGroupLink, ScimGroupMembership, IdentityReconciliationCheckpoint, DeploymentReceipt, ConfigBundleApplyRun, CamundaNativeGrantImportRun, ConfigBundleIdentityReplayTask, ConfigBundleRuntimeReconciliationTask, AuthzPolicy, AuthzAuditLog, AuthzGroup, AuthzGroupMembership, AuthzMigrationState,
@@ -26,12 +27,14 @@ import {
   pluginPlatformEntities,
 } from '../entities/index.js';
 
+import { selfHostedEngineGatewayPersistence } from '../selfHostedEngineGateway.js';
+
 const entities = [
   User, RefreshToken, PasswordResetToken, Invitation, AuditLog, ApiClient, ServiceAccount, Notification,
   Project, ProjectEngineTarget, Folder, File, Version, Comment, ProjectMember, ProjectMemberRole,
   Batch,
   EnvironmentTag, ExternalEngineRegistration, ExternalEngineSystem, PlatformSettings, PlatformSettingsSectionOwnership, AdminConfigObjectOwnership, EmailTemplate, EmailSendConfig,
-  Tenant, TenantDiscoveryChallenge, TenantDiscoveryDomain, TenantDomain, TenantLifecycleOperation, TenantLoginPolicy, TenantRoutingAlias, CloudEmailSignup, CloudPasskey, CloudPasskeyChallenge,
+  Tenant, TenantDiscoveryChallenge, TenantDiscoveryDomain, TenantDomainMembership, TenantDomain, TenantLifecycleOperation, TenantLoginPolicy, TenantRoutingAlias, CloudEmailSignup, CloudPasskey, CloudPasskeyChallenge,
   EngineMember, EngineProjectAccess, EngineAccessRequest, PermissionGrant,
   RbacPermission, RbacRole, RbacRoleAssignment, ConfigRoleAssignmentOverride, RbacRolePermission, SamlAssertionReplay, SsoNormalizedIdentity, ExternalIdentity, SsoSyncEvent, SsoSyncRun,
   GitProvider, IdentityEntitlementMapping, IdentityProvider, IdentityProvisioningDirectory, IdentityProvisioningCredential, IdentityProvisioningDiagnostic, ScimUserLink, ScimGroupLink, ScimGroupMembership, IdentityReconciliationCheckpoint, DeploymentReceipt, ConfigBundleApplyRun, CamundaNativeGrantImportRun, ConfigBundleIdentityReplayTask, ConfigBundleRuntimeReconciliationTask, AuthzPolicy, AuthzAuditLog, AuthzGroup, AuthzGroupMembership, AuthzMigrationState,
@@ -161,13 +164,16 @@ export class OracleAdapter implements DatabaseAdapter {
       }
 
       if (column.options.type === 'text') {
-      if ((targetName==='PlatformSettings'&&['ssoConnectionJson','ssoProxyCatalogueJson'].includes(column.propertyName))||(targetName==='TenantLoginPolicy'&&column.propertyName==='ssoConnectionJson')){
-        column.options.type='clob';delete column.options.length;continue;
-      }
-
-        if ((targetName === 'CamundaNativeGrantImportRun' || targetName === 'EngineBackstopSyncRun')
-          && ['classificationsJson', 'encryptedDetailedSnapshot'].includes(column.propertyName)) {
+        if (isOracleLargeTextColumn(targetName, column.propertyName)) {
+          if (isPrimaryOrIndexedOrUnique) {
+            throw new Error(
+              `Oracle large-text column ${targetName}.${column.propertyName} is part of a key or index; `
+              + 'Oracle cannot index a CLOB. Remove it from ORACLE_LARGE_TEXT_COLUMNS or from the index.',
+            );
+          }
+          // Documents outgrow VARCHAR2(4000 BYTE). A literal default stays valid on CLOB.
           column.options.type = 'clob';
+          delete column.options.length;
           continue;
         }
         if (pluginEntityNames.has(targetName)) {
@@ -248,6 +254,7 @@ export class OracleAdapter implements DatabaseAdapter {
   }
 
   getDataSourceOptions(): DataSourceOptions {
+    const gateway = selfHostedEngineGatewayPersistence(this.getMigrationsPath());
     const migrationsPath = this.getMigrationsPath();
 
     // ORACLE_CONNECTION_STRING takes priority — supports Easy Connect Plus and
@@ -270,8 +277,9 @@ export class OracleAdapter implements DatabaseAdapter {
       schema: this.schema,
       synchronize: false,
       logging: this.logging,
-      entities,
+      entities: [...entities, ...gateway.entities],
       migrations: [
+        ...gateway.migrations,
         migrationsPath + (path.isAbsolute(migrationsPath) ? '/[0-9]*.js' : '/[0-9]*.ts'),
         migrationsPath + (path.isAbsolute(migrationsPath) ? '/oracle/[0-9]*.js' : '/oracle/[0-9]*.ts'),
       ],

@@ -448,6 +448,7 @@ function inferOperationClass(method: string, path: string): string {
   const normalizedPath = path.startsWith('http') ? new URL(path).pathname : path
   if (/\/authorization(?:\/|$)/.test(normalizedPath)) return 'engine.native_authorization.backstop'
   if (normalizedMethod === 'GET') return 'engine.read'
+  if (normalizedMethod === 'POST' && /^\/history\/process-instance(?:\/count)?(?:\?|$)/.test(normalizedPath)) return 'engine.read'
   if (normalizedPath.includes('/deployment')) return 'engine.deploy'
   if (normalizedPath.includes('/task/')) return 'engine.task.mutate'
   if (normalizedPath.includes('/job') || normalizedPath.includes('/job-definition')) return 'engine.job.mutate'

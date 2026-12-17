@@ -3,13 +3,14 @@ import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { AuthzGroupMembership } from '@enterpriseglue/shared/infrastructure/persistence/entities/AuthzGroupMembership.js';
 import { ExternalIdentity } from '@enterpriseglue/shared/infrastructure/persistence/entities/ExternalIdentity.js';
 import { IdentityEntitlementMapping } from '@enterpriseglue/shared/infrastructure/persistence/entities/IdentityEntitlementMapping.js';
-import { IdentityProvider } from '@enterpriseglue/shared/infrastructure/persistence/entities/IdentityProvider.js';
+import type { IdentityProvider } from '@enterpriseglue/shared/infrastructure/persistence/entities/IdentityProvider.js';
 import { IdentityReconciliationCheckpoint } from '@enterpriseglue/shared/infrastructure/persistence/entities/IdentityReconciliationCheckpoint.js';
 import { RefreshToken } from '@enterpriseglue/shared/infrastructure/persistence/entities/RefreshToken.js';
 import { SsoNormalizedIdentity } from '@enterpriseglue/shared/infrastructure/persistence/entities/SsoNormalizedIdentity.js';
 import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
 import { generateId } from '@enterpriseglue/shared/utils/id.js';
 import { externalIdentityService } from './ExternalIdentityService.js';
+import { lockIdentityProviderConfiguration } from './lock-identity-provider-configuration.js';
 import { getIdentityProviderAdapter, type IdentityProviderType } from './IdentityProviderAdapter.js';
 import { identityEntitlementMappingService, isHumanIdentityEntitlementType, matchesIdentityEntitlement, type IdentityEntitlementMatchOperator } from './IdentityEntitlementMappingService.js';
 import { identityProviderMembershipSourceRefs } from './IdentityEntitlementMappingService.js';
@@ -219,7 +220,7 @@ class SsoNormalizedIdentityServiceClass {
       // The no-op conditional writes acquire row locks before any membership
       // mutation; provider edits or a successor lease make this transaction
       // fail with zero absence writes.
-      const providerClaim = await manager.getRepository(IdentityProvider).update({
+      const providerMatches = await lockIdentityProviderConfiguration(manager, {
         id: providerId,
         isEnabled: true,
         updatedAt: input.providerUpdatedAt,
@@ -228,7 +229,7 @@ class SsoNormalizedIdentityServiceClass {
         directoryTenantId: input.providerDirectoryTenantId || IsNull(),
         configurationJson: input.providerConfigurationJson,
       }, { updatedAt: input.providerUpdatedAt });
-      if (providerClaim.affected !== 1) throw new Error('LDAP provider changed before authoritative absence removal');
+      if (!providerMatches) throw new Error('LDAP provider changed before authoritative absence removal');
       const checkpointClaim = await manager.getRepository(IdentityReconciliationCheckpoint).update({
         providerId,
         leaseId,

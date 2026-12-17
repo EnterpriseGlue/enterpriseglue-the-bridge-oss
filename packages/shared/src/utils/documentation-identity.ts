@@ -11,8 +11,9 @@ const sourceSchema = z.object({
   principalType: z.literal('user'), principalId: z.string().min(1).max(255),
   userId: z.string().min(1).max(255), type: z.literal('access'),
   sessionId: z.uuid(), authSessionVersion: z.number().int().nonnegative(),
-  authenticationMethod: z.enum(['local', 'oidc', 'saml', 'ldap', 'passkey']),
+  authenticationMethod: z.enum(['local', 'oidc', 'saml', 'ldap', 'passkey', 'email_link']),
   mfaVerified: z.boolean().optional(), sessionClass: z.literal('cloud_account').optional(),
+  cloudAdministratorMfaVerified: z.literal(true).optional(),
   tenantId: z.string().min(1).max(255).optional(), tenantSlug: z.string().min(1).max(63).optional(),
 }).strict();
 const claimsSchema = z.object({
@@ -35,6 +36,16 @@ export function documentationConfiguration() {
   return { origin: origin.origin, issuer: new URL(config.frontendUrl).origin, secret: config.documentationGatewaySecret };
 }
 
+/** Advertise optional documentation links only when the account gateway can serve them. */
+export function isDocumentationAccessEnabled(): boolean {
+  try {
+    documentationConfiguration();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function signingKey(type: DocumentationIdentity['type']): Buffer {
   return createHmac('sha256', documentationConfiguration().secret).update(`enterpriseglue:${type}:v1`).digest();
 }
@@ -52,6 +63,7 @@ export function documentationSource(principal: UserJwtPayload): z.infer<typeof s
     type: 'access', sessionId: principal.sessionId, authSessionVersion: principal.authSessionVersion ?? 0,
     authenticationMethod: principal.authenticationMethod,
     ...(principal.mfaVerified === true ? { mfaVerified: true } : {}),
+    ...(principal.cloudAdministratorMfaVerified === true ? { cloudAdministratorMfaVerified: true } : {}),
     ...(principal.sessionClass ? { sessionClass: principal.sessionClass } : {}),
     ...(principal.tenantId ? { tenantId: principal.tenantId } : {}),
     ...(principal.tenantSlug ? { tenantSlug: principal.tenantSlug } : {}),

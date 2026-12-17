@@ -347,13 +347,13 @@
     "publisher": "Mohamed Azouaoui",
     "email": "azouaoui.med@gmail.com"
   },
-  "react-router-dom@7.18.2": {
+  "react-router-dom@7.18.5": {
     "licenses": "MIT",
     "repository": "https://github.com/remix-run/react-router",
     "publisher": "Remix Software",
     "email": "hello@remix.run"
   },
-  "react-router@7.18.2": {
+  "react-router@7.18.5": {
     "licenses": "MIT",
     "repository": "https://github.com/remix-run/react-router",
     "publisher": "Remix Software",
@@ -380,7 +380,7 @@
     "licenses": "MIT",
     "repository": "git+https://github.com/resend/resend-node.git"
   },
-  "semver@7.8.5": {
+  "semver@7.8.6": {
     "licenses": "ISC",
     "repository": "git+https://github.com/npm/node-semver.git",
     "publisher": "GitHub Inc."
@@ -412,6 +412,11 @@
     "licenses": "MIT",
     "repository": "https://github.com/dcastil/tailwind-merge.git",
     "publisher": "Dany Castillo"
+  },
+  "tldts@7.4.10": {
+    "licenses": "MIT",
+    "repository": "git+ssh://git@github.com/remusao/tldts.git",
+    "publisher": "Rémi Berson"
   },
   "typeorm@0.3.31": {
     "licenses": "MIT",

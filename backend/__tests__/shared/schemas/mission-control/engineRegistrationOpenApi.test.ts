@@ -1,9 +1,62 @@
+import { readFileSync } from 'node:fs';
+import { scanBackendAuthzRoutes } from '@enterpriseglue/shared/authz/index.js';
 import { describe, expect, it } from 'vitest';
 import { useOpenApiFixture } from '../../../../test/utils/openapi-fixture.js';
 import { ExternalEngineDecommissionRequestSchema } from '@enterpriseglue/shared/schemas/mission-control/engine.js';
 
 describe('engine registration OpenAPI contracts', () => {
   const generateOpenApi = useOpenApiFixture();
+  it('documents the registered gateway settings and manual registration routes', () => {
+    const sources = ['platform-admin/routes/settings.ts', 'auth/routes/me.ts', 'mission-control/engines/routes.ts']
+      .map((filePath) => ({
+        filePath,
+        content: readFileSync(new URL(`../../../../../packages/backend-host/src/modules/${filePath}`, import.meta.url), 'utf8'),
+      }));
+    const registered = scanBackendAuthzRoutes(sources).routes;
+    const adminMount = readFileSync(new URL(
+      '../../../../../packages/backend-host/src/routes/index.ts', import.meta.url,
+    ), 'utf8');
+    const settingsMount = readFileSync(new URL(
+      '../../../../../packages/backend-host/src/modules/platform-admin/routes/admin.ts', import.meta.url,
+    ), 'utf8');
+    expect(adminMount).toContain("app.use('/api/admin', platformAdminRoute)");
+    expect(settingsMount).toContain("router.use('/settings', settingsRouter)");
+    const document = generateOpenApi();
+    for (const [method, url] of [
+      ['GET', '/api/admin/settings'],
+      ['PUT', '/api/admin/settings'],
+      ['GET', '/api/auth/platform-settings'],
+      ['GET', '/engines-api/engines'],
+      ['POST', '/engines-api/engines'],
+    ]) {
+      const match = url === '/api/admin/settings'
+        ? { method, filePath: 'platform-admin/routes/settings.ts', normalizedRoute: '/' }
+        : { method, normalizedRoute: url };
+      expect(registered.some((route) => route.method === match.method
+        && route.normalizedRoute === match.normalizedRoute
+        && (!match.filePath || route.filePath === match.filePath))).toBe(true);
+      expect(document.paths[url]?.[method.toLowerCase()]).toBeDefined();
+    }
+    const registration = document.paths['/engines-api/engines'].post;
+    const [absolute, gateway] = registration.requestBody.content['application/json'].schema.anyOf;
+    expect(absolute).toMatchObject({
+      required: expect.arrayContaining(['baseUrl']),
+      properties: { baseUrl: { format: 'uri' } },
+    });
+    expect(gateway).toMatchObject({
+      required: expect.arrayContaining(['gatewayPath', 'expectedGatewayOrigin', 'connectionMode']),
+      properties: { connectionMode: { enum: ['customer_sidecar'] } },
+    });
+    expect(gateway.properties).not.toHaveProperty('baseUrl');
+    expect(registration.responses['409']).toBeDefined();
+    expect(document.components.schemas.GatewayEngineCreateRequest.required)
+      .toEqual(expect.arrayContaining(['gatewayPath', 'expectedGatewayOrigin', 'connectionMode']));
+    expect(document.components.schemas.GatewayEngineCreateRequest.properties).not.toHaveProperty('baseUrl');
+    expect(document.components.schemas.PublicPlatformSettings.properties).toHaveProperty('exampleGatewayEnginePath');
+    expect(document.paths['/engines-api/engines'].get.responses['200'].content['application/json'].schema.items.properties)
+      .toHaveProperty('gatewayDisplayPath');
+  });
+
   it('documents workload ownership on inventory responses without granting ownership in write requests', () => {
     const document = generateOpenApi();
     const inventory = document.paths?.['/engines-api/engines']?.get?.responses?.['200']

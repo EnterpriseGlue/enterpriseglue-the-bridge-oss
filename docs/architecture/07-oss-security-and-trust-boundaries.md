@@ -119,6 +119,7 @@ flowchart TD
 
 - **CSRF protection**
   - cookie-oriented CSRF protections are applied in the backend app layer
+  - before sign-in, the email verification redirect sets a short-lived, HTTP-only browser identifier. The confirmation form uses it to validate the signed CSRF token across proxy changes. On HTTPS the identifier is a secure, host-only cookie. After sign-in, the session cookies take precedence.
 
 - **Role and permission checks**
   - platform roles, project roles, engine roles, and explicit permission grants are all part of the authorization model

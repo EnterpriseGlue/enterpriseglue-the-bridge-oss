@@ -44,6 +44,7 @@ export const InvitationTokenParamsSchema = z.object({
 
 /** Safe, token-scoped display data returned to the public acceptance page. */
 export const InvitationInfoSchema = z.object({
+  projectId: z.string().min(1).max(255).optional(),
   email: z.string().email(),
   tenantSlug: z.string(),
   resourceType: InvitationResourceTypeSchema,

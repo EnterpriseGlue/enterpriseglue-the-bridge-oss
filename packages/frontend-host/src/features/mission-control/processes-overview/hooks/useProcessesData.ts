@@ -1,13 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSelectedEngine } from '../../../../components/EngineSelector'
-import type { PreviewCountRequest } from '@enterpriseglue/shared/schemas/mission-control/process.js'
+import { PROCESS_INSTANCE_PAGE_SIZE, type PreviewCountRequest } from '@enterpriseglue/shared/schemas/mission-control/process.js'
 import {
   listProcessDefinitions,
   fetchProcessDefinitionXml,
   getActiveActivityCounts,
   fetchActivityCountsByState,
-  listProcessInstances,
+  listProcessInstancePage,
   fetchPreviewCount,
   type ProcessDefinition,
   type ProcessInstance,
@@ -58,6 +58,8 @@ interface UseProcessesDataProps {
   advancedOpen: boolean
   processDefinitionsEnabled?: boolean
   processInstancesEnabled?: boolean
+  search?: string
+  sortOrder?: 'asc' | 'desc'
   definitionLinkPending?: boolean
 }
 
@@ -82,6 +84,8 @@ export function useProcessesData({
   advancedOpen,
   processDefinitionsEnabled = true,
   processInstancesEnabled = true,
+  search = '',
+  sortOrder = 'desc',
   definitionLinkPending = false,
 }: UseProcessesDataProps) {
   // Get selected engine from global store
@@ -218,9 +222,27 @@ export function useProcessesData({
   })
 
   // Fetch process instances based on filters (filtered by engine)
-  const instQ = useQuery({
-    queryKey: ['mission-control', 'instances', selectedEngineId, currentKey, selectedVersion, defIdForVersion, active, suspended, incidents, completed, canceled, flowNode, startedAfter, startedBefore],
-    queryFn: () => listProcessInstances({
+  const [submittedSearch, setSubmittedSearch] = useState(search)
+  useEffect(() => {
+    const timer = setTimeout(() => setSubmittedSearch(search), 250)
+    return () => clearTimeout(timer)
+  }, [search])
+  const instanceFilters = [selectedEngineId, currentKey, selectedVersion, defIdForVersion, active, suspended, incidents, completed, canceled, flowNode, startedAfter, startedBefore, submittedSearch, sortOrder]
+  const filterKey = JSON.stringify(instanceFilters)
+  const [paging, setPaging] = useState({ filterKey, page: 1 })
+  const page = paging.filterKey === filterKey ? paging.page : 1
+  if (paging.filterKey !== filterKey) setPaging({ filterKey, page: 1 })
+  const setPage = (nextPage: number) => setPaging({ filterKey, page: nextPage })
+  const pageQ = useQuery({
+    queryKey: ['mission-control', 'instances', filterKey, page],
+    placeholderData: (previous, previousQuery) => previous && previousQuery?.queryKey[2] === filterKey
+      ? { items: [], total: previous.total }
+      : undefined,
+    queryFn: () => listProcessInstancePage({
+      firstResult: (page - 1) * PROCESS_INSTANCE_PAGE_SIZE,
+      maxResults: PROCESS_INSTANCE_PAGE_SIZE,
+      search: submittedSearch,
+      sortOrder,
       engineId: selectedEngineId || undefined,
       active: active || undefined,
       completed: completed || undefined,
@@ -238,6 +260,13 @@ export function useProcessesData({
   })
 
 
+  // A mutation or engine refresh can remove the last page.
+  useEffect(() => {
+    if (!pageQ.data || pageQ.isPlaceholderData) return
+    const last = Math.max(1, Math.ceil(pageQ.data.total / PROCESS_INSTANCE_PAGE_SIZE))
+    if (page > last) setPaging({ filterKey, page: last })
+  }, [pageQ.data, pageQ.isPlaceholderData, page, filterKey])
+
   return {
     defsQ,
     defItems,
@@ -248,7 +277,9 @@ export function useProcessesData({
     countsQ,
     countsByStateQ,
     previewCountQ,
-    instQ,
+    instQ: { ...pageQ, data: pageQ.data?.items, isLoading: pageQ.isLoading || pageQ.isPlaceholderData },
+    total: pageQ.data?.total,
+    page, setPage, filterKey,
     defIdQ,
   }
 }

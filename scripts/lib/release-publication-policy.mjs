@@ -25,6 +25,8 @@ export function resolveReleasePublication({ eventName, ref, sha, sourceSha = sha
   const requested = inputs.publish_release
   requireValue([undefined, '', false, true, 'false', 'true'].includes(requested), 'publish_release must be a boolean.')
   const publish = requested === true || requested === 'true'
+  const oracleRequested = inputs.publish_oracle_image
+  requireValue([undefined, '', false, true, 'false', 'true'].includes(oracleRequested), 'publish_oracle_image must be a boolean.')
   if (inputs.identity_signature_recovery_run) {
     requireValue(publish && /^[1-9][0-9]{0,19}$/.test(inputs.identity_signature_recovery_run),
       'Identity signature recovery requires an explicit publication and original run number.')
@@ -73,7 +75,8 @@ export function resolveReleasePublication({ eventName, ref, sha, sourceSha = sha
   requireValue(sourceSha === sha ? recoveryPRs.length === 0 : recoveryPRs.length > 0,
     'A different workflow revision requires an explicit recovery_prs list; unchanged sources cannot accept repair PRs.')
   return { mode: 'publish', shouldPrepare: false, shouldPublish: true, sourceRef: sourceSha, controlRef: sha,
-    releaseTag: inputs.release_tag, releasePR, requiredPRs, recoveryPRs }
+    releaseTag: inputs.release_tag, releasePR, requiredPRs, recoveryPRs,
+    publishOracleImage: oracleRequested !== false && oracleRequested !== 'false' }
 }
 
 // Deliberately excludes application sources, manifests, lockfiles, Dockerfiles,
@@ -82,6 +85,7 @@ export function isPublicationRepairPath(path) {
   const allowed = [
     /^scripts\/(?:lib\/)?release-publication-[a-z0-9.-]+\.(?:mjs|sh|json)$/,
     /^scripts\/check-plugin-toolchain-release-policy\.mjs$/,
+    /^scripts\/frontend-dependency-boundary\.test\.mjs$/,
     /^scripts\/ci-change-classifier(?:\.test)?\.mjs$/,
     /^scripts\/release-(?:notes(?:\.test)?|canary-workflow\.test|candidate-workflow\.test|batch-integration\.test)\.mjs$/,
     /^scripts\/prepare-release-notes-pr\.sh$/,

@@ -37,9 +37,8 @@ jobs:
           node-version: 24
       - name: Verify the owning repository lifecycle
         run: node plugins/enterpriseglue-dev-workflows/scripts/check-repository-lifecycle.mjs --repository EnterpriseGlue/enterpriseglue-the-bridge-oss --operation read
-      - name: Request private documentation preparation independently
+      - name: Verify the public release metadata for downstream readers
         env:
           GH_TOKEN: ${{ github.token }}
-          DOCUMENTATION_UPDATE_TOKEN: ${{ secrets.DOCUMENTATION_UPDATE_TOKEN }}
           DOCUMENTATION_RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name || '' }}
         run: node scripts/request-documentation-update.mjs

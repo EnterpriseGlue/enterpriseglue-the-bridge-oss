@@ -1,7 +1,9 @@
 import { Router } from 'express';
+import { evaluateResolvedAuthzAction } from '@enterpriseglue/shared/middleware/requireAction.js';
+import { readEngineGatewaySettings } from '@enterpriseglue/shared/services/platform-admin/EngineGatewaySettingsService.js';
 import { apiLimiter } from '@enterpriseglue/shared/middleware/rateLimiter.js';
 import { asyncHandler, Errors } from '@enterpriseglue/shared/middleware/errorHandler.js';
-import { logger } from '@enterpriseglue/shared/utils/logger.js';
+import { createLogger } from '@enterpriseglue/shared/utils/structuredLogger.js';
 import { z } from 'zod';
 import { requireAuth, requireCloudAccountOrTenantAuth } from '@enterpriseglue/shared/middleware/auth.js';
 import { validateBody } from '@enterpriseglue/shared/middleware/validate.js';
@@ -24,9 +26,17 @@ import { buildUserCapabilities } from '@enterpriseglue/shared/services/capabilit
 import { config } from '@enterpriseglue/shared/config/index.js';
 import { createAuthenticatedSessionContext } from '@enterpriseglue/shared/utils/session-identity.js';
 import { getActivePlatformAdministratorUserIds } from '@enterpriseglue/shared/services/platform-admin/PlatformAdministratorMembershipService.js';
-import { AuthenticatedSessionUserSchema } from '@enterpriseglue/shared/schemas/auth/session.js';
+import { AccountVersionSchema, AuthenticatedSessionUserSchema } from '@enterpriseglue/shared/schemas/auth/session.js';
+import { productVersion } from '@enterpriseglue/shared/utils/release-version.js';
+
+const logger = createLogger('auth');
 
 const router = Router();
+
+router.get('/api/auth/me/version', apiLimiter, requireCloudAccountOrTenantAuth, (_req, res) => {
+  const version = productVersion(process.env.ENTERPRISEGLUE_RELEASE_VERSION, config.nodeEnv === 'development');
+  res.set('Cache-Control', 'private, no-store').json(AccountVersionSchema.parse({ version }));
+});
 
 /**
  * GET /api/auth/me
@@ -60,13 +70,19 @@ router.get('/api/auth/me', apiLimiter, requireCloudAccountOrTenantAuth, asyncHan
     firstName: user.firstName,
     lastName: user.lastName,
     platformRole: platformAdministratorUserIds.has(user.id) ? 'admin' : 'user',
-    capabilities,
+    capabilities: {
+      ...capabilities,
+      ...(req.user!.sessionClass === 'cloud_account' ? {
+        canEnrollPasskey: req.user!.authenticationMethod === 'email_link' && !!req.user!.sessionId
+          && !platformAdministratorUserIds.has(user.id) && !user.mustResetPassword && Boolean(user.isEmailVerified),
+      } : {}),
+    },
     isActive: Boolean(user.isActive),
     isEmailVerified,
     mustResetPassword: Boolean(user.mustResetPassword),
     createdAt: user.createdAt,
     lastLoginAt: user.lastLoginAt,
-    session: createAuthenticatedSessionContext(user.id, req.tenant?.tenantId),
+    session: createAuthenticatedSessionContext(user.id, req.tenant?.tenantId, req.tenant?.tenantSlug),
   }));
 }));
 
@@ -128,7 +144,7 @@ router.patch('/api/auth/me', apiLimiter, requireCloudAccountOrTenantAuth, valida
     mustResetPassword: Boolean(user.mustResetPassword),
     createdAt: user.createdAt,
     lastLoginAt: user.lastLoginAt,
-    session: createAuthenticatedSessionContext(user.id, req.tenant?.tenantId),
+    session: createAuthenticatedSessionContext(user.id, req.tenant?.tenantId, req.tenant?.tenantSlug),
   }));
 }));
 
@@ -185,7 +201,7 @@ router.get('/api/auth/branding', apiLimiter, async (_req, res) => {
  * GET /api/auth/platform-settings
  * Get platform settings needed for authenticated UI (non-admin)
  */
-router.get('/api/auth/platform-settings', apiLimiter, requireAuth, async (_req, res) => {
+router.get('/api/auth/platform-settings', apiLimiter, requireAuth, async (req, res) => {
   try {
     const dataSource = await getDataSource();
     const settingsRepo = dataSource.getRepository(PlatformSettings);
@@ -239,7 +255,18 @@ router.get('/api/auth/platform-settings', apiLimiter, requireAuth, async (_req, 
       ? settings.accessGovernanceOwnershipMode as 'config_locked' | 'config_warn'
       : 'manual';
 
+    const canReadGateway = config.tenancyMode !== 'pooled' && engineOnboardingMode !== 'external_only'
+      && (await evaluateResolvedAuthzAction({
+        actionId: 'engine.inventory.create',
+        userId: req.user!.userId,
+        tenantId: req.tenant?.tenantId,
+        resource: { type: 'platform', id: null },
+      })).allowed;
+    if (canReadGateway) res.set('Cache-Control', 'private, no-store');
+    const gateway = canReadGateway ? await readEngineGatewaySettings(dataSource) : {};
+
     res.json(PublicPlatformSettingsSchema.parse({
+      ...gateway,
       syncPushEnabled: settings.syncPushEnabled ?? true,
       syncPullEnabled: settings.syncPullEnabled ?? false,
       gitProjectTokenSharingEnabled: settings.gitProjectTokenSharingEnabled ?? false,

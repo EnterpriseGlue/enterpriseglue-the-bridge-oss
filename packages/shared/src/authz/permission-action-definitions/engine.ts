@@ -2123,7 +2123,10 @@ export const ENGINE_AUTHZ_ACTIONS = [
       category: 'Engine Governance',
       description: 'Assign or remove an engine delegate.',
       ui: [{ surfaceId: 'engine.delegate.manage', behavior: 'disable' }],
-      routes: [{ method: 'POST', route: '/engines-api/engines/{engineId}/delegate', resourceResolver: 'engine.byId' }],
+      routes: [
+        { method: 'POST', route: '/engines-api/engines/{engineId}/delegate', resourceResolver: 'engine.byId' },
+        { method: 'POST', route: '/t/{tenantSlug}/engines-api/engines/{engineId}/delegate', resourceResolver: 'engine.byId' },
+      ],
     },
   {
       actionId: 'engine.ownership.transfer',
@@ -2135,7 +2138,10 @@ export const ENGINE_AUTHZ_ACTIONS = [
       category: 'Engine Governance',
       description: 'Transfer engine ownership.',
       ui: [{ surfaceId: 'engine.ownership.transfer', behavior: 'disable' }],
-      routes: [{ method: 'POST', route: '/engines-api/engines/{engineId}/transfer-ownership', resourceResolver: 'engine.byId' }],
+      routes: [
+        { method: 'POST', route: '/engines-api/engines/{engineId}/transfer-ownership', resourceResolver: 'engine.byId' },
+        { method: 'POST', route: '/t/{tenantSlug}/engines-api/engines/{engineId}/transfer-ownership', resourceResolver: 'engine.byId' },
+      ],
     },
   {
       actionId: 'engine.environment.set',

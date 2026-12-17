@@ -207,6 +207,22 @@ describe('httpInterceptor', () => {
       expect(counts.get('/api/auth/refresh')).toBe(1);
     });
 
+    it.each([
+      ['/api/identity/providers', 'GET'],
+      ['/api/identity/providers/example', 'PUT'],
+      ['/api/identity/provider-secrets', 'POST'],
+      ['/api/identity/sso-connection/test', 'POST'],
+    ])('keeps single-mode default platform settings on %s and pooled mode scoped', async (url, method) => {
+      window.location.pathname = '/t/default/admin/settings/identity-providers';
+      const fetch = vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response('{}',{status:200}));
+      vi.mocked(getTenancyCapabilities).mockReturnValue({mode:'single'} as ReturnType<typeof getTenancyCapabilities>);
+      await interceptedFetch(url, {method});
+      expect(fetch.mock.calls[0][0]).toBe(url);
+      vi.mocked(getTenancyCapabilities).mockReturnValue({mode:'pooled'} as ReturnType<typeof getTenancyCapabilities>);
+      await interceptedFetch(url, {method});
+      expect(fetch.mock.calls[1][0]).toBe('/api/t/default'+url.slice(4));
+    });
+
     it('uses the canonical tenant API route for identity-provider administration', async () => {
       window.location.pathname = '/t/alpha/admin/settings';
       const response = new Response(JSON.stringify([]), { status: 200 });

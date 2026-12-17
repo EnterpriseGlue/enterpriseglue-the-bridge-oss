@@ -53,6 +53,15 @@ test('production and TLS rehearsal proxies preserve bounded SSO response headers
   }
 });
 
+test('the SPA entry document revalidates while versioned browser assets remain immutable', () => {
+  const nginx = read('frontend/nginx.conf');
+  const index = nginx.match(/location = \/index\.html \{([^}]+)\}/)?.[1];
+  assert.match(index, /^\s+expires -1s;$/m);
+  assert.doesNotMatch(index, /\badd_header\b/);
+  assert.match(nginx, /location \/ \{\s+try_files \$uri \/index\.html;/);
+  assert.match(nginx, /location \/assets\/ \{[^}]+max-age=31536000, immutable/);
+});
+
 test('the production frontend image has a stable container-start runtime document', () => {
   const dockerfile = read('frontend/Dockerfile.prod');
   const entrypoint = read('frontend/nginx-entrypoint.sh');
@@ -72,6 +81,17 @@ test('the production frontend image has a stable container-start runtime documen
     /location = \/\.well-known\/enterpriseglue\/runtime-config\.json/,
   );
   assert.match(nginx, /connect-src 'self'\$\{RUNTIME_API_CONNECT_SRC\}/);
+});
+
+test('only the opt-in frontend policy allows the fixed Turnstile script and frame origin', () => {
+  const entrypoint = read('frontend/nginx-entrypoint.sh');
+  const nginx = read('frontend/nginx.conf');
+  assert.match(entrypoint, /EG_FRONTEND_CLOUD_EMAIL_TURNSTILE_ENABLED:-false/);
+  assert.match(entrypoint, /TURNSTILE_FRAME_SRC="'none'"/);
+  assert.match(entrypoint, /TURNSTILE_SCRIPT_SRC=" https:\/\/challenges\.cloudflare\.com"/);
+  assert.match(entrypoint, /TURNSTILE_FRAME_SRC="https:\/\/challenges\.cloudflare\.com"/);
+  assert.match(nginx, /script-src 'self'\$\{TURNSTILE_SCRIPT_SRC\}/);
+  assert.match(nginx, /frame-src \$\{TURNSTILE_FRAME_SRC\}/);
 });
 
 test('every supported container deployment passes runtime frontend configuration', () => {
@@ -104,6 +124,29 @@ test('every supported container deployment passes runtime frontend configuration
     /^\s+RUNTIME_API_CONNECT_SRC: ""$/m,
     'the stock Nginx qualification image must resolve the production CSP placeholder',
   );
+  assert.match(pooledQualification, /^\s+TURNSTILE_SCRIPT_SRC: ""$/m);
+  assert.match(pooledQualification, /^\s+TURNSTILE_FRAME_SRC: "'none'"$/m);
+});
+
+test('Compose passes frontend upstream transport and the pooled proxy fixture keeps HTTP defaults', () => {
+  for (const file of ['docker-compose.yml', 'docker-compose.prod.yml', 'docker-compose.selfhost.yml']) {
+    const compose = read(`infra/docker/compose/${file}`);
+    assert.ok(compose.includes('API_UPSTREAM_SCHEME: ${API_UPSTREAM_SCHEME:-http}'), file);
+    for (const key of ['CA_FILE', 'SERVER_NAME', 'CLIENT_CERT_FILE', 'CLIENT_KEY_FILE']) {
+      const name = `API_UPSTREAM_TLS_${key}`;
+      assert.ok(compose.includes(`${name}: \${${name}:-}`), `${file} must pass ${name}`);
+    }
+  }
+
+  const pooled = read('infra/docker/compose/docker-compose.pooled-tenancy-e2e.yml');
+  assert.match(pooled, /^\s+API_UPSTREAM_SCHEME: http$/m);
+  assert.match(pooled, /^\s+API_UPSTREAM_TLS_CONFIG: ""$/m);
+
+  const nginx = read('frontend/nginx.conf');
+  assert.equal(nginx.match(/proxy_pass /g)?.length, nginx.match(/proxy_pass \$\{API_UPSTREAM_SCHEME\}:\/\/\$\{API_UPSTREAM\};/g)?.length);
+  const openshift = read('infra/kubernetes/openshift/kustomize/base/app/frontend-deployment.yaml');
+  assert.match(openshift, /readinessProbe:\s+httpGet:\s+path: \/health\n/);
+  assert.match(openshift, /livenessProbe:\s+httpGet:\s+path: \/_enterpriseglue\/frontend-health\n/);
 });
 
 test('operator examples and the configuration matrix expose both runtime controls', () => {
@@ -131,10 +174,10 @@ test('operator examples and the configuration matrix expose both runtime control
 });
 
 
-test('OpenShift serializes only a safe optional XSRF cookie domain into the backend ConfigMap', () => {
+test('OpenShift forwards the optional public API origin and shared XSRF domain to the backend ConfigMap', () => {
   const script = new URL('../scripts/deploy-openshift.sh', import.meta.url).pathname;
-  const run = (domain) => spawnSync('bash', ['-c', 'source "$1"; oc() { cat; }; apply_runtime_config', 'xsrf-config-test', script], {
-    encoding: 'utf8', env: { PATH: process.env.PATH, OPENSHIFT_NAMESPACE: 'xsrf-test', OPENSHIFT_ROUTE_HOST: 'app.example.test', DATABASE_TYPE: 'postgres', EG_XSRF_COOKIE_DOMAIN: domain },
+  const run = (domain, apiOrigin = '') => spawnSync('bash', ['-c', 'source "$1"; oc() { cat; }; apply_runtime_config', 'xsrf-config-test', script], {
+    encoding: 'utf8', env: { PATH: process.env.PATH, OPENSHIFT_NAMESPACE: 'xsrf-test', OPENSHIFT_ROUTE_HOST: 'app.example.test', DATABASE_TYPE: 'postgres', EG_XSRF_COOKIE_DOMAIN: domain, EG_PUBLIC_API_ORIGIN: apiOrigin },
   });
   for (const domain of ['', 'example.test']) {
     const result = run(domain);
@@ -142,4 +185,12 @@ test('OpenShift serializes only a safe optional XSRF cookie domain into the back
     assert.ok(result.stdout.includes(`EG_XSRF_COOKIE_DOMAIN: "${domain}"`));
   }
   assert.notEqual(run('example.test"\ninjected: true').status, 0);
+  const split = run('example.test', 'https://api.example.test:8443');
+  assert.equal(split.status, 0, split.stderr);
+  assert.match(split.stdout, /EG_PUBLIC_API_ORIGIN: "https:\/\/api\.example\.test:8443"/);
+  assert.match(split.stdout, /EG_FRONTEND_RUNTIME_API_BASE_URL: "https:\/\/api\.example\.test:8443"/);
+  assert.match(split.stdout, /EG_FRONTEND_RUNTIME_CONFIG_REQUIRED: "true"/);
+  for (const invalid of ['http://api.example.test', 'https://api.example.test/base', 'https://api.example.test"\ninjected: true']) {
+    assert.notEqual(run('example.test', invalid).status, 0);
+  }
 });

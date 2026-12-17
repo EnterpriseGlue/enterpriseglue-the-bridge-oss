@@ -10,7 +10,7 @@ import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
 import { RefreshToken } from '@enterpriseglue/shared/infrastructure/persistence/entities/RefreshToken.js';
 import { generateAccessToken } from '@enterpriseglue/shared/utils/jwt.js';
-import { verifyDocumentationIdentity } from '@enterpriseglue/shared/utils/documentation-identity.js';
+import { isDocumentationAccessEnabled, verifyDocumentationIdentity } from '@enterpriseglue/shared/utils/documentation-identity.js';
 import meRoute from '../../../../../packages/backend-host/src/modules/auth/routes/me.js';
 import documentationRoute from '../../../../../packages/backend-host/src/modules/auth/routes/documentation.js';
 import { requireAuth } from '@enterpriseglue/shared/middleware/auth.js';
@@ -72,6 +72,7 @@ async function check(token: string) {
 }
 describe('documentation account boundary', () => {
   it('exposes only configured public origins for environment-correct entry and deployment preflight', async () => {
+    expect(isDocumentationAccessEnabled()).toBe(true);
     const result = await request(server).get('/api/auth/documentation/configuration');
     expect(result.status).toBe(200);
     expect(result.body).toEqual({ documentationOrigin: config.documentationOrigin, accountOrigin: config.frontendUrl, workspaceContract: 'customer-documentation/v2' });
@@ -85,6 +86,26 @@ describe('documentation account boundary', () => {
     expect(claims.permission).toBe('documentation:read'); expect(claims.source.tenantId).toBeUndefined();
     expect((await check(exchanged.body.session)).status).toBe(200); expect(updates).toBe(2);
     expect(JSON.parse(row.deviceInfo!)).toEqual({ sessionClass: 'cloud_account', documentationSessions: [claims.jti] });
+  });
+  it('discloses only the verified email to the gateway while the exact documentation session is valid', async () => {
+    const code = new URL((await grant()).body.callbackUrl).searchParams.get('code')!;
+    const token = (await exchange(code)).body.session;
+    const subscriber = (credential: string, gatewayKey = config.documentationGatewaySecret!) =>
+      request(server).get('/api/auth/documentation/subscriber')
+        .set('x-enterpriseglue-documentation-key', gatewayKey)
+        .set('Authorization', `Bearer ${credential}`);
+    const identity = await subscriber(token);
+    expect(identity.status).toBe(200);
+    expect(identity.headers['cache-control']).toBe('no-store');
+    expect(identity.body).toEqual({ email: user.email, verified: true });
+    expect((await subscriber(token, 'wrong')).status).toBe(401);
+    expect((await subscriber(browserToken)).status).toBe(401);
+    expect((await subscriber(code)).status).toBe(401);
+    user.isEmailVerified = false;
+    expect((await subscriber(token)).status).toBe(403);
+    user.isEmailVerified = true;
+    row.revokedAt = Date.now();
+    expect((await subscriber(token)).status).toBe(401);
   });
   it('updates the same account profile without tenant access and rejects documentation credentials', async () => {
     const result = await request(server).patch('/api/auth/me').set('Authorization', `Bearer ${browserToken}`).send({ firstName: 'Alex', lastName: 'Reader', email: 'cannot-change@example.test' });
@@ -138,6 +159,7 @@ describe('documentation account boundary', () => {
   it('rejects an arbitrary redirect and disables the integration without configuration', async () => {
     expect((await request(server).post('/api/auth/documentation/grant').set('Origin', config.frontendUrl).set('Authorization', `Bearer ${browserToken}`).send({ state, challenge, returnTo: 'https://other.test' })).status).toBe(400);
     config.documentationOrigin = undefined; expect((await grant()).status).toBe(404);
+    expect(isDocumentationAccessEnabled()).toBe(false);
   });
   it('expires grants and documentation tokens independently of the ordinary account credential', async () => {
     const first = new URL((await grant()).body.callbackUrl).searchParams.get('code')!;

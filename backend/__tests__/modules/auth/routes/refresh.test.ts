@@ -21,7 +21,8 @@ vi.mock('@enterpriseglue/shared/db/data-source.js', () => ({
   getDataSource: vi.fn(),
 }));
 
-vi.mock('@enterpriseglue/shared/utils/jwt.js', () => ({
+vi.mock('@enterpriseglue/shared/utils/jwt.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@enterpriseglue/shared/utils/jwt.js')>(),
   verifyToken: vi.fn(),
   generateAccessToken: vi.fn(),
   normalizeUserJwtPayload: (payload: any) => {
@@ -198,7 +199,7 @@ describe('POST /api/auth/refresh', () => {
         where: expect.objectContaining({
           id: sessionId, tenantId: expect.objectContaining({ _type: 'isNull' }),
         }),
-        select: ['tokenHash', 'tenantId', 'deviceInfo'],
+        select: ['tokenHash', 'tenantId', 'deviceInfo', 'identityProviderId', 'providerSubjectId', 'expiresAt'],
       }));
       expect(jwt.generateAccessToken).toHaveBeenCalledWith(mockUser, expect.objectContaining({
         sessionId, sessionClass: 'cloud_account', authenticationMethod: 'oidc',

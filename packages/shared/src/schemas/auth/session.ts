@@ -1,4 +1,11 @@
 import { z } from 'zod';
+import { RELEASE_VERSION_PATTERN } from '../../utils/release-version.js';
+
+export const AccountVersionSchema = z.object({
+  // Keep the nullable field typed as a string in generated OpenAPI 3.0.
+  version: z.string().regex(new RegExp(`^development$|${RELEASE_VERSION_PATTERN.source}`)).nullable(),
+}).strict();
+export type AccountVersion = z.infer<typeof AccountVersionSchema>;
 
 // PostgreSQL bigint columns can be hydrated as strings, while SQLite and
 // in-memory adapters provide numbers. Normalize at the HTTP boundary so the
@@ -15,7 +22,7 @@ const TimestampSchema = z.union([
  */
 export const AuthenticatedSessionContextSchema = z.object({
   principal: z.object({ type: z.literal('user'), id: z.string() }),
-  tenant: z.object({ id: z.string().nullable() }),
+  tenant: z.object({ id: z.string().nullable(), slug: z.string().min(1).max(63).optional() }),
 });
 
 /**

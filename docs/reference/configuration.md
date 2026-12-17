@@ -32,7 +32,9 @@ EG_XSRF_COOKIE_DOMAIN=example.test
 ```
 
 The domain must contain the configured `FRONTEND_URL` host and be valid for the
-API host that sets the cookie. Compose reads this from the backend env file;
+API host that sets the cookie. When `EG_PUBLIC_API_ORIGIN` is configured, the
+backend also validates that an explicit cookie domain includes the API host.
+Compose reads this from the backend env file;
 OpenShift forwards it from the deployment environment to the application
 ConfigMap. Helm deployments can add it to their backend ConfigMap.
 Use only domains whose relevant subdomains are
@@ -50,7 +52,7 @@ only to the configured API origin; API redirects are rejected. Static assets
 and the runtime-config document do not receive token headers. Safe GET lock
 streams retain their native EventSource transport and require no token header.
 
-Login, invitation completion and passkey/SSO session issuance generate a fresh
+Login, invitation completion and email-link, passkey or SSO session issuance generate a fresh
 token bound to the newly issued session. Refresh renews the token before the
 frontend retries; concurrent failed requests share one refresh. Logout clears
 the cookie using the configured domain and path. Safe API requests bootstrap or
@@ -58,6 +60,14 @@ renew a missing/invalid token. Signature validation rejects tokens from another
 session, even if both cookie and header match. Same-session renewal changes the
 browser cookie but does not revoke previously issued pairs independently of the
 authentication session.
+
+In managed Cloud, an email link expires after 15 minutes. Its GET endpoint
+establishes a browser proof. The CSRF-protected continuation consumes that
+proof in the same database transaction that creates or signs in the account.
+Email-link sessions carry the `email_link` authentication method and no MFA
+assurance. Access and refresh check current eligibility, including active
+platform-administrator membership. Optional passkey registration requires the
+signed-in Cloud account and binds its challenge to that exact session.
 
 For split frontend/API origins, allow credentialed requests from the exact
 frontend origin and permit `X-XSRF-TOKEN` in `Access-Control-Allow-Headers`.
@@ -92,6 +102,9 @@ Launcher and validation scripts:
 - `dev.sh` / `down.sh` select DB overlays from `infra/docker/compose/` (`docker-compose.<db>.yml`) and env files.
 - `scripts/db-preflight.sh` validates DB-specific env requirements and can install a missing DB driver into local `node_modules`.
 
+Control backend log levels, output format, and SQL diagnostics in the backend
+environment. See [Observability and Logs](observability-logs.md#runtime-logging).
+
 ### Core Settings
 - `API_PORT`: backend port (default 8787)
 - `BACKEND_HOST_PORT`: backend host port (Docker dev)
@@ -105,7 +118,19 @@ Launcher and validation scripts:
 - `EG_RUNTIME_ROLE`: `all` (default), `api`, or `worker`. `all` preserves the
   existing combined process. `api` serves HTTP without pollers; `worker` runs
   durable/background pollers without opening an HTTP listener.
-- `FRONTEND_URL`: frontend origin for auth links
+- `FRONTEND_URL`: frontend origin for auth links, browser redirects and credentialed CORS
+- `EG_PUBLIC_API_ORIGIN`: optional backend-only origin for OIDC and SAML sign-in callbacks.
+  Use one absolute HTTP(S) origin with an optional port and trailing slash.
+  Credentials, non-root paths, queries and fragments are rejected. Both
+  `FRONTEND_URL` and `EG_PUBLIC_API_ORIGIN` must use HTTPS in production when
+  this option is configured. Unset or empty permits only the frontend origin.
+  In a split deployment, use the same API origin for the browser API base and
+  register the exact callback with the identity provider. Compose reads this
+  from the backend env file. The OpenShift deploy script sets the backend
+  origin and requires the frontend runtime configuration to use it. Supply a
+  separate public API route in the deployment. Helm deployments can add the
+  backend value to the ConfigMap referenced by the backend and configure the
+  frontend runtime separately.
 
 ### Database Required Variables (by `DATABASE_TYPE`)
 - `postgres`: either `POSTGRES_URL` (connection string) **or** `POSTGRES_HOST` + `POSTGRES_USER` + `POSTGRES_PASSWORD` + `POSTGRES_DATABASE` + `POSTGRES_SCHEMA` (non-public)
@@ -196,6 +221,40 @@ rollback qualification gates pass for the intended deployment.
   OIDC/SAML providers and returns the verified session to `/cloud/onboarding`.
   It requires pooled, Cloud-required tenancy and remains disabled for ordinary
   self-hosted deployments.
+- `EG_CLOUD_ORGANIZATION_REVIEW_EMAIL`: Reviewer address for managed Cloud
+  organization request notifications. Configure the default host email
+  provider and use the public HTTPS application origin for notification links.
+  The private notification endpoint accepts only the release controller token
+  and the exact serving release ID. Requester emails go to the verified
+  account on the request.
+  Onboarding can request a claim with
+  `{"action":"platform.tenants.self_create","includeRequester":true}`.
+  The host derives the requester email and sign-in method from the current
+  verified session.
+- Match the global Microsoft provider issuer to the app registration audience.
+  Use `organizations/v2.0` for work and school accounts across organizations,
+  or `common/v2.0` when the registration also supports personal accounts. Use
+  the application’s exact neutral callback URL and `openid email profile` scopes.
+  A new Microsoft subject verifies its email through the configured outbound
+  mail service in the same browser. Returning users are matched by the linked
+  provider subject and directory. An existing account with the same email
+  requires explicit linking from a signed-in session.
+- `EG_CLOUD_EMAIL_TURNSTILE_SITE_KEY` and `EG_CLOUD_EMAIL_TURNSTILE_SECRET`:
+  Configure the managed email signup widget as a pair on the backend. Mount the
+  secret from the deployment's credential store. Register the public app
+  hostname and use the `cloud_email_signup` action. The backend validates
+  Siteverify, the exact hostname and action, the challenge age, and local
+  one-time consumption before looking up the email address.
+- `EG_FRONTEND_CLOUD_EMAIL_TURNSTILE_ENABLED`: Set to `true` on the frontend
+  container when the backend widget keys are set. The frontend content security
+  policy then allows the exact Turnstile script and frame origin. The signup
+  challenge endpoint returns only the public site key.
+- The host Helm chart's `cloudEmailSignupProtection` values enable both
+  workloads together. Set the public `siteKey` and reference the dedicated
+  API Secret with `secret.name` and `secret.key`.
+- The managed email signup endpoint rejects disposable addresses using a
+  versioned, packaged CC0 list. Update the packaged dataset from the recorded
+  upstream source and verify ordinary addresses and blocked subdomains.
 - `EG_TENANT_RELEASE_CONTROLLER_TOKEN`: Dedicated private controller secret for
   tenant release assignment and release-effect cohort operations. Do not reuse a
   service-account token or expose it in frontend runtime configuration.
@@ -267,6 +326,19 @@ See [Tenant Secret Broker](tenant-secret-broker.md) for its private HTTP
 contract, write-only tenant administration routes, SSO purpose mapping,
 rotation, outage, recovery, and rollback behavior.
 
+### Managed Cloud platform administrator MFA
+
+Set `EG_CLOUD_PLATFORM_ADMIN_MFA_REQUIRED=true` in a managed Cloud account
+runtime after qualifying an operator's MFA sign-in on that deployment. For
+current global platform administrators, the host requires verified second-factor
+evidence when issuing a session, refreshing it, and authenticating requests.
+Use an operator identity provider configured to attest MFA or an enrolled
+user-verifying passkey. For tenant SSO recovery, keep an operator MFA method
+independent of the tenant's provider. After a fresh platform sign-in, open
+`/admin-recovery` and select **Start recovery session**. The host rechecks
+current platform administrator membership and issues recovery authority for up
+to five minutes. Use that browser session for the tenant policy reset.
+
 ### Git & Encryption
 - `GIT_DEFAULT_BRANCH`
 - `ENCRYPTION_KEY`
@@ -310,6 +382,7 @@ round-trip, and authoritative-removal procedure.
 - `EG_CONFIG_EXPECTED_TENANT_SCOPE`: Required `platform` target assertion for
   an OSS `apply` bootstrap. It does not select or route to a native pooled
   tenant.
+- Pooled-mode bootstrap accepts only an additive `platform` bundle that imports `./identity-providers.json` with direct, non-LDAP providers without verified email linking. A provider in that bundle may set `enabled: false` to withdraw a sign-in method it manages; at least one provider must stay enabled, otherwise the bundle is rejected before any import authority is granted.
 - `EG_CONFIG_FAIL_CLOSED`: `true` or `false`; defaults to `true` in production and controls whether a configured bootstrap failure stops startup.
 - `EG_CONFIG_REQUIRE_SECRET_PREFLIGHT`: `true` or `false`; default `false`. When enabled, validation and apply bootstrap modes require every referenced `env://`, `file://`, or `docker://` secret to be available, and apply is bound to that availability check.
 - `EG_CONFIG_MAX_BYTES`: Maximum size per bundle; defaults to `1048576`.
@@ -454,9 +527,11 @@ entry; wildcards never authorize a private provider.
   deduplicated and every budget failure is fail closed. The per-identity limits
   apply inside the aggregate reconciliation limits.
 
-OIDC and SAML callback URLs are not outbound allowlist targets. They must use
-the exact `FRONTEND_URL` origin and canonical protocol path:
-`/api/auth/identity/callback` or `/api/auth/providers/saml/callback`.
+OIDC and SAML sign-in callbacks use the exact `FRONTEND_URL` origin or the
+optional `EG_PUBLIC_API_ORIGIN`, with a canonical global or tenant-scoped path.
+The outbound provider host allowlist applies separately. See
+[split frontend and API origins](../how-to/auth-sso.md#split-frontend-and-api-origins)
+for deployment and rollback steps.
 
 `/health` exposes sanitized bootstrap state for diagnostics. `/ready` returns
 `503` after a non-fail-closed bootstrap error. Successful apply receipts report
@@ -534,6 +609,11 @@ The loader rejects redirects, including same-origin redirects; optional loading
 retains the build-time configuration on failure, while required loading stops
 startup. The original document may still explicitly select a separate API origin.
 
+The initial HTML response may carry the standard runtime document in the
+`enterpriseglue-runtime-config` metadata field. The host validates it before
+starting API or plugin requests. The bundled HTML leaves this field empty so
+regular installs and older proxies continue to fetch the configured URL.
+
 Managed deployments may also add `systemFrontendModules` to that runtime
 document. Each entry contains a reverse-DNS `ownerId`, same-origin `entryPath`,
 `sha256-...` integrity value, and `required` flag. The frontend downloads the
@@ -550,6 +630,160 @@ cross-origin API must also permit the frontend origin through CORS and use cooki
 attributes appropriate for credentialed cross-origin requests. Prefer
 same-origin `API_UPSTREAM` unless a browser-visible separate API origin is
 required.
+
+### Frontend NGINX upstream TLS
+
+The containerized frontend defaults to HTTP for its upstream API connection.
+To use HTTPS, point the frontend at a deployment-owned TLS gateway or sidecar
+in front of the stock HTTP backend. The gateway presents its server
+certificate and, for mTLS, requires and verifies the frontend's client
+certificate. The deployment controls network access to the final HTTP hop.
+The browser-facing frontend endpoint keeps its own TLS configuration.
+
+Set these values on the **frontend container** at startup.
+
+| Setting | Behavior |
+| --- | --- |
+| `API_UPSTREAM` | Gateway hostname or IP address with an optional port. Use brackets for IPv6. The default is `backend:8787` in the image. |
+| `API_UPSTREAM_SCHEME` | `http` (default) or `https`. HTTPS enables TLS 1.2 and 1.3 with certificate chain and hostname verification. A failed handshake returns a gateway error. |
+| `API_UPSTREAM_TLS_CA_FILE` | Optional absolute path to a PEM CA bundle. A supplied bundle replaces the image's system CA bundle for this connection. |
+| `API_UPSTREAM_TLS_SERVER_NAME` | Optional DNS name for SNI and certificate verification. Defaults to the upstream hostname. Set this to the certificate's DNS name when routing by an address with a different name. |
+| `API_UPSTREAM_TLS_CLIENT_CERT_FILE` | Absolute path to the PEM client certificate, followed by any intermediates needed by the gateway. Set this with the client key for mTLS. |
+| `API_UPSTREAM_TLS_CLIENT_KEY_FILE` | Absolute path to the matching unencrypted PEM private key. |
+
+Use letters, digits, dots, underscores, hyphens and slashes in file paths.
+Mount credentials read-only and grant the non-root NGINX process read
+access through the container UID or its group. The private key belongs in
+the secret mount. TLS options are accepted only with `https`.
+
+NGINX sends the public request host in the upstream HTTP `Host` header.
+Configure the gateway to accept that host even when the TLS name differs.
+For same-origin API traffic, leave `API_BASE_URL` at build time and
+`EG_FRONTEND_RUNTIME_API_BASE_URL` at container startup empty. A configured
+absolute browser API URL can send calls directly to another origin.
+
+#### Docker Compose
+
+Add the following settings to the deployment's Compose environment file.
+This example uses a private CA and mTLS. For server-only TLS, omit the two
+client credential settings. For a gateway trusted by the image's system
+CA bundle, also omit the CA file setting.
+
+```dotenv
+API_UPSTREAM=api-gateway.internal:8443
+API_UPSTREAM_SCHEME=https
+API_UPSTREAM_TLS_SERVER_NAME=api.internal.example
+API_UPSTREAM_TLS_CA_FILE=/run/secrets/enterpriseglue-upstream/ca.crt
+API_UPSTREAM_TLS_CLIENT_CERT_FILE=/run/secrets/enterpriseglue-upstream/tls.crt
+API_UPSTREAM_TLS_CLIENT_KEY_FILE=/run/secrets/enterpriseglue-upstream/tls.key
+EG_FRONTEND_UPSTREAM_TLS_DIR=/srv/enterpriseglue/frontend-upstream-tls
+```
+
+Use a Compose override alongside the normal deployment files when mounting
+the PEM files. The directory on the Docker host must be readable by the
+frontend container's runtime identity.
+
+```yaml
+services:
+  frontend:
+    volumes:
+      - type: bind
+        source: ${EG_FRONTEND_UPSTREAM_TLS_DIR:?Set the upstream TLS directory}
+        target: /run/secrets/enterpriseglue-upstream
+        read_only: true
+        bind:
+          create_host_path: false
+```
+
+#### Helm
+
+Set these values on the OSS host chart. Create the named Secrets in the
+release namespace. The CA Secret supplies `ca.crt` and the client Secret
+supplies `tls.crt` and `tls.key`. Omit either Secret name when it is unnecessary.
+Set `readinessHost` when the gateway routes the proxied health check by
+HTTP host.
+
+```yaml
+frontend:
+  upstream:
+    address: api-gateway.internal:8443
+    scheme: https
+    readinessHost: app.example.com
+    tls:
+      serverName: api.internal.example
+      caSecretName: frontend-upstream-ca
+      clientSecretName: frontend-upstream-client
+```
+
+If the chart's default network policies are enabled, allow only the
+gateway's network identity to reach the API pods with a deployment-owned
+NetworkPolicy. Once the TLS route is ready and any old frontend replicas have
+drained, set `networkPolicy.allowDirectFrontendToApi: false` to remove the
+chart's direct frontend-to-API allowance.
+
+#### OpenShift Kustomize
+
+Add the following strategic merge patch under `patches` in the deployment
+overlay. Create `frontend-upstream-tls` in the frontend namespace with
+the PEM files named below. Check that the pod's security context grants
+its runtime identity group-read access to the Secret. For server-only TLS,
+omit the two client settings and their Secret items.
+
+```yaml
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: enterpriseglue-frontend
+      spec:
+        template:
+          spec:
+            containers:
+              - name: frontend
+                env:
+                  - name: API_UPSTREAM
+                    valueFrom: null
+                    value: api-gateway.internal:8443
+                  - { name: API_UPSTREAM_SCHEME, value: https }
+                  - { name: API_UPSTREAM_TLS_SERVER_NAME, value: api.internal.example }
+                  - { name: API_UPSTREAM_TLS_CA_FILE, value: /run/secrets/enterpriseglue-upstream/ca.crt }
+                  - { name: API_UPSTREAM_TLS_CLIENT_CERT_FILE, value: /run/secrets/enterpriseglue-upstream/tls.crt }
+                  - { name: API_UPSTREAM_TLS_CLIENT_KEY_FILE, value: /run/secrets/enterpriseglue-upstream/tls.key }
+                readinessProbe:
+                  httpGet:
+                    httpHeaders:
+                      - { name: Host, value: app.example.com }
+                volumeMounts:
+                  - { name: upstream-tls, mountPath: /run/secrets/enterpriseglue-upstream, readOnly: true }
+            volumes:
+              - name: upstream-tls
+                secret:
+                  secretName: frontend-upstream-tls
+                  defaultMode: 0440
+                  items:
+                    - { key: ca.crt, path: ca.crt }
+                    - { key: tls.crt, path: tls.crt }
+                    - { key: tls.key, path: tls.key }
+```
+
+#### Operations
+
+The Kubernetes manifests use the local
+`/_enterpriseglue/frontend-health` endpoint for liveness and the proxied
+`/health` endpoint for readiness. Confirm both endpoints and test sign-in,
+redirects, and session cookies through the public frontend address. If
+mTLS is required for backend access, keep the stock HTTP port private to
+the gateway and restrict alternate routes to it.
+
+For renewal, coordinate the gateway and frontend trust bundles. During
+a CA change, overlap trust for the old and new issuers until both sides
+have switched. Update the mounted files and recreate or roll the frontend
+containers so NGINX loads them. Check proxied readiness before removing the
+old credentials or trust roots.
+
+To roll back, restore the previous upstream address and network access
+before rolling the frontend. Clear the TLS options when restoring HTTP.
 
 ### Feature Flags
 The UI is gated by `VITE_FEATURE_*` flags (see `frontend/.env.example`), such as:
@@ -579,7 +813,17 @@ The UI is gated by `VITE_FEATURE_*` flags (see `frontend/.env.example`), such as
 
 ## Documentation account gateway
 
+For Helm deployments, enable `cloudDocumentation.enabled`, set its `origin`
+to the staging or production documentation origin, and set `secretName` to a
+dedicated Kubernetes Secret containing the `gateway-secret` key. The split API
+receives the key. Use a new immutable Secret name when rotating the credential.
+
 - `EG_DOCUMENTATION_ORIGIN`: Canonical HTTPS documentation origin, without a path, query or fragment.
 - `EG_DOCUMENTATION_GATEWAY_SECRET`: Dedicated 32–512 character API-only secret, also installed on the documentation gateway. It must differ from `JWT_SECRET`.
 
 The integration requires managed pooled Cloud account identity. Unset configuration disables access. Neither variable belongs in frontend runtime configuration. See [the account contract](documentation-account-access.md).
+
+The subscriber gateway can exchange the existing one-time browser grant and
+call `GET /api/auth/documentation/subscriber` with the resulting documentation
+session and the dedicated gateway credential. The response contains the
+current verified email address for subscriber matching.

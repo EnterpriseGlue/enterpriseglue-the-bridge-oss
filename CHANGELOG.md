@@ -4,6 +4,322 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.46.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.45.2...v0.46.0) (2026-12-16)
+
+### Changes
+
+- **identity:** Fixed recovery after verifying an address that already has an account.
+- **account:** Shows the EnterpriseGlue release under Account, with copyable frontend and backend versions and a warning when the releases differ.
+- **plugin-toolchain:** Rebuild ORAS and Cosign in the plugin installer and manager images with fixes for Go networking and HTTP handling.
+
+Full upgrade, compatibility and verification details: [v0.46.0 release notes](docs/releases/v0.46.0.md).
+
+## [0.45.2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.45.1...v0.45.2) (2026-12-16)
+
+### Changes
+
+- **identity:** Fixed provider settings access from the dashboard on single-mode installations.
+- **runtime-dependencies:** Update semver to 6.3.2 and 7.8.6 for CVE-2026-137201.
+
+Full upgrade, compatibility and verification details: [v0.45.2 release notes](docs/releases/v0.45.2.md).
+
+## [0.45.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.45.0...v0.45.1) (2026-12-15)
+
+### Changes
+
+- **email-delivery:** Keep message previews and delivery consistent and return invitees to their project.
+
+Full upgrade, compatibility and verification details: [v0.45.1 release notes](docs/releases/v0.45.1.md).
+
+## [0.45.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.44.1...v0.45.0) (2026-12-14)
+
+### Changes
+
+- **identity:** Separates deployment-owned account presentation from the shared host and adds explicit account recovery guidance.
+
+Full upgrade, compatibility and verification details: [v0.45.0 release notes](docs/releases/v0.45.0.md).
+
+## [0.44.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.44.0...v0.44.1) (2026-12-13)
+
+### Changes
+
+- **identity:** Clarifies which Cloud sign-in method to use and where readers and new organization owners go next.
+
+Full upgrade, compatibility and verification details: [v0.44.1 release notes](docs/releases/v0.44.1.md).
+
+## [0.44.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.43.2...v0.44.0) (2026-12-13)
+
+### Changes
+
+- **identity:** Refreshes newly approved organization access and clarifies Cloud sign-in, verification and approval messages.
+- **engines:** Adds an optional customer gateway origin and example engine path to self-hosted engine settings.
+
+Full upgrade, compatibility and verification details: [v0.44.0 release notes](docs/releases/v0.44.0.md).
+
+## [0.43.2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.43.1...v0.43.2) (2026-12-12)
+
+### Changes
+
+- **cloud-authentication:** Use Cloud mailbox verification with Microsoft work and school registrations.
+- **security:** Update the YAML and compression modules used by packaged Cosign.
+- **security:** Upgrade Node.js runtimes to the December security releases.
+
+Full upgrade, compatibility and verification details: [v0.43.2 release notes](docs/releases/v0.43.2.md).
+
+## [0.43.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.43.0...v0.43.1) (2026-12-10)
+
+### Changes
+
+- **oracle:** Store BPMN/DMN XML, engine responses, JSON documents and other unbounded text as CLOB on Oracle instead of VARCHAR2(4000 BYTE).
+
+Full upgrade, compatibility and verification details: [v0.43.1 release notes](docs/releases/v0.43.1.md).
+
+## [0.43.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.42.1...v0.43.0) (2026-12-09)
+
+### Changes
+
+- **mission-control:** Page through filtered process instances in Mission Control with 50 rows per page.
+
+Full upgrade, compatibility and verification details: [v0.43.0 release notes](docs/releases/v0.43.0.md).
+
+## [0.42.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.42.0...v0.42.1) (2026-12-08)
+
+### Changes
+
+- **deps:** Update React Router, DOMPurify and cross-spawn to patched versions.
+
+Full upgrade, compatibility and verification details: [v0.42.1 release notes](docs/releases/v0.42.1.md).
+
+## [0.42.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.41.1...v0.42.0) (2026-12-08)
+
+### Changes
+
+- **auth:** Stabilizes email-link confirmation when anonymous browser requests reach different proxies.
+- **engine-access:** Adds a per-engine People directory with task-based multi-role editing, role comparison and ownership management.
+- **frontend:** Returns operators to the named organization request after selecting a workspace from an approval email.
+
+Full upgrade, compatibility and verification details: [v0.42.0 release notes](docs/releases/v0.42.0.md).
+
+## [0.41.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.41.0...v0.41.1) (2026-12-07)
+
+### Changes
+
+- **deployment:** Configure the documentation gateway for a Helm release with a dedicated credential on the account API.
+
+Full upgrade, compatibility and verification details: [v0.41.1 release notes](docs/releases/v0.41.1.md).
+
+## [0.41.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.15...v0.41.0) (2026-12-07)
+
+### Changes
+
+- **cloud-onboarding:** Use a shared managed account entry for free documentation and Cloud, and open organization approval messages at their named request.
+
+Full upgrade, compatibility and verification details: [v0.41.0 release notes](docs/releases/v0.41.0.md).
+
+## [0.40.15](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.14...v0.40.15) (2026-12-04)
+
+### Changes
+
+- **security:** Pin patched Wolfi OpenSSL libraries in the OSS backend, frontend, and managed-shard bootstrap images.
+
+Full upgrade, compatibility and verification details: [v0.40.15 release notes](docs/releases/v0.40.15.md).
+
+## [0.40.14](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.13...v0.40.14) (2026-12-02)
+
+### Changes
+
+- **oracle-images:** Queue Oracle Thick-mode image publication from an approved release.
+- **oracle-images:** Include the Oracle Thick-mode image by default for approved releases.
+- **oracle-images:** Qualify previously released Oracle image sources with their declared browser setup.
+- **runtime-images:** Refresh Nginx and the operating system and JavaScript packages in the runtime images.
+- **frontend-runtime:** Update the shared browser routing runtime to React Router 7.18.3.
+- **email-delivery:** Render transactional SMTP emails as HTML with a plain-text alternative.
+
+Full upgrade, compatibility and verification details: [v0.40.14 release notes](docs/releases/v0.40.14.md).
+
+## [0.40.13](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.12...v0.40.13) (2026-11-23)
+
+### Changes
+
+- **frontend:** Starts engine totals alongside project statistics when opening a verified workspace dashboard.
+
+Full upgrade, compatibility and verification details: [v0.40.13 release notes](docs/releases/v0.40.13.md).
+
+## [0.40.12](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.11...v0.40.12) (2026-11-23)
+
+### Changes
+
+- **frontend:** Starts workspace session checks while the dashboard downloads and loads secondary screens on demand.
+
+Full upgrade, compatibility and verification details: [v0.40.12 release notes](docs/releases/v0.40.12.md).
+
+## [0.40.11](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.10...v0.40.11) (2026-11-22)
+
+### Changes
+
+- **frontend:** Uses the same dark EnterpriseGlue layout for sign-in, organization selection, and first-login password reset.
+- **frontend:** Starts the dashboard with embedded deployment configuration and reduces project-discovery queries for pooled tenants.
+
+Full upgrade, compatibility and verification details: [v0.40.11 release notes](docs/releases/v0.40.11.md).
+
+## [0.40.10](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.9...v0.40.10) (2026-11-21)
+
+### Changes
+
+- **frontend:** Loads public sign-in options while the organization finder checks the browser session.
+- **starbase:** Uses the organization’s sign-in policy for project and engine member invitations.
+
+Full upgrade, compatibility and verification details: [v0.40.10 release notes](docs/releases/v0.40.10.md).
+
+## [0.40.9](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.8...v0.40.9) (2026-11-21)
+
+### Changes
+
+- **frontend:** Opens the account menu’s organization switcher from the memberships already loaded for the signed-in account.
+- **frontend:** Speeds up verified workspace entry and makes project member access easier to read.
+
+Full upgrade, compatibility and verification details: [v0.40.9 release notes](docs/releases/v0.40.9.md).
+
+## [0.40.8](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.7...v0.40.8) (2026-11-21)
+
+### Changes
+
+- **authorization:** Batches authorization-version timestamp reads by table to reduce database work during organization startup.
+- **frontend:** Loads runtime configuration alongside the frontend application and defers PDF export code until it is needed.
+
+Full upgrade, compatibility and verification details: [v0.40.8 release notes](docs/releases/v0.40.8.md).
+
+## [0.40.7](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.6...v0.40.7) (2026-11-21)
+
+### Changes
+
+- **frontend:** Corrects account, organization and dashboard feedback, accessibility, spacing and Carbon component patterns.
+
+Full upgrade, compatibility and verification details: [v0.40.7 release notes](docs/releases/v0.40.7.md).
+
+## [0.40.6](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.5...v0.40.6) (2026-11-20)
+
+### Changes
+
+- **dashboard:** Starts project and file totals earlier on workspace reload and reduces duplicate database reads during permission loading.
+- **security:** Bound the time needed to trim trailing slashes in SCIM and plugin secret broker URLs.
+
+Full upgrade, compatibility and verification details: [v0.40.6 release notes](docs/releases/v0.40.6.md).
+
+## [0.40.5](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.4...v0.40.5) (2026-11-20)
+
+### Changes
+
+- **frontend:** Aligns the Cloud sign-in and organization finder with Carbon’s responsive grid and spacing scale.
+
+Full upgrade, compatibility and verification details: [v0.40.5 release notes](docs/releases/v0.40.5.md).
+
+## [0.40.4](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.3...v0.40.4) (2026-11-20)
+
+### Changes
+
+- **frontend:** Starts workspace dashboard queries early and displays each dashboard section as its data becomes available.
+
+Full upgrade, compatibility and verification details: [v0.40.4 release notes](docs/releases/v0.40.4.md).
+
+## [0.40.3](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.2...v0.40.3) (2026-11-20)
+
+### Changes
+
+- **frontend:** Adds space below the header on the organization picker.
+
+Full upgrade, compatibility and verification details: [v0.40.3 release notes](docs/releases/v0.40.3.md).
+
+## [0.40.2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.1...v0.40.2) (2026-11-19)
+
+### Changes
+
+- **frontend:** Keeps an organization switch stable when another workspace is open in the same browser.
+
+Full upgrade, compatibility and verification details: [v0.40.2 release notes](docs/releases/v0.40.2.md).
+
+## [0.40.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.40.0...v0.40.1) (2026-11-19)
+
+### Changes
+
+- **frontend:** Revalidates the browser entry document after an upgrade and opens verified workspaces while membership choices load.
+
+Full upgrade, compatibility and verification details: [v0.40.1 release notes](docs/releases/v0.40.1.md).
+
+## [0.40.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.39.0...v0.40.0) (2026-11-19)
+
+### Changes
+
+- **authentication:** Adds a membership-based organization picker to Cloud sign-in and moves workspace switching into the account menu.
+
+Full upgrade, compatibility and verification details: [v0.40.0 release notes](docs/releases/v0.40.0.md).
+
+## [0.39.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.38.1...v0.39.0) (2026-11-19)
+
+### Changes
+
+- **runtime-logging:** Adds runtime log level and category controls, ECS-aligned JSON output, and safe TypeORM query diagnostics.
+- **mission-control:** Engine pickers show each engine's full friendly name on one readable line.
+- **project-git-settings:** The project Git settings token guide now shows instructions only for the Git provider in use instead of listing every provider.
+- **plugin-toolchain:** Build the plugin installer and manager acquisition tools with Go 1.26.11.
+- **login:** A returning user who signs in with a method their account has not connected now sees a clear, stable instruction to use the method they signed up with.
+- **tenant-workspace:** Reduces the work needed to open the dashboard and displays full engine names in the Mission Control engine selector.
+
+Full upgrade, compatibility and verification details: [v0.39.0 release notes](docs/releases/v0.39.0.md).
+
+## [0.38.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.38.0...v0.38.1) (2026-11-16)
+
+### Changes
+
+- **platform-signup-bootstrap:** The pooled platform signup bootstrap can now disable a sign-in provider it manages, as long as at least one provider stays enabled.
+
+Full upgrade, compatibility and verification details: [v0.38.1 release notes](docs/releases/v0.38.1.md).
+
+## [0.38.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.37.0...v0.38.0) (2026-11-14)
+
+### Changes
+
+- **runtime-dependencies:** Update the backend runtime to Node.js 24.22.3 and the managed-shard bootstrap runtime to Node.js 26.13.1 to fix CVE-2026-123863, a denial of service caused by improper HTTP/2 session teardown.
+- **frontend-deployment:** Adds verified HTTPS and optional client certificate authentication to the frontend NGINX connection to a deployment-provided backend gateway.
+- **sso:** Enable OIDC and SAML sign-in when the browser uses a separate public EnterpriseGlue API origin.
+
+Full upgrade, compatibility and verification details: [v0.38.0 release notes](docs/releases/v0.38.0.md).
+
+## [0.37.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.36.1...v0.37.0) (2026-11-12)
+
+### Changes
+
+- **cloud-authentication:** Enforce the configured company sign-in policy on managed tenant sessions.
+- **cloud-authentication:** Support Cloud sign-in with a Microsoft application registered for organizational and personal accounts.
+- **cloud-onboarding:** Bind managed Cloud organization requests to a verified account and deliver request notifications through the host email service.
+- **cloud-authentication:** Require a verified second factor for configured managed Cloud platform administrators.
+- **host-dashboard:** Expose a dashboard slot for first-run project and engine setup actions.
+- **documentation:** Let a verified managed Cloud user open documentation through the existing account handoff.
+- **oracle-images:** Retain Oracle publication receipts in GHCR and provide verified inputs for manual documentation catch-up.
+
+Full upgrade, compatibility and verification details: [v0.37.0 release notes](docs/releases/v0.37.0.md).
+
+## [0.36.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.36.0...v0.36.1) (2026-11-12)
+
+### Changes
+
+- **cloud-authentication:** Allow verified email links to establish managed Cloud sessions and protect link requests with optional Turnstile verification.
+- **git:** Seed an active GitHub provider when a managed Cloud tenant is created.
+
+Full upgrade, compatibility and verification details: [v0.36.1 release notes](docs/releases/v0.36.1.md).
+
+## [0.36.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.35.10...v0.36.0) (2026-11-11)
+
+### Changes
+
+- **config-bundles:** Process a directory of configuration bundles in filename order at startup or through the live CLI and CI workflow, and report every bundle even if one fails.
+- **mission-control:** Omits tenant mapping controls and diagnostics from the details dialog for engines registered by a managed workload.
+- **plugin-toolchain:** Rebuild the plugin installer and manager acquisition tools with the fixed Go x/net module.
+- **mission control:** Apply the process start-time range to Mission Control BPMN activity badges.
+- **runtime-images:** Require the patched Wolfi glibc runtime in the backend, frontend, and managed-shard bootstrap images.
+
+Full upgrade, compatibility and verification details: [v0.36.0 release notes](docs/releases/v0.36.0.md).
+
 ## [0.35.10](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.35.9...v0.35.10) (2026-11-05)
 
 ### Changes

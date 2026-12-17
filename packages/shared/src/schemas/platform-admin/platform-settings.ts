@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { GatewayBaseUrlSchema, GatewayEnginePathSchema } from '../mission-control/engine-gateway.js';
 
 const PiiProviderTypeSchema = z.enum(['presidio', 'gcp_dlp', 'aws_comprehend', 'azure_pii']);
 const PiiScopeSchema = z.enum(['processDetails', 'history', 'logs', 'errors', 'audit']);
@@ -133,6 +134,8 @@ export const PlatformSettingsSchema = z.object({
   accessGovernanceDriftStatus: AccessGovernanceDriftStatusSchema.nullable(),
   governanceBehavior: PlatformGovernanceBehaviorSchema,
   credentiallessCustomerSidecarsEnabled: z.boolean(),
+  defaultGatewayBaseUrl: GatewayBaseUrlSchema.nullable().optional(),
+  exampleGatewayEnginePath: GatewayEnginePathSchema.nullable().optional(),
   inviteAllowAllDomains: z.boolean(),
   inviteAllowedDomains: z.array(z.string()),
   localPasswordLoginMode: LocalPasswordLoginModeSchema,
@@ -173,6 +176,8 @@ export const PublicPlatformSettingsSchema = PlatformSettingsSchema.pick({
   engineRuntimeAuthorizationMode: true,
   governanceBehavior: true,
   credentiallessCustomerSidecarsEnabled: true,
+  defaultGatewayBaseUrl: true,
+  exampleGatewayEnginePath: true,
   ssoAllEnginesAssignmentMappingsEnabled: true,
   ssoEngineOwnerAssignmentMappingsEnabled: true,
   ssoEngineDelegateAssignmentMappingsEnabled: true,
@@ -197,6 +202,8 @@ export const UpdatePlatformSettingsRequest = z.object({
   projectAccessAuthority: AccessAuthorityModeSchema.optional(),
   engineRuntimeAuthorizationMode: EngineRuntimeAuthorizationModeSchema.optional(),
   credentiallessCustomerSidecarsEnabled: z.boolean().optional(),
+  defaultGatewayBaseUrl: GatewayBaseUrlSchema.nullable().optional(),
+  exampleGatewayEnginePath: GatewayEnginePathSchema.nullable().optional(),
   inviteAllowAllDomains: z.boolean().optional(),
   inviteAllowedDomains: z.array(z.string()).optional(),
   localPasswordLoginMode: LocalPasswordLoginModeSchema.optional(),

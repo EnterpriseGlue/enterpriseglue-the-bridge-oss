@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import EnginesPage, {
   buildEngineMutationPayload,
@@ -123,6 +123,47 @@ describe('EnginesPage', () => {
     expect(typeof EnginesPage).toBe('function');
   });
 
+  it.each([
+    { registrationSource: 'managed_workload', showTenancy: false },
+    { registrationSource: 'external_api', showTenancy: true },
+  ])('controls tenancy details for $registrationSource registrations', async ({ registrationSource, showTenancy }) => {
+    authState.permissions.engines = [
+      { resourceId: 'engine-1', permissions: [EnginePermission.INSTANCE_VIEW] },
+    ];
+    vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
+      if (url === '/engines-api/engines') return [{
+        id: 'engine-1',
+        name: 'Operaton',
+        type: 'operaton',
+        baseUrl: 'https://engine.example.test',
+        registrationSource,
+        lifecycleStatus: 'active',
+        tenancyMode: 'dedicated',
+        tenantId: 'tenant-1',
+      }];
+      return [];
+    });
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Operaton' }));
+    await screen.findByText('Engine details');
+
+    const tenancyLabels = [
+      'Tenant ownership and tenant mappings',
+      'Tenant mapping version',
+      'Last tenant reconciliation',
+      'Tenant ownership and runtime access',
+      'Change tenant ownership in the Tenancy panel above',
+    ];
+    for (const label of tenancyLabels) {
+      if (showTenancy) {
+        expect(screen.getByText(label)).toBeInTheDocument();
+      } else {
+        expect(screen.queryByText(label)).not.toBeInTheDocument();
+      }
+    }
+  });
+
   it('builds stable metadata filters from engine labels and matches exact values', () => {
     const options = getEngineMetadataFilterOptions([
       { labels: { country: 'TR', domain: 'payments' } },
@@ -138,7 +179,7 @@ describe('EnginesPage', () => {
     expect(matchesEngineMetadataFilter({ labels: { country: 'NL' } }, options[0].id)).toBe(false);
   });
 
-  function renderPage() {
+  function renderPage(path = '/t/default/engines') {
     const queryClient = new QueryClient({
       defaultOptions: {
         queries: { retry: false },
@@ -147,12 +188,26 @@ describe('EnginesPage', () => {
 
     return render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={['/t/default/engines']}>
-          <EnginesPage />
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/t/default/engines" element={<EnginesPage />} />
+            <Route path="/t/default/engines/:engineId/access" element={<EnginesPage view="access" />} />
+          </Routes>
         </MemoryRouter>
       </QueryClientProvider>
     );
   }
+
+  it.each(['missing-engine', 'inventory-only'])('keeps the directory closed for %s on a direct link', async (engineId) => {
+    vi.mocked(apiClient.get).mockImplementation(async (url: string) =>
+      url === '/engines-api/engines' ? [{ id: 'inventory-only', name: 'Visible inventory item' }] : [],
+    );
+    renderPage(`/t/default/engines/${engineId}/access`);
+    expect(await screen.findByText('This engine is unavailable or you do not have access.')).toBeVisible();
+    expect(apiClient.get).not.toHaveBeenCalledWith(`/api/authz/engines/${engineId}/access`);
+    fireEvent.click(screen.getByRole('button', { name: 'Engines' }));
+    expect(await screen.findByRole('heading', { name: 'Engines' })).toBeVisible();
+  });
 
   it('enables manual engine creation when the platform create action is allowed', async () => {
     renderPage();
@@ -185,6 +240,45 @@ describe('EnginesPage', () => {
     expect(screen.getByLabelText('Password (conditional)')).toBeInTheDocument();
     expect(screen.getAllByText('Required').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Optional').length).toBeGreaterThan(0);
+  });
+
+  it('shows the configured example as a hint and previews the actual gateway path', async () => {
+    vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
+      if (url === '/api/auth/platform-settings') return {
+        engineOnboardingMode: 'manual_allowed',
+        defaultGatewayBaseUrl: 'https://gateway.example.test:8443',
+        exampleGatewayEnginePath: '/example-project/engine-rest',
+      };
+      return [];
+    });
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: /add your first engine/i }));
+    fireEvent.click(screen.getByText('Connect directly to the engine').closest('button')!);
+    fireEvent.click(await screen.findByText('Connect through a customer gateway or sidecar'));
+    const path = await screen.findByLabelText('Engine path (required)');
+    expect(path).toHaveValue('');
+    expect(screen.getByText(/Example: \/example-project\/engine-rest/)).toBeVisible();
+
+    fireEvent.change(path, { target: { value: '/post-approval/engine-rest' } });
+    expect(screen.getByText('https://gateway.example.test:8443/post-approval/engine-rest')).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enter full URL' }));
+    expect(screen.getByLabelText('Endpoint URL (required)')).toBeVisible();
+  });
+
+  it('displays the compatibility path as a link to the original absolute endpoint', async () => {
+    const path = '/post-approval/engine-rest';
+    const baseUrl = `https://gateway.example.test:8443${path}`;
+    vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
+      if (url === '/engines-api/engines') return [{
+        id: 'legacy-engine', name: 'Legacy engine', baseUrl, gatewayDisplayPath: path, connectionMode: 'direct', type: 'operaton',
+      }];
+      return [];
+    });
+    renderPage();
+
+    expect(await screen.findByRole('link', { name: path })).toHaveAttribute('href', baseUrl);
   });
 
   it('shows every tenant-mapping option with an explanation only when the engine is shared', async () => {

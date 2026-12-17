@@ -215,6 +215,32 @@ test.describe('Identity Provider and Mapping accessibility release checks', () =
     await captureManualScreenshot(page, '43a-mapping-config-view-only.jpg');
   });
 
+  test('exposes the SAML signature policy by keyboard and in the review step @identity-accessibility', async ({ page }) => {
+    const stack = new MockBrowserIdentityStack();
+    await stack.install(page, process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:5173');
+    await page.route('**/api/identity/providers', (route) => fulfillJson(route, [{
+      ...stack.provider, protocol: 'saml', ownershipMode: 'manual', sourceRef: null,
+      configurationJson: JSON.stringify({
+        entityId: 'urn:enterpriseglue:test', idpEntityId: 'urn:idp:test', ssoUrl: 'https://idp.example.test/sso',
+        callbackUrl: 'https://app.example.test/saml/callback', signingCertificateRef: 'SAML_CERT',
+      }),
+    }]));
+    await page.goto('/admin/settings/identity-providers');
+    await page.getByRole('button', { name: 'Provider actions' }).click();
+    await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+    const form = page.getByRole('region', { name: 'Edit identity provider' });
+    const next = form.getByRole('button', { name: 'Continue' });
+    await next.click();
+    const signatures = form.getByRole('combobox', { name: 'Required sign-in signatures' });
+    await expect(signatures).toHaveValue('both');
+    await signatures.focus();
+    await signatures.press('a');
+    await expect(signatures).toHaveValue('assertion');
+    await next.click();
+    await next.click();
+    await expect(form.getByText('Assertion only', { exact: true })).toBeVisible();
+  });
+
   test('keeps config-warning provider mutations available while showing the ownership warning @identity-accessibility', async ({ page }) => {
     const stack = new MockBrowserIdentityStack();
     await stack.install(page, process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:5173');

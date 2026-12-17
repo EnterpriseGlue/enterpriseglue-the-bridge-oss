@@ -1,3 +1,4 @@
+import { ProcessInstancePageSchema, type ProcessInstancePage } from '@enterpriseglue/shared/schemas/mission-control/process.js'
 import { apiClient } from '../../../../shared/api/client'
 import { fetchList } from '../../../../shared/api/fetchList';
 import type {
@@ -74,7 +75,7 @@ export type GetProcessInstancesParams = Omit<
   includeActionDecisions?: boolean
 }
 
-export async function listProcessInstances(params: GetProcessInstancesParams): Promise<ProcessInstance[]> {
+function processInstanceQuery(params: GetProcessInstancesParams) {
   const searchParams = new URLSearchParams()
   if (params.engineId) searchParams.set('engineId', params.engineId)
   if (params.active) searchParams.set('active', 'true')
@@ -88,7 +89,25 @@ export async function listProcessInstances(params: GetProcessInstancesParams): P
   if (params.startedAfter) searchParams.set('startedAfter', params.startedAfter)
   if (params.startedBefore) searchParams.set('startedBefore', params.startedBefore)
   if (params.includeActionDecisions) searchParams.set('includeActionDecisions', 'true')
+  return searchParams
+}
+
+export function listProcessInstances(params: GetProcessInstancesParams): Promise<ProcessInstance[]> {
+  const searchParams = processInstanceQuery(params)
   return fetchList<ProcessInstance>(`/mission-control-api/process-instances?${searchParams.toString()}`, undefined, { credentials: 'include' })
+}
+
+export async function listProcessInstancePage(params: GetProcessInstancesParams & {
+  firstResult: number; maxResults: number; search?: string; sortOrder: 'asc' | 'desc'
+}): Promise<ProcessInstancePage> {
+  const query = processInstanceQuery(params)
+  query.set('includeTotal', 'true')
+  query.set('firstResult', String(params.firstResult))
+  query.set('maxResults', String(params.maxResults))
+  query.set('sortOrder', params.sortOrder)
+  if (params.search) query.set('search', params.search)
+  const response = await apiClient.get<unknown>(`/mission-control-api/process-instances?${query}`, undefined, { credentials: 'include' })
+  return ProcessInstancePageSchema.parse(response)
 }
 
 export async function fetchPreviewCount(body: PreviewCountRequest): Promise<PreviewCountResponse> {

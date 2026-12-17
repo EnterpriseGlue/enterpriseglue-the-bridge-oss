@@ -22,6 +22,7 @@ import {
   AuthzGroupMembershipCreateSchema,
   AuthzGroupUpdateSchema,
   RoleAssignmentCreateSchema,
+  EngineDirectRolesSchema,
 } from '@enterpriseglue/shared/schemas/platform-admin/authz.js';
 import { AUTHZ_PRINCIPAL_TYPES, AUTHZ_RESOURCE_TYPES } from '@enterpriseglue/shared/authz/permission-actions.js';
 import {
@@ -186,6 +187,39 @@ export interface AssignmentRouteDependencies {
 }
 
 export function registerAssignmentRoutes(router: Router, { requirePlatformAction }: AssignmentRouteDependencies): void {
+  router.get('/api/authz/engines/:id/access', apiLimiter, requireAuth, validateParams(resourceIdParamSchema), asyncHandler(async (req: Request, res: Response) => {
+    const resource = { resourceType: 'engine' as const, resourceId: String(req.params.id) };
+    const viewDirectory = await hasAnyPlatformPermission(req, roleReadPermissions) || await canViewScopedAssignments(req, resource);
+    if (!viewDirectory && !await hasPlatformPermission(req, PlatformPermissions.SETTINGS_MANAGE)) throw Errors.adminRequired();
+    const [platformManager, scopedManager, authority, viewGroups, viewAudit] = await Promise.all([
+      hasPlatformPermission(req, PlatformPermissions.AUTHZ_ROLES_MANAGE),
+      canManageScopedAssignments(req, resource),
+      getAccessAuthorityDecision('engine'),
+      hasPlatformPermission(req, PlatformPermissions.AUTHZ_ROLES_VIEW),
+      hasPlatformPermission(req, PlatformPermissions.AUDIT_VIEW),
+    ]);
+    res.json(await permissionService.getEngineAccessDirectory(resource.resourceId, effectiveTenantId(req), {
+      platformManager, scopedManager, governanceOnly: !viewDirectory, manualAccessReason: authority?.reason || null, viewGroups, viewAudit,
+    }));
+  }));
+
+  router.put('/api/authz/engines/:id/direct-roles', apiLimiter, requireAuth, validateParams(resourceIdParamSchema), validateBody(EngineDirectRolesSchema), asyncHandler(async (req: Request, res: Response) => {
+    const resource = { resourceType: 'engine' as const, resourceId: String(req.params.id) };
+    const authority = await getAccessAuthorityDecision('engine');
+    if (!authority?.manualMutationsAllowed) throw Errors.forbidden(authority?.reason || 'Manual access changes are disabled.');
+    const platformManager = await hasPlatformPermission(req, PlatformPermissions.AUTHZ_ROLES_MANAGE);
+    if (!platformManager && !await canManageScopedAssignments(req, resource)) throw Errors.forbidden('You cannot edit access on this engine.');
+    try {
+      await permissionService.updateEngineDirectRoles(resource.resourceId, effectiveTenantId(req), req.user!.userId, platformManager, req.body);
+    } catch (error: any) {
+      if (error.statusCode) throw error;
+      if (['40001', '40P01', '23505'].includes(error.code)) throw Errors.conflict('Access changed during this edit. Reopen the person and review their current roles.');
+      if (error.name === 'QueryFailedError') throw error;
+      throw Errors.badRequest(error.message || 'Unable to update direct roles');
+    }
+    res.json({ success: true });
+  }));
+
   router.get('/api/authz/role-assignments', apiLimiter, requireAuth, validateQuery(roleAssignmentQuerySchema), asyncHandler(async (req: Request, res: Response) => {
     try {
       const resource = toScopedAssignmentResource(req.query.resourceType, req.query.resourceId);

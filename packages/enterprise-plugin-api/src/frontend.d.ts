@@ -185,6 +185,11 @@ export interface PluginAuthContext {
  */
 export interface PluginCarbonComponentsV1 {
   Button: ComponentType<any>;
+  /** Form controls added after the initial v1 kit; consumers feature-detect them. */
+  Checkbox?: ComponentType<any>;
+  NumberInput?: ComponentType<any>;
+  RadioButton?: ComponentType<any>;
+  RadioButtonGroup?: ComponentType<any>;
   Column: ComponentType<any>;
   Form: ComponentType<any>;
   Grid: ComponentType<any>;
@@ -215,6 +220,8 @@ export interface FrontendPluginContext {
   };
   hooks: {
     useAuth(): PluginAuthContext;
+    /** Client-side navigation from components rendered by the host router. */
+    useNavigate?(): (to: string, options?: { replace?: boolean; state?: unknown }) => void;
     useModal<T = any>(): { isOpen: boolean; data: T | undefined; openModal(data?: T): void; closeModal(): void };
     useToast(): { notify(toast: ToastInput): void };
   };
@@ -252,7 +259,26 @@ export interface TrustedSystemFrontendModuleDescriptorV1 {
  * plugin. It can add routes/navigation but cannot replace host features or
  * components.
  */
+/** Declarative, same-origin presentation supplied by a required system module.
+ * No external links, executable templates, membership grants or recipient selection. */
+export interface AccountEntryV1 {
+  readonly version: 1;
+  readonly requestPath: string;
+  readonly reviewPath: string;
+  readonly directoryPath: string;
+  readonly intro: string;
+  readonly linkHelp: string;
+  readonly providerHints: Readonly<Record<string,string>>;
+  readonly guides: Readonly<Record<string,string>>;
+  readonly guideIntro: string;
+  readonly libraryIntro: string;
+  readonly requestLabel: string;
+  readonly listLabel: string;
+  readonly anotherLabel: string;
+}
+
 export interface TrustedSystemFrontendModuleV1 {
+  readonly accountEntry?: AccountEntryV1;
   ownerId: string;
   activate(context: FrontendPluginContext): EnterpriseFrontendPlugin | Promise<EnterpriseFrontendPlugin>;
 }

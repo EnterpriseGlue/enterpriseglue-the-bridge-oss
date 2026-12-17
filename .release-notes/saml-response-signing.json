@@ -1,0 +1,83 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "saml-response-signing",
+  "type": "feature",
+  "scope": "identity",
+  "breaking": false,
+  "audiences": [
+    "administrators",
+    "operators",
+    "developers",
+    "security"
+  ],
+  "summary": "SAML providers can accept a signed assertion in an unsigned sign-in response. Both signatures remain required by default.",
+  "userImpact": [
+    "Administrators can select the required sign-in signatures separately for each SAML provider.",
+    "Changing the policy on an enabled provider invalidates linked sessions. A fresh sign-in reconciles provider-derived memberships."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [
+    "Set requireSignedResponse to false only for SAML providers that sign the assertion alone. Omission or true requires both signatures."
+  ],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "The SAML provider API configuration and the saml block in configuration bundles accept the optional boolean requireSignedResponse."
+    ]
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": [
+      "The setting uses the existing provider configuration JSON."
+    ]
+  },
+  "security": [
+    "A valid assertion signature is mandatory. Any response signature present must verify. Single logout keeps its existing signature requirements."
+  ],
+  "documentation": [
+    "docs/how-to/auth-sso.md"
+  ],
+  "customerDocumentation": {
+    "impact": "required",
+    "owner": "documentation-maintainers",
+    "pages": [
+      "tenant-company-sign-in"
+    ]
+  },
+  "knownLimitations": [
+    "An unsigned response provides no integrity guarantee for fields outside the signed assertion."
+  ],
+  "rollback": [
+    "Enable both signatures at the identity provider and remove requireSignedResponse from configuration bundles before downgrading."
+  ],
+  "validation": [
+    "Local Keycloak browser sign-in verified both signatures by default and a signed assertion alone after opt-in. The browser checked the actual signature locations in each POST.",
+    "Protocol tests rejected invalid response signatures, unsigned or altered assertions, mismatched request and recipient data, and expired confirmations.",
+    "Provider API, configuration bundle, editor and PostgreSQL tenant isolation checks passed locally."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.31.1",
+      "newVersion": "0.31.2",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.27.1",
+      "newVersion": "0.28.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.36.1",
+      "newVersion": "0.37.0",
+      "impact": "minor"
+    }
+  ]
+}

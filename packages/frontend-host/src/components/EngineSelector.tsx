@@ -1,6 +1,6 @@
 import React from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { Dropdown } from '@carbon/react'
+import { queryOptions, useQuery } from '@tanstack/react-query'
+import { Dropdown, DropdownSkeleton } from '@carbon/react'
 import { useEngineSelectorStore } from '../stores/engineSelectorStore'
 import { getAccessibleEngines } from '../features/mission-control/engines/api/engines'
 import type { AccessibleEngineSummary } from '@enterpriseglue/shared/schemas/mission-control/engine.js'
@@ -9,6 +9,15 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { AuthContext } from '../contexts/AuthContext'
 
 export const ENGINE_SELECTOR_QUERY_KEY = ['engines-selector'] as const
+
+export function engineInventoryQuery(scope: string) {
+  return queryOptions({
+    queryKey: [...ENGINE_SELECTOR_QUERY_KEY, scope],
+    queryFn: getAccessibleEngines,
+    staleTime: 60000,
+    retry: false,
+  })
+}
 
 export function engineSelectionScope(
   pathname: string,
@@ -68,16 +77,12 @@ export function useEngineSelection(enabled = true) {
     setSelectedEngineIdForScope,
   } = useEngineSelectorStore()
   const persistedEngineId = selectedEngineIdsByScope[scope]
-  const enginesQuery = useQuery({
-    queryKey: [...ENGINE_SELECTOR_QUERY_KEY, scope],
-    queryFn: getAccessibleEngines,
-    enabled,
-    staleTime: 60000,
-    retry: false,
-  })
+  const enginesQuery = useQuery({ ...engineInventoryQuery(scope), enabled })
 
   const engines = React.useMemo(
-    () => enabled ? sortAccessibleEngines(enginesQuery.data || []) : [],
+    () => enabled
+      ? sortAccessibleEngines(enginesQuery.data ?? [])
+      : [],
     [enabled, enginesQuery.data],
   )
   const requestedEngineId = !isMissionControlBrowserPath(location.pathname)
@@ -121,10 +126,13 @@ interface EngineSelectorProps {
   size?: 'sm' | 'md' | 'lg'
   label?: string
   enabled?: boolean
+  showLabel?: boolean
 }
 
-export function EngineSelector({ style, size = 'sm', label = 'Engine', enabled = true }: EngineSelectorProps) {
+export function EngineSelector({ style, size = 'sm', label = 'Engine', enabled = true, showLabel = false }: EngineSelectorProps) {
   const { setSelectedEngineIdForScope } = useEngineSelectorStore()
+  const inputId = React.useId()
+  const trigger = React.useRef<HTMLButtonElement>(null)
   const { engines, scope, selectedEngineId, isResolving, isError, isRequestedEngineUnavailable } = useEngineSelection(enabled)
   const location = useLocation()
   const navigate = useNavigate()
@@ -135,47 +143,45 @@ export function EngineSelector({ style, size = 'sm', label = 'Engine', enabled =
     navigate(withEngineContext(`${location.pathname}${location.search}${location.hash}`, selectedEngineId), { replace: true })
   }, [location.hash, location.pathname, location.search, navigate, selectedEngineId])
 
-  // Build items list (no "All Engines" option)
-  const items = React.useMemo(() => {
-    if (engines.length === 0) return []
-    return engines.map(e => ({
-      id: e.id,
-      label: e.name || e.baseUrl,
-      technicalId: e.id,
-      baseUrl: e.baseUrl,
-    }))
-  }, [engines])
+  const items = React.useMemo(() => engines.map((engine) => ({
+    id: engine.id,
+    label: engineDisplayName(engine),
+  })), [engines])
+  const currentItem = items.find((item) => item.id === selectedEngineId) || null
+  const currentLabel = currentItem?.label
 
-  // Find current selection
-  const currentItem = React.useMemo(() => {
-    if (items.length === 0) return null
-    return items.find(i => i.id === selectedEngineId) || null
-  }, [items, selectedEngineId])
+  React.useLayoutEffect(() => {
+    // Carbon sets a native title on the toggle. The selected name now wraps
+    // visibly, so the duplicate tooltip can be removed before paint.
+    trigger.current?.removeAttribute('title')
+  }, [currentLabel, isResolving, isError, isRequestedEngineUnavailable])
 
-  // Don't render if loading or no engines - but keep hook count stable
-  if (!enabled || isResolving || isError || isRequestedEngineUnavailable || engines.length === 0) {
-    return null
+  if (!enabled || isError || isRequestedEngineUnavailable) return null
+  if (isResolving) {
+    return <DropdownSkeleton className="eg-engine-dropdown" style={style} hideLabel={!showLabel} />
   }
+  if (items.length === 0) return null
+  if (showLabel && items.length === 1) return (
+    <div className="eg-engine-context" role="group" aria-label={label} style={style}>
+      <span className="cds--label">{label}</span>
+      <p className="eg-engine-context__value">{currentLabel}</p>
+    </div>
+  )
 
   return (
     <Dropdown
-      id="engine-selector"
+      id={`engine-selector-${inputId}`}
+      ref={trigger}
+      className="eg-engine-dropdown"
       aria-label={label || 'Engine'}
-      titleText=""
+      titleText={showLabel ? label : ''}
       label={label}
       size={size}
       items={items}
-      itemToString={(item: any) => item?.label || ''}
-      itemToElement={(item: any) => (
-        <div style={{ display: 'grid', gap: '0.125rem', minWidth: 0 }}>
-          <span>{item?.label || ''}</span>
-          <span style={{ color: 'var(--cds-text-secondary)', fontSize: '0.75rem', overflowWrap: 'anywhere' }}>
-            {item?.technicalId}
-          </span>
-        </div>
-      )}
+      itemToString={(item) => item?.label || ''}
+      autoAlign
       selectedItem={currentItem}
-      onChange={({ selectedItem }: any) => {
+      onChange={({ selectedItem }) => {
         if (selectedItem?.id) {
           if (isMissionControlBrowserPath(location.pathname)) {
             navigate(withEngineContext(`${location.pathname}${location.search}${location.hash}`, selectedItem.id), { replace: true })
@@ -183,9 +189,20 @@ export function EngineSelector({ style, size = 'sm', label = 'Engine', enabled =
           setSelectedEngineIdForScope(scope, selectedItem.id)
         }
       }}
-      style={{ minWidth: '180px', ...style }}
+      style={style}
     />
   )
+}
+
+/** A readable engine label: its name, else its host, never a raw ID. */
+export function engineDisplayName(engine: Pick<AccessibleEngineSummary, 'name' | 'baseUrl'>): string {
+  const name = engine.name?.trim()
+  if (name) return name
+  try {
+    return new URL(String(engine.baseUrl)).host || 'Engine'
+  } catch {
+    return engine.baseUrl ? String(engine.baseUrl) : 'Engine'
+  }
 }
 
 // Hook to get the current engine filter for queries

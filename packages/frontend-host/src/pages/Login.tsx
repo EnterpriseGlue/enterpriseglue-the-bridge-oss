@@ -1,15 +1,23 @@
 import { useState, FormEvent, useCallback, useEffect, useRef } from 'react';
 import { useNavigate, useLocation, Link as RouterLink } from 'react-router-dom';
-import { ActionableNotification, TextInput, PasswordInput, Button, Link as CarbonLink, InlineLoading, Loading, InlineNotification } from '@carbon/react';
+import { ActionableNotification, TextInput, PasswordInput, Button, Link as CarbonLink, InlineLoading, Loading, InlineNotification, SkeletonText, Stack } from '@carbon/react';
 import { useAuth } from '../shared/hooks/useAuth';
 import { apiClient, ApiError } from '../shared/api/client';
 import { parseApiError } from '../shared/api/apiErrorUtils';
+import { restoreEmailContinuation } from '../utils/emailContinuation';
+import { methodPresentation } from '../enterprise/accountPanels';
+import { accountEntry } from '../enterprise/accountEntry';
+import CloudAccountMethods from '../shared/components/CloudAccountMethods';
 import PublicAuthShell from '../shared/components/PublicAuthShell';
 import LoginProviderButton from '../shared/components/LoginProviderButton';
 import { toSafeInternalPath } from '../utils/safeNavigation';
-import { redirectTo } from '../utils/redirect';
+import { redirectTo, redirectToApi } from '../utils/redirect';
 import { isMultiTenantEnabled } from '../enterprise/extensionRegistry';
 import { getTenancyCapabilities } from '../services/tenancy';
+import { getCloudAccountProviders, type CloudAccountProvider } from '../features/organizations/cloudAccountProviders';
+import {
+  ORGANIZATION_SELECTION_PATH, isOrganizationRequestPath, isOrganizationReviewPath, readOrganizationDestination, rememberOrganizationDestination, safeOrganizationDestination, takeOrganizationDestination,
+} from '../features/organizations/organizationPaths';
 import type {
   PublicLoginMethodsResponse,
   PublicLoginProvider,
@@ -23,7 +31,9 @@ const TENANT_DISCOVERY_EMAIL_KEY = 'eg.tenancy.discoveryEmail';
 const SSO_REDIRECT_TRANSITION_MS = 600;
 
 interface LoginLocationState {
-  from?: { pathname?: unknown };
+  from?: { pathname?: string; search?: string; hash?: string };
+  requireCompanySso?: boolean;
+  confirmed?: { email?: boolean; passkey?: boolean };
 }
 
 type LoginField = 'email' | 'password' | 'discoveryEmail' | 'workspace' | 'ldapUsername' | 'ldapPassword';
@@ -36,8 +46,6 @@ interface TenantDiscoveryMembership {
   tenantStatus: 'active' | 'suspended' | 'deleting';
   role: 'admin' | 'member';
 }
-
-type CloudAccountProvider = { id: string; displayName: string; protocol: 'oidc' | 'saml' };
 
 type TenantDiscoveryResult =
   | { status: 'resolved'; tenantSlug: string; loginPath: string }
@@ -88,13 +96,14 @@ function providerPasswordLoginPath(provider: PublicLoginProvider, slug: string |
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, setAuthenticatedUser, refreshPermissions, isAuthenticated, isLoading: isAuthLoading } = useAuth();
+  const { login, setAuthenticatedUser, refreshPermissions, user, isAuthenticated, isLoading: isAuthLoading } = useAuth();
 
   const tenantSlugMatch = location.pathname.match(/^\/t\/([^/]+)(?:\/|$)/);
   const rawTenantSlug = tenantSlugMatch?.[1] ? decodeURIComponent(tenantSlugMatch[1]) : null;
   const tenantSlug = rawTenantSlug && /^[a-zA-Z0-9_-]+$/.test(rawTenantSlug) ? rawTenantSlug : null;
   const isAdministratorRecovery = /(?:^|\/)admin-recovery\/?$/.test(location.pathname);
   const tenancyCapabilities = getTenancyCapabilities();
+  const managedMfaRecovery = isAdministratorRecovery && tenancyCapabilities.cloudPlatformAdminMfaRequired === true;
   const isOrganizationFinder = tenancyCapabilities.mode === 'pooled'
     && tenancyCapabilities.organizationDiscoveryEnabled
     && !tenantSlug
@@ -104,15 +113,18 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [workspace, setWorkspace] = useState('');
-  const [organizationStep, setOrganizationStep] = useState<'email' | 'workspace' | 'tenants' | 'account-tenants' | 'account-empty'>('email');
+  const [cloudAccountAvailable, setCloudAccountAvailable] = useState<boolean | null>(null);
+  const [requestedTeamFinder, setFindingTeam] = useState(false);
+  const findingTeam = requestedTeamFinder || cloudAccountAvailable === false;
+  const [organizationStep, setOrganizationStep] = useState<'email' | 'workspace' | 'tenants'>('email');
   const [organizationChoices, setOrganizationChoices] = useState<TenantDiscoveryMembership[]>([]);
   const [organizationNotice, setOrganizationNotice] = useState<string | null>(null);
   const [organizationError, setOrganizationError] = useState<string | null>(null);
   const [organizationLoading, setOrganizationLoading] = useState(false);
   const [cloudAccountProviders, setCloudAccountProviders] = useState<CloudAccountProvider[]>([]);
   const [cloudProviderError, setCloudProviderError] = useState<string | null>(null);
-  const [membershipAttempt, setMembershipAttempt] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
+  const [recoverySessionActive, setRecoverySessionActive] = useState(false);
   const [loginMethods, setLoginMethods] = useState<PublicLoginMethodsResponse | null>(null);
   const [directLdapProvider, setDirectLdapProvider] = useState<PublicLoginProvider | null>(null);
   const [loginStep, setLoginStep] = useState<'discover' | 'methods' | 'local'>('methods');
@@ -120,6 +132,11 @@ export default function Login() {
   const [ssoLoading, setSsoLoading] = useState(true);
   const [loginMethodsUnavailable, setLoginMethodsUnavailable] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  // A provider sign-in that reached an existing account through a method the
+  // account has not connected. The message stays until the visitor acts and
+  // never names the account's connected method.
+  const [loginErrorLinkRequired, setLoginErrorLinkRequired] = useState(false);
+  useEffect(() => { if (!loginError) setLoginErrorLinkRequired(false); }, [loginError]);
   const [loginErrorFocusTarget, setLoginErrorFocusTarget] = useState<LoginErrorFocusTarget>('notification');
   const [touchedFields, setTouchedFields] = useState<Partial<Record<LoginField, boolean>>>({});
   const [redirectingProvider, setRedirectingProvider] = useState<PublicLoginProvider | null>(null);
@@ -130,8 +147,28 @@ export default function Login() {
   const errorRef = useRef<HTMLDivElement | null>(null);
   const hasAppliedFirstFocusableState = useRef(false);
   const hasExchangedDiscoveryToken = useRef(false);
-  const tenantSwitchInFlight = useRef(false);
+  const transitioningToPicker = useRef(false);
+  const loginState = location.state as LoginLocationState | null;
+  const requested = loginState?.from;
+  const requireCompanySso = loginState?.requireCompanySso === true;
+  const requestedOrganizationPath = requested?.pathname
+    ? safeOrganizationDestination(`${requested.pathname}${requested.search ?? ''}${requested.hash ?? ''}`)
+    : undefined;
 
+  const presentation = methodPresentation();
+  const [existing] = useState(() => new URLSearchParams(location.search).get('existing') === '1');
+  const [confirmed] = useState(() => loginState?.confirmed);
+  const [attempted] = useState(() => presentation?.selectedMethod?.());
+  const [guideRecovery] = useState(() => new URLSearchParams(location.search).get('intent') === 'documentation');
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    if (!existing || restored) return;
+    restoreEmailContinuation(new URLSearchParams(location.search).get('flow'), false);
+    setRestored(true);
+    navigate('/login', {replace: true});
+  }, [existing, restored, location.search, navigate]);
+  const intended = requestedOrganizationPath ?? readOrganizationDestination();
+  const review = !guideRecovery && intended && isOrganizationReviewPath(intended) ? presentation?.review : undefined;
   const touchFields = useCallback((...fields: LoginField[]) => {
     setTouchedFields((current) => {
       const next = { ...current };
@@ -192,12 +229,17 @@ export default function Login() {
     loadLoginMethods();
   }, [loadLoginMethods]);
 
-  const loadCloudAccountProviders = useCallback(() => {
+  const loadCloudAccountProviders = useCallback((fresh = false) => {
     if (!isOrganizationFinder) return;
+    if (!accountEntry()) { setCloudAccountAvailable(false); return; }
     setCloudProviderError(null);
-    apiClient.get<CloudAccountProvider[]>('/api/auth/cloud-signup/providers')
-      .then((providers) => setCloudAccountProviders(providers))
+    getCloudAccountProviders(fresh)
+      .then((providers) => {
+        setCloudAccountProviders(providers);
+        setCloudAccountAvailable(true);
+      })
       .catch((cause) => {
+        setCloudAccountAvailable(false);
         if (cause instanceof ApiError && cause.status === 404) return;
         setCloudProviderError('Work-account sign-in is temporarily unavailable.');
       });
@@ -217,15 +259,14 @@ export default function Login() {
   }, [email, tenantSlug]);
 
   useEffect(() => {
-    if (isAuthLoading || !isAuthenticated || isOrganizationFinder) return;
+    if (isAuthLoading || !isAuthenticated || isOrganizationFinder || managedMfaRecovery || requireCompanySso) return;
 
     const params = new URLSearchParams(location.search);
     if (params.get('error')) return;
 
     const fallback = tenantSlug ? `/t/${encodeURIComponent(tenantSlug)}/` : `/t/${DEFAULT_TENANT_SLUG}/`;
-    const fromRaw = (location.state as LoginLocationState | null)?.from?.pathname;
-    navigate(toSafeInternalPath(fromRaw, fallback), { replace: true });
-  }, [isAuthLoading, isAuthenticated, isOrganizationFinder, location.search, location.state, navigate, tenantSlug]);
+    navigate(toSafeInternalPath(requestedOrganizationPath, fallback), { replace: true });
+  }, [isAuthLoading, isAuthenticated, isOrganizationFinder, location.search, location.state, managedMfaRecovery, navigate, requestedOrganizationPath, requireCompanySso, tenantSlug]);
 
   // Handle OAuth error messages (success now redirects directly to root)
   useEffect(() => {
@@ -241,7 +282,9 @@ export default function Login() {
       }
 
       setLoginErrorFocusTarget('notification');
-      setLoginError(errorMessage || error);
+      setLoginError(error === 'PLATFORM_ADMINISTRATOR_MFA_REQUIRED'
+        ? 'Sign in with a method that verifies a second factor.' : errorMessage || error);
+      setLoginErrorLinkRequired(error === 'account_link_required');
       // Clean up URL
       navigate(toSafeInternalPath(location.pathname, '/login'), { replace: true });
     }
@@ -260,45 +303,21 @@ export default function Login() {
     navigate(`/t/${encodeURIComponent(slug)}/login`, { replace: true });
   }, [navigate]);
 
-  const switchToAuthenticatedTenant = useCallback(async (membership: TenantDiscoveryMembership) => {
-    if (tenantSwitchInFlight.current) return;
-    tenantSwitchInFlight.current = true;
-    setOrganizationLoading(true);
-    setOrganizationError(null);
-    try {
-      await apiClient.post('/api/auth/switch-tenant', { tenantSlug: membership.tenantSlug });
-      redirectTo(`/t/${encodeURIComponent(membership.tenantSlug)}/`);
-    } catch {
-      tenantSwitchInFlight.current = false;
-      setOrganizationError('Could not open this organization. Your access may have changed. Try again.');
-      setOrganizationLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    if (!isOrganizationFinder || isAuthLoading || !isAuthenticated) return;
-    let cancelled = false;
-    setOrganizationLoading(true);
-    setOrganizationError(null);
-    apiClient.get<TenantDiscoveryMembership[]>('/api/auth/my-tenants')
-      .then((memberships) => {
-        if (cancelled) return;
-        const active = memberships.filter((membership) => membership.tenantStatus === 'active');
-        if (active.length === 1) {
-          void switchToAuthenticatedTenant(active[0]);
-        } else {
-          setOrganizationChoices(active);
-          setOrganizationStep(active.length ? 'account-tenants' : 'account-empty');
-          setOrganizationLoading(false);
-        }
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setOrganizationError('Could not load your organizations. Try again.');
-        setOrganizationLoading(false);
-      });
-    return () => { cancelled = true; };
-  }, [isOrganizationFinder, isAuthLoading, isAuthenticated, membershipAttempt, switchToAuthenticatedTenant]);
+    if (!isOrganizationFinder || isAuthLoading || !isAuthenticated || loginError || (existing && !restored) || transitioningToPicker.current) return;
+    if (new URLSearchParams(location.search).has('error')) return;
+    transitioningToPicker.current = true;
+    if (methodPresentation()?.pendingMethod?.() && !user?.session?.tenant?.id) {
+      navigate('/documentation/access?view=account', { replace: true });
+      return;
+    }
+    const destination = requestedOrganizationPath ?? takeOrganizationDestination();
+    if (destination && isOrganizationRequestPath(destination)) {
+      navigate(destination, { replace: true });
+    } else {
+      navigate(ORGANIZATION_SELECTION_PATH, { replace: true, state: { destination } });
+    }
+  }, [isOrganizationFinder, isAuthLoading, isAuthenticated, loginError, existing, restored, location.search, navigate, requestedOrganizationPath]);
 
   useEffect(() => {
     if (!isOrganizationFinder || isAuthLoading || isAuthenticated || hasExchangedDiscoveryToken.current) return;
@@ -368,7 +387,12 @@ export default function Login() {
     setRedirectingProvider(provider);
     redirectTimerRef.current = window.setTimeout(() => {
       redirectTimerRef.current = null;
-      redirectTo(providerLoginPath(provider, tenantSlug));
+      try {
+        redirectToApi(providerLoginPath(provider, tenantSlug));
+      } catch {
+        setRedirectingProvider(null);
+        setLoginError('Unable to start sign-in. Check the application API configuration.');
+      }
     }, SSO_REDIRECT_TRANSITION_MS);
   }, [tenantSlug]);
 
@@ -453,6 +477,21 @@ export default function Login() {
       setTouchedFields((current) => ({ ...current, password: false }));
       setLoginErrorFocusTarget('email');
       setLoginError(parsed.message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const openMfaRecovery = async () => {
+    if (isLoading || recoverySessionActive) return;
+    setLoginError(null);
+    setIsLoading(true);
+    try {
+      await apiClient.post('/api/auth/recovery/session', {});
+      setRecoverySessionActive(true);
+    } catch (err) {
+      setLoginErrorFocusTarget('notification');
+      setLoginError(parseApiError(err, 'Recovery login failed').message);
     } finally {
       setIsLoading(false);
     }
@@ -612,31 +651,28 @@ export default function Login() {
   useEffect(() => {
     if (!isOrganizationFinder || organizationLoading || isAuthLoading) return;
     const id = organizationStep === 'email'
-      ? 'organization-discovery-email'
+      ? (findingTeam ? 'organization-discovery-email' : 'public-auth-page-title')
       : organizationStep === 'workspace'
         ? 'organization-slug'
         : 'public-auth-page-title';
     window.requestAnimationFrame(() => document.getElementById(id)?.focus({ preventScroll: true }));
-  }, [isOrganizationFinder, isAuthLoading, organizationLoading, organizationStep]);
+  }, [isOrganizationFinder, isAuthLoading, organizationLoading, organizationStep, findingTeam]);
 
   if (isOrganizationFinder) {
     return (
       <PublicAuthShell
-        title={organizationStep === 'account-tenants' || organizationStep === 'tenants'
-          ? 'Choose an organization'
-          : organizationStep === 'account-empty'
-            ? 'No organization yet'
-            : 'Find your organization'}
+        title={organizationStep === 'tenants' ? 'Choose an organization' : cloudAccountAvailable === false ? 'Login' : review?.title ?? presentation?.title ?? 'Continue to EnterpriseGlue'}
         homePath="/"
-        appearance="process"
+        layout="grid"
       >
         {loginError && <InlineNotification
-          kind="error"
+          kind={loginErrorLinkRequired ? 'info' : 'error'}
           lowContrast
           hideCloseButton
-          title="Work-account sign-in failed"
-          subtitle={sentence(loginError)}
-          style={{ marginBottom: 'var(--spacing-5)' }}
+          title={loginErrorLinkRequired ? methodPresentation()?.recoveryTitle ?? 'This sign-in method isn’t connected to your account' : 'Work-account sign-in failed'}
+          subtitle={loginErrorLinkRequired
+            ? accountEntry()?.linkHelp ?? 'Sign in with the method you used before.'
+            : sentence(loginError)}
         />}
         {organizationError && <InlineNotification
           kind="error"
@@ -644,7 +680,6 @@ export default function Login() {
           hideCloseButton
           title="Organization unavailable"
           subtitle={organizationError}
-          style={{ marginBottom: 'var(--spacing-5)' }}
         />}
         {organizationNotice && <InlineNotification
           kind="info"
@@ -652,71 +687,41 @@ export default function Login() {
           hideCloseButton
           title="Check your email"
           subtitle={organizationNotice}
-          style={{ marginBottom: 'var(--spacing-5)' }}
         />}
-        {isAuthLoading && <div role="status" aria-live="polite" style={{ padding: 'var(--spacing-4) 0' }}>
-          <InlineLoading description="Checking your account…" />
-        </div>}
-        {organizationLoading && <div role="status" aria-live="polite" style={{ padding: 'var(--spacing-4) 0' }}>
-          <InlineLoading description="Finding your organization…" />
+        {(isAuthLoading || isAuthenticated || organizationLoading || cloudAccountAvailable === null) && <div role="status" aria-label="Checking your account">
+          <SkeletonText paragraph lineCount={3} />
         </div>}
 
-        {isAuthenticated && organizationError && !organizationLoading && <Button type="button" kind="secondary" onClick={() => setMembershipAttempt((attempt) => attempt + 1)}>Retry</Button>}
-
-        {isAuthenticated && !organizationLoading && organizationStep === 'account-tenants' && <div>
-          <p className="eg-login-intro-copy">These are the organizations linked to your verified account.</p>
-          <div className="eg-login-provider-list">
-            {organizationChoices.map((tenant) => <Button
-              key={tenant.tenantId}
-              type="button"
-              kind="tertiary"
-              size="md"
-              className="eg-login-provider-button"
-              onClick={() => void switchToAuthenticatedTenant(tenant)}
-            >
-              <span className="eg-login-provider-button__action">{tenant.tenantName}</span>
-            </Button>)}
-          </div>
-        </div>}
-
-        {isAuthenticated && !organizationLoading && organizationStep === 'account-empty' && <div>
-          <p className="eg-login-intro-copy">Your account is verified, but it is not a member of an active organization. Ask an administrator for access or create one.</p>
-          <Button as={RouterLink} to="/cloud/onboarding" kind="primary">Create an organization</Button>
-        </div>}
-
-        {!isAuthenticated && !isAuthLoading && organizationStep !== 'tenants' && cloudAccountProviders.length > 0 && <div style={{ marginBottom: 'var(--spacing-5)' }}>
-          <div className="eg-login-section-header">
-            <h2 className="eg-login-section-heading eg-login-section-heading--with-copy">Sign in with an account</h2>
-            <CarbonLink as={RouterLink} to="/signup" inline>Create an account</CarbonLink>
-          </div>
-          <p className="eg-login-intro-copy">We’ll show the organizations you can access after sign-in.</p>
-          <div className="eg-login-provider-list">
-            {cloudAccountProviders.map((provider, index) => <LoginProviderButton
-              key={provider.id}
-              provider={{ ...provider, key: provider.id, organization: null, loginMethod: 'redirect', preferred: index === 0, loginDomains: [] }}
-              primary={index === 0}
-              disabled={false}
-              onClick={() => redirectTo(`/api/auth/cloud-signup/providers/${encodeURIComponent(provider.id)}/start?returnTo=${encodeURIComponent('/login')}`)}
-            />)}
-          </div>
-        </div>}
+        {!isAuthenticated && !isAuthLoading && organizationStep !== 'tenants' && cloudAccountAvailable && !findingTeam && <Stack gap={4}>
+          {!loginErrorLinkRequired && <p className="eg-login-grid-copy">{existing ? presentation?.existingHelp : review?.intro ?? accountEntry()?.intro}</p>}
+          <CloudAccountMethods providers={cloudAccountProviders} recovery={loginErrorLinkRequired}
+            exclude={loginErrorLinkRequired ? attempted : undefined}
+            email={!review && !existing && confirmed?.email !== false}
+            passkey={confirmed?.passkey !== false}
+            beforeContinue={() => rememberOrganizationDestination(guideRecovery ? undefined : intended)} />
+          {review ? <>
+            <p className="eg-login-grid-copy">{review.help}</p>
+            <Button as={RouterLink} kind="ghost" to="/admin-recovery"
+              onClick={() => rememberOrganizationDestination(intended)}>{review.recovery}</Button>
+          </> : <Button kind="ghost" onClick={() => setFindingTeam(true)}>{presentation?.alternateLabel ?? 'Find an existing organization'}</Button>}
+        </Stack>}
         {!isAuthenticated && organizationStep !== 'tenants' && cloudProviderError && <ActionableNotification
           kind="error"
           lowContrast
           hideCloseButton
           inline
           actionButtonLabel="Retry"
-          onActionButtonClick={loadCloudAccountProviders}
+          onActionButtonClick={() => loadCloudAccountProviders(true)}
           title="Work-account sign-in unavailable"
           subtitle={cloudProviderError}
-          style={{ marginBottom: 'var(--spacing-5)' }}
         />}
 
-        {!isAuthenticated && !isAuthLoading && !organizationLoading && organizationStep === 'email' && <>
-          <form onSubmit={handleOrganizationEmailSubmit} noValidate>
-          <h2 className="eg-login-section-heading eg-login-section-heading--with-copy">Continue with email</h2>
-          <p className="eg-login-intro-copy">Use a work or personal email linked to an organization. A verified work domain can open it directly; otherwise, an existing account receives a one-time link. Email alone does not grant access.</p>
-          <div style={{ marginBottom: 'var(--spacing-6)' }}>
+        {!isAuthenticated && !isAuthLoading && !organizationLoading && findingTeam && organizationStep === 'email' && <form onSubmit={handleOrganizationEmailSubmit} noValidate>
+          <Stack gap={5}>
+            <Stack gap={3}>
+              <h2 className="eg-login-grid-subheading">Continue with email</h2>
+              <p className="eg-login-grid-copy">Use the email linked to your organization. A verified work domain can take you directly to sign-in.</p>
+            </Stack>
             <TextInput
               id="organization-discovery-email"
               labelText="Email address"
@@ -725,26 +730,26 @@ export default function Login() {
               autoComplete="email"
               value={email}
               onChange={(event) => { updateEmail(event.target.value); setOrganizationNotice(null); setOrganizationError(null); }}
-              onBlur={() => { if (email.trim()) touchFields('discoveryEmail'); }}
               invalid={Boolean(discoveryEmailError)}
               invalidText={discoveryEmailError || undefined}
               required
             />
-          </div>
-          <Button type="submit" kind="primary" size="md" className="eg-login-primary-action">Continue</Button>
-          <Button type="button" kind="ghost" size="md" className="eg-login-secondary-action" onClick={() => { setOrganizationError(null); setOrganizationNotice(null); setOrganizationStep('workspace'); }}>
-            Use an organization name instead
-          </Button>
-          </form>
-          <Button as={RouterLink} to="/signup/email/signin" kind="ghost" size="md" className="eg-login-secondary-action">
-            Sign in with a passkey
-          </Button>
-        </>}
+            <Button type="submit" kind="primary" size="md" className="eg-login-primary-action">Continue</Button>
+            <Stack gap="0" className="eg-login-grid-actions">
+              <Button type="button" kind="ghost" size="md" onClick={() => { setOrganizationError(null); setOrganizationNotice(null); setOrganizationStep('workspace'); }}>
+                Use an organization name instead
+              </Button>
+              {cloudAccountAvailable && <Button kind="ghost" size="md" onClick={() => setFindingTeam(false)}>Other login methods</Button>}
+            </Stack>
+          </Stack>
+        </form>}
 
         {!isAuthenticated && !isAuthLoading && !organizationLoading && organizationStep === 'workspace' && <form onSubmit={handleWorkspaceSubmit} noValidate>
-          <h2 className="eg-login-section-heading eg-login-section-heading--with-copy">Enter your organization name</h2>
-          <p className="eg-login-intro-copy">Use the name from your EnterpriseGlue URL, for example <strong>acme</strong> from <strong>/t/acme</strong>.</p>
-          <div style={{ marginBottom: 'var(--spacing-6)' }}>
+          <Stack gap={5}>
+            <Stack gap={3}>
+              <h2 className="eg-login-grid-subheading">Enter your organization name</h2>
+              <p className="eg-login-grid-copy">Use the name from your EnterpriseGlue URL, for example <strong>acme</strong> from <strong>/t/acme</strong>.</p>
+            </Stack>
             <TextInput
               id="organization-slug"
               labelText="Organization name"
@@ -752,21 +757,22 @@ export default function Login() {
               autoComplete="organization"
               value={workspace}
               onChange={(event) => { setWorkspace(event.target.value.toLowerCase()); setOrganizationError(null); }}
-              onBlur={() => touchFields('workspace')}
               invalid={Boolean(workspaceError)}
               invalidText={workspaceError || undefined}
               required
             />
-          </div>
-          <Button type="submit" kind="primary" size="md" className="eg-login-primary-action">Continue</Button>
-          <Button type="button" kind="ghost" size="md" className="eg-login-secondary-action" onClick={() => { setOrganizationError(null); setOrganizationStep('email'); }}>
-            Use email instead
-          </Button>
+            <Button type="submit" kind="primary" size="md" className="eg-login-primary-action">Continue</Button>
+            <Stack gap="0" className="eg-login-grid-actions">
+              <Button type="button" kind="ghost" size="md" onClick={() => { setOrganizationError(null); setOrganizationStep('email'); }}>
+                Use email instead
+              </Button>
+            </Stack>
+          </Stack>
         </form>}
 
-        {!isAuthenticated && !isAuthLoading && !organizationLoading && organizationStep === 'tenants' && <div>
-          <p className="eg-login-intro-copy">You’ll complete that organization’s own login and SSO requirements next.</p>
-          <div className="eg-login-provider-list">
+        {!isAuthenticated && !isAuthLoading && !organizationLoading && organizationStep === 'tenants' && <Stack gap={5}>
+          <p className="eg-login-grid-copy">You’ll complete that organization’s own login and SSO requirements next.</p>
+          <Stack gap={3}>
             {organizationChoices.map((tenant) => <Button
               key={tenant.tenantId}
               type="button"
@@ -777,11 +783,13 @@ export default function Login() {
             >
               <span className="eg-login-provider-button__action">{tenant.tenantName}</span>
             </Button>)}
-          </div>
-          <Button type="button" kind="ghost" size="md" className="eg-login-secondary-action" onClick={() => { setOrganizationChoices([]); setOrganizationStep('email'); }}>
-            Use a different email
-          </Button>
-        </div>}
+          </Stack>
+          <Stack gap="0" className="eg-login-grid-actions">
+            <Button type="button" kind="ghost" size="md" onClick={() => { setOrganizationChoices([]); setOrganizationStep('email'); }}>
+              Use a different email
+            </Button>
+          </Stack>
+        </Stack>}
       </PublicAuthShell>
     );
   }
@@ -798,9 +806,20 @@ export default function Login() {
           lowContrast
           hideCloseButton
           title="Administrator recovery"
-          subtitle="Only the designated platform administrator can use this emergency login with a local password. Use it only if your organization’s login provider is unavailable."
+          subtitle={managedMfaRecovery
+            ? 'Sign in with your independent platform administrator method, then use that verified session for recovery.'
+            : 'Only the designated platform administrator can use this emergency login with a local password. Use it only if your organization’s login provider is unavailable.'}
           style={{ marginBottom: 'var(--spacing-5)' }}
         />}
+
+        {managedMfaRecovery && (tenantSlug
+          ? <Button as={RouterLink} to="/admin-recovery">Open platform recovery</Button>
+          : isAuthenticated && user?.platformRole === 'admin'
+            ? recoverySessionActive
+              ? <InlineNotification kind="success" lowContrast hideCloseButton title="Recovery session active"
+                  subtitle="Use the recovery session within five minutes." />
+              : <Button disabled={isLoading} onClick={() => void openMfaRecovery()}>Start recovery session</Button>
+            : <Button as={RouterLink} to="/login">Sign in as platform administrator</Button>)}
 
         {loginMethods?.configurationStatus === 'no_login_method' && !isAdministratorRecovery && <InlineNotification
           kind="error"
@@ -828,8 +847,8 @@ export default function Login() {
             kind="error"
             lowContrast
             hideCloseButton
-            title={isAdministratorRecovery ? 'Recovery login failed' : 'Log in failed'}
-            subtitle={`${sentence(loginError)} Check the entered details or choose another login method.`}
+            title={loginErrorLinkRequired ? 'This sign-in method isn’t connected to your account' : isAdministratorRecovery ? 'Recovery login failed' : 'Log in failed'}
+            subtitle={loginErrorLinkRequired ? sentence(loginError) : `${sentence(loginError)} Check the entered details or choose another login method.`}
             style={{ marginBottom: 'var(--spacing-5)' }}
           />
         </div>}
@@ -907,7 +926,7 @@ export default function Login() {
             <Button type="submit" kind="primary" size="md" disabled={isLoading} className="eg-login-primary-action">Continue</Button>
             <Button type="button" kind="ghost" size="md" onClick={() => { setDiscoveredProviderIds(null); setLoginError(null); setLoginStep('methods'); }} className="eg-login-secondary-action">Choose a login method instead</Button>
           </form>
-        ) : showLocalForm ? (
+        ) : showLocalForm && !managedMfaRecovery ? (
           <form onSubmit={handleSubmit} noValidate>
             {isAdministratorRecovery && <h2 ref={chooserHeadingRef} tabIndex={-1} className="eg-login-section-heading">Recovery credentials</h2>}
             <div style={{ marginBottom: 'var(--spacing-5)' }}>

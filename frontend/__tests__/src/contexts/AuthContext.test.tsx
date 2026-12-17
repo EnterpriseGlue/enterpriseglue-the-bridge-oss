@@ -7,6 +7,7 @@ import { useAuth } from '@src/shared/hooks/useAuth';
 import { ApiError } from '@src/shared/api/client';
 import { USER_KEY } from '@src/constants/storageKeys';
 import { getBrowserSessionRevision } from '@src/utils/browserSession';
+import { startInitialDashboardSession } from '@src/services/initialSession';
 
 vi.mock('@src/services/auth', () => ({
   authService: {
@@ -277,6 +278,49 @@ describe('authentication response ownership', () => {
     window.dispatchEvent(new StorageEvent('storage', { key: USER_KEY, newValue: user ? JSON.stringify(user) : null }));
   };
 
+  it('reuses both requests started before the workspace renders', async () => {
+    const { authService } = await import('@src/services/auth');
+    window.history.replaceState({}, '', '/t/alpha');
+    localStorage.setItem(USER_KEY, JSON.stringify(a));
+    const prepared = startInitialDashboardSession();
+    expect(authService.getMe).toHaveBeenCalledTimes(1);
+    expect(authService.getMyPermissions).toHaveBeenCalledTimes(1);
+    const initialDashboardSession = Promise.resolve(prepared);
+    const { result } = renderHook(() => useAuth(), { wrapper: ({ children }) => (
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider initialDashboardSession={initialDashboardSession}>{children}</AuthProvider>
+      </QueryClientProvider>
+    ) });
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.user?.id).toBe(a.id);
+    expect(result.current.permissions?.tenantId).toBe(a.session.tenant.id);
+    expect(authService.getMe).toHaveBeenCalledTimes(1);
+    expect(authService.getMyPermissions).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards early responses when the workspace has changed before the provider mounts', async () => {
+    const { authService } = await import('@src/services/auth');
+    window.history.replaceState({}, '', '/t/alpha');
+    localStorage.setItem(USER_KEY, JSON.stringify(a));
+    const initialDashboardSession = Promise.resolve(startInitialDashboardSession());
+    window.history.replaceState({}, '', '/t/beta');
+    localStorage.setItem(USER_KEY, JSON.stringify(b));
+    vi.mocked(authService.getMe).mockResolvedValue(b);
+    vi.mocked(authService.getMyPermissions).mockResolvedValue(permissions(b));
+    const { result } = renderHook(() => useAuth(), { wrapper: ({ children }) => (
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider initialDashboardSession={initialDashboardSession}>{children}</AuthProvider>
+      </QueryClientProvider>
+    ) });
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.user?.id).toBe(b.id);
+    expect(result.current.permissions?.tenantId).toBe(b.session.tenant.id);
+    expect(authService.getMe).toHaveBeenCalledTimes(2);
+    expect(authService.getMyPermissions).toHaveBeenCalledTimes(2);
+  });
+
   it.each(['success', 'unauthorized', 'unverified'] as const)('ignores stale getMe %s after a storage switch', async outcome => {
     const { authService } = await import('@src/services/auth');
     const { result } = renderHook(() => useAuth(), { wrapper });
@@ -306,6 +350,24 @@ describe('authentication response ownership', () => {
       await act(async () => { await result.current.refreshPermissions(); });
     }
     expect(queryClient.getQueryData(key)).toBeUndefined();
+  });
+
+  it('reports a superseded organization switch instead of opening the requested workspace', async () => {
+    const { authService } = await import('@src/services/auth');
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const target = { tenantId: 'tenant-target', tenantSlug: 'target' };
+    const response = deferred<typeof a>();
+    vi.mocked(authService.getMe).mockReturnValueOnce(response.promise);
+    let outcome!: Promise<unknown>;
+    act(() => { outcome = result.current.refreshUser(target).catch(error => error); });
+    act(() => storage(b));
+
+    await act(async () => {
+      response.resolve({ ...a, session: { ...a.session, tenant: { id: target.tenantId, slug: target.tenantSlug } } });
+      expect(await outcome).toMatchObject({ name: 'BrowserSessionChangedError' });
+    });
+    expect(result.current.user).toEqual(b);
   });
 
   it('keeps cached data through a same-authority permission refresh', async () => {

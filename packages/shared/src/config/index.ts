@@ -1,3 +1,4 @@
+import { accountMessagesSchema } from '../services/email/account-messages.js';
 import { z } from 'zod';
 import crypto from 'crypto';
 import { databaseConfig } from './database.js';
@@ -38,6 +39,11 @@ const schemaName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
   tenantCloudIdentityAudience: z.string().min(1).max(256).optional(),
   platformCloudIdentityAudience: z.string().min(1).max(256).optional(),
   cloudAccountIdentityEnabled: z.boolean().default(false),
+  accountMessages: accountMessagesSchema.optional(),
+  cloudOrganizationReviewEmail: z.email().max(320).optional(),
+  cloudPlatformAdminMfaRequired: z.boolean().default(false),
+  cloudEmailTurnstileSiteKey: z.string().min(1).max(255).optional(),
+  cloudEmailTurnstileSecret: z.string().min(1).max(512).optional(),
   documentationOrigin: z.url().optional(),
   documentationGatewaySecret: z.string().min(32).max(512).optional(),
   documentationWorkspacesJson: z.string().max(262144).optional(),
@@ -138,6 +144,15 @@ const schemaName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
   emailSmtpUser: z.string().optional(),
   
   frontendUrl: z.string().url().default('http://localhost:5173'),
+  publicApiOrigin: z.string().optional().transform((value, ctx) => {
+    if (!value) return undefined;
+    const url = URL.parse(value);
+    if (!/^https?:\/\/[^/\s?#@\\]+\/?$/i.test(value) || !url) {
+      ctx.addIssue({ code: 'custom', message: 'EG_PUBLIC_API_ORIGIN must be an absolute HTTP(S) origin without credentials, path, query or fragment.' });
+      return z.NEVER;
+    }
+    return url.origin;
+  }),
   
   // Camunda configuration (optional - can use persisted engines instead)
   camundaBaseUrl: z.string().url().optional(),
@@ -208,6 +223,11 @@ function loadConfig(): Config {
     tenantCloudIdentityAudience: envOrUndefined(process.env.EG_TENANT_CLOUD_IDENTITY_AUDIENCE),
     platformCloudIdentityAudience: envOrUndefined(process.env.EG_PLATFORM_CLOUD_IDENTITY_AUDIENCE),
     cloudAccountIdentityEnabled: process.env.EG_CLOUD_ACCOUNT_IDENTITY_ENABLED === 'true',
+    accountMessages: process.env.EG_ACCOUNT_MESSAGES_V1 ? JSON.parse(process.env.EG_ACCOUNT_MESSAGES_V1) : undefined,
+    cloudOrganizationReviewEmail: envOrUndefined(process.env.EG_CLOUD_ORGANIZATION_REVIEW_EMAIL),
+    cloudPlatformAdminMfaRequired: process.env.EG_CLOUD_PLATFORM_ADMIN_MFA_REQUIRED === 'true',
+    cloudEmailTurnstileSiteKey: envOrUndefined(process.env.EG_CLOUD_EMAIL_TURNSTILE_SITE_KEY),
+    cloudEmailTurnstileSecret: envOrUndefined(process.env.EG_CLOUD_EMAIL_TURNSTILE_SECRET),
     documentationOrigin: process.env.EG_DOCUMENTATION_ORIGIN,
     documentationGatewaySecret: process.env.EG_DOCUMENTATION_GATEWAY_SECRET,
     documentationWorkspacesJson: process.env.EG_DOCUMENTATION_WORKSPACES_JSON,
@@ -250,6 +270,7 @@ function loadConfig(): Config {
     emailSmtpSecure: envOrUndefined(process.env.EMAIL_SMTP_SECURE) ? process.env.EMAIL_SMTP_SECURE === 'true' : undefined,
     emailSmtpUser: envOrUndefined(process.env.EMAIL_SMTP_USER),
     frontendUrl: process.env.FRONTEND_URL,
+    publicApiOrigin: process.env.EG_PUBLIC_API_ORIGIN,
     camundaBaseUrl: process.env.CAMUNDA_BASE_URL,
     camundaUsername: process.env.CAMUNDA_USERNAME,
     camundaPassword: process.env.CAMUNDA_PASSWORD,
@@ -283,10 +304,24 @@ function loadConfig(): Config {
 
   try {
     const parsed = configSchema.parse(raw);
+    if (parsed.publicApiOrigin && inferredNodeEnv === 'production') {
+      if (!parsed.publicApiOrigin.startsWith('https:')) {
+        throw new Error('EG_PUBLIC_API_ORIGIN must use HTTPS in production.');
+      }
+      if (new URL(parsed.frontendUrl).protocol !== 'https:') {
+        throw new Error('FRONTEND_URL must use HTTPS in production when EG_PUBLIC_API_ORIGIN is configured.');
+      }
+    }
     if (parsed.xsrfCookieDomain) {
       const frontendHost = new URL(parsed.frontendUrl).hostname;
       if (frontendHost !== parsed.xsrfCookieDomain && !frontendHost.endsWith(`.${parsed.xsrfCookieDomain}`)) {
         throw new Error('EG_XSRF_COOKIE_DOMAIN must include the configured FRONTEND_URL host.');
+      }
+      if (parsed.publicApiOrigin) {
+        const apiHost = new URL(parsed.publicApiOrigin).hostname;
+        if (apiHost !== parsed.xsrfCookieDomain && !apiHost.endsWith(`.${parsed.xsrfCookieDomain}`)) {
+          throw new Error('EG_XSRF_COOKIE_DOMAIN must include the configured EG_PUBLIC_API_ORIGIN host.');
+        }
       }
     }
     return Object.assign(databaseConfig, parsed);
@@ -403,6 +438,13 @@ if (config.tenancyCloudRequired && config.tenancyMode !== 'pooled') {
 }
 if (config.cloudAccountIdentityEnabled && (config.tenancyMode !== 'pooled' || !config.tenancyCloudRequired)) {
   throw new Error('EG_CLOUD_ACCOUNT_IDENTITY_ENABLED=true requires pooled managed Cloud tenancy.');
+}
+if (config.cloudPlatformAdminMfaRequired && !config.cloudAccountIdentityEnabled) {
+  throw new Error('EG_CLOUD_PLATFORM_ADMIN_MFA_REQUIRED=true requires EG_CLOUD_ACCOUNT_IDENTITY_ENABLED=true.');
+}
+if (Boolean(config.cloudEmailTurnstileSiteKey) !== Boolean(config.cloudEmailTurnstileSecret) ||
+    (config.cloudEmailTurnstileSiteKey && !config.cloudAccountIdentityEnabled)) {
+  throw new Error('Cloud email Turnstile requires both widget keys and managed Cloud account identity.');
 }
 if (config.tenantReleaseEffectCohortEpoch && !config.tenantPlacementReleaseId) {
   throw new Error('EG_TENANT_RELEASE_EFFECT_COHORT_EPOCH requires EG_TENANT_PLACEMENT_RELEASE_ID.');

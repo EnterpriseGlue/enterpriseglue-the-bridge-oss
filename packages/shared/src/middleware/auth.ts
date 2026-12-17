@@ -1,5 +1,6 @@
+import { requireCloudAdministratorMfa } from '@enterpriseglue/shared/services/platform-admin/requireCloudAdministratorMfa.js';
 import { Request, Response, NextFunction } from 'express';
-import { normalizeUserJwtPayload, verifyToken, type AuthenticatedUserJwtPayload, type JwtPayload, type UserJwtPayload } from '@enterpriseglue/shared/utils/jwt.js';
+import { hasCloudAccountAuthentication, normalizeUserJwtPayload, verifyToken, type AuthenticatedUserJwtPayload, type JwtPayload, type UserJwtPayload } from '@enterpriseglue/shared/utils/jwt.js';
 import { Errors, AppError } from './errorHandler.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
@@ -10,8 +11,9 @@ import { requireDocumentationGatewaySecret, verifyDocumentationGrant, verifyDocu
 import { config } from '@enterpriseglue/shared/config/index.js';
 import { updateBpmnEngineRequestContext } from '@enterpriseglue/shared/services/bpmn-engine-request-context.js';
 import { permissionService, PlatformPermissions } from '@enterpriseglue/shared/services/platform-admin/permissions.js';
-import { getActivePlatformAdministratorUserIds } from '@enterpriseglue/shared/services/platform-admin/PlatformAdministratorMembershipService.js';
+import { getActivePlatformAdministratorUserIds, isCloudEmailLinkAccount } from '@enterpriseglue/shared/services/platform-admin/PlatformAdministratorMembershipService.js';
 import { tenantService } from '@enterpriseglue/shared/services/platform-admin/TenantService.js';
+import { tenantLoginPolicyService } from '@enterpriseglue/shared/services/platform-admin/TenantLoginPolicyService.js';
 import { runWithTenantDatabaseContext } from '@enterpriseglue/shared/services/tenant-database-context.js';
 import { OSS_DEFAULT_TENANT_ID, OSS_DEFAULT_TENANT_SLUG } from '@enterpriseglue/shared/authz/tenant-scope.js';
 
@@ -153,7 +155,7 @@ function continueWithTenantContext(req: Request, next: NextFunction): void {
   runWithTenantDatabaseContext(req.tenant, () => next());
 }
 
-async function requireCurrentBrowserSession(payload: UserJwtPayload, dataSource: DataSource): Promise<void> {
+async function requireCurrentBrowserSession(payload: UserJwtPayload, dataSource: DataSource): Promise<RefreshToken | undefined> {
   // A pooled upgrade must not leave renewable legacy credentials outside the
   // exact-session revocation boundary. Single-tenant compatibility is retained.
   if (!payload.sessionId) {
@@ -168,6 +170,7 @@ async function requireCurrentBrowserSession(payload: UserJwtPayload, dataSource:
   if (persistedSessionClass(session) !== (payload.sessionClass || null)) {
     throw Errors.unauthorized('Session has been revoked');
   }
+  return session;
 }
 
 async function authenticateBrowserSession(
@@ -175,6 +178,7 @@ async function authenticateBrowserSession(
   next: NextFunction,
   allowCloudAccount: boolean,
   verifiedDocumentationSource?: UserJwtPayload,
+  requireRecentAccount = false,
 ): Promise<void> {
   const payload = normalizeUserJwtPayload(verifiedDocumentationSource ?? readRequiredAuthPayload(req));
 
@@ -186,8 +190,7 @@ async function authenticateBrowserSession(
   if (cloudAccountSession && (!allowCloudAccount
     || !managedCloudAccountSessionsEnabled()
     || !payload.sessionId
-    || !['oidc', 'saml', 'passkey'].includes(payload.authenticationMethod || '')
-    || (payload.authenticationMethod === 'passkey' && payload.mfaVerified !== true)
+    || !hasCloudAccountAuthentication(payload)
     || req.tenant !== undefined)) {
     throw Errors.unauthorized('Cloud account session is not valid for this route');
   }
@@ -202,13 +205,26 @@ async function authenticateBrowserSession(
   if ((payload.authSessionVersion ?? 0) !== (user.authSessionVersion ?? 0)) {
     throw Errors.unauthorized('Session has been revoked');
   }
-  await requireCurrentBrowserSession(payload, dataSource);
+  if (payload.authenticationMethod === 'email_link' && (!managedCloudAccountSessionsEnabled() ||
+    !hasCloudAccountAuthentication(payload) || !await isCloudEmailLinkAccount(user, dataSource))) {
+    throw Errors.unauthorized('Sign in again using an eligible account method');
+  }
+  await requireCloudAdministratorMfa(user.id, payload.cloudAdministratorMfaVerified, dataSource);
+  const session = await requireCurrentBrowserSession(payload, dataSource);
   if (payload.recovery === 'platform_administrator'
     && !(await getActivePlatformAdministratorUserIds([payload.userId], dataSource)).has(payload.userId)) {
     throw Errors.unauthorized('Session has been revoked');
   }
 
   const requestPath = req.path;
+  if (requireRecentAccount) {
+    if (!cloudAccountSession || verifiedDocumentationSource) throw Errors.forbidden('Account session required');
+    const timestamp = Number(session?.deviceInfo && JSON.parse(session.deviceInfo).authenticatedAt);
+    const now = Date.now();
+    if (!Number.isSafeInteger(timestamp) || timestamp > now || now - timestamp >= 5 * 60_000 || user.mustResetPassword) {
+      throw Errors.forbidden('Sign in again before connecting another sign-in method');
+    }
+  }
   const allowUnverifiedPaths = [
     '/api/auth/me',
     '/api/auth/reset-password',
@@ -239,6 +255,7 @@ async function authenticateBrowserSession(
   if (!cloudAccountSession) {
     await runEnterprisePostAuthResolver(req, { tokenPayload: payload, user });
     await establishNativeSessionTenant(req, payload);
+    if (req.tenant) await tenantLoginPolicyService.requireCompanySso(req.tenant, payload, session, dataSource);
   }
 
   continueWithTenantContext(req, next);
@@ -275,6 +292,15 @@ export async function requireCloudAccountOrTenantAuth(req: Request, res: Respons
     if (error instanceof AppError) return next(error);
     if (error instanceof Error) return next(Errors.unauthorized(error.message));
     return next(Errors.unauthorized('Authentication failed'));
+  }
+}
+
+/** Used only for explicit provider connection from a non-tenant browser account. */
+export async function requireRecentAccountAuth(req: Request, _res: Response, next: NextFunction) {
+  try {
+    await authenticateBrowserSession(req, next, true, undefined, true);
+  } catch (error) {
+    return next(error instanceof AppError ? error : Errors.unauthorized('Authentication failed'));
   }
 }
 
@@ -389,7 +415,10 @@ export async function optionalAuth(req: Request, res: Response, next: NextFuncti
       const recoveryIsCurrent = payload.recovery !== 'platform_administrator'
         || (await getActivePlatformAdministratorUserIds([payload.userId], dataSource)).has(payload.userId);
       if (user && recoveryIsCurrent && (payload.authSessionVersion ?? 0) === (user.authSessionVersion ?? 0)) {
-        await requireCurrentBrowserSession(payload, dataSource);
+        if (payload.authenticationMethod === 'email_link' && (!managedCloudAccountSessionsEnabled() ||
+          !hasCloudAccountAuthentication(payload) || !await isCloudEmailLinkAccount(user, dataSource))) return next();
+        await requireCloudAdministratorMfa(user.id, payload.cloudAdministratorMfaVerified, dataSource);
+        const session = await requireCurrentBrowserSession(payload, dataSource);
         req.user = { ...payload, email: user.email };
         // Optional authentication must establish the same tenant-aware request
         // context as required authentication. If the enterprise resolver cannot
@@ -398,6 +427,7 @@ export async function optionalAuth(req: Request, res: Response, next: NextFuncti
         try {
           await runEnterprisePostAuthResolver(req, { tokenPayload: payload, user });
           await establishNativeSessionTenant(req, payload);
+          if (req.tenant) await tenantLoginPolicyService.requireCompanySso(req.tenant, payload, session, dataSource);
         } catch {
           delete req.user;
           return next();

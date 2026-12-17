@@ -1,0 +1,70 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "consistent-cloud-account-journey",
+  "type": "fix",
+  "scope": "identity",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "administrators"
+  ],
+  "summary": "Refreshes newly approved organization access and clarifies Cloud sign-in, verification and approval messages.",
+  "userImpact": [
+    "Microsoft sign-in explains the browser and time limit. Account emails and organization updates identify the next action.",
+    "Newly approved organizations open without waiting for cached memberships to expire. Dashboard guidance matches the available actions.",
+    "Success and failure rates show a dash until a process finishes in the selected period."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "additive",
+    "changes": ["Invalid Microsoft links open a recovery page for HTML browsers. JSON clients still receive 401."]
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "Existing browser proof, account linking and operator confirmation requirements remain in place."
+  ],
+  "documentation": ["OpenAPI describes browser recovery for expired or unmatched Microsoft verification links."],
+  "knownLimitations": [],
+  "rollback": [
+    "Redeploy the preceding compatible host images."
+  ],
+  "validation": [
+    "Sign-in page tests and transactional email tests cover instructions, destinations and escaped content.",
+    "Browser tests cover opening an approved organization with a cached empty membership list, switching organizations and returning to review links."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.29.0",
+      "newVersion": "0.29.1",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.25.0",
+      "newVersion": "0.25.1",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.34.0",
+      "newVersion": "0.34.1",
+      "impact": "patch"
+    }
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "documentation-maintainers",
+    "pages": [],
+    "reason": "The wording describes existing steps and verification limits. No procedures or settings change."
+  }
+}

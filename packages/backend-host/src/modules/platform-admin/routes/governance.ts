@@ -22,7 +22,9 @@ import { Project } from '@enterpriseglue/shared/infrastructure/persistence/entit
 import { Engine } from '@enterpriseglue/shared/infrastructure/persistence/entities/Engine.js';
 import { addCaseInsensitiveLike } from '@enterpriseglue/shared/infrastructure/persistence/adapters/index.js';
 import { PlatformPermissions } from '@enterpriseglue/shared/services/platform-admin/permissions.js';
-import { UserSearchResultSchema } from '@enterpriseglue/shared/schemas/platform-admin/admin.js';
+import { engineTenancyVisibilityWhere } from '@enterpriseglue/shared/engine-tenancy/visibility.js';
+import { OSS_DEFAULT_TENANT_ID } from '@enterpriseglue/shared/authz/tenant-scope.js';
+import { AssignEngineOwnerRequest, AssignEngineDelegateRequest, UserSearchResultSchema } from '@enterpriseglue/shared/schemas/platform-admin/admin.js';
 
 const router = Router();
 
@@ -134,7 +136,7 @@ router.get('/projects', apiLimiter, requireGovernanceCatalogRead, validateQuery(
  * GET /api/platform-admin/admin/governance/engines
  * List engines with owner info for governance
  */
-router.get('/engines', apiLimiter, requireGovernanceCatalogRead, validateQuery(governanceSearchQuerySchema), asyncHandler(async (req, res) => {
+router.get('/engines', apiLimiter, requireGovernanceCatalogRead, validateQuery(governanceSearchQuerySchema.extend({ accessDirectory: z.literal('true').optional() })), asyncHandler(async (req, res) => {
   try {
     const searchRaw = req.query['search'];
     const search = typeof searchRaw === 'string' ? searchRaw.trim() : '';
@@ -143,6 +145,9 @@ router.get('/engines', apiLimiter, requireGovernanceCatalogRead, validateQuery(g
 
     let qb = engineRepo.createQueryBuilder('e')
       .orderBy('e.name', 'ASC');
+    if (req.query.accessDirectory === 'true') {
+      qb.where(engineTenancyVisibilityWhere({}, req.tenant?.tenantId || OSS_DEFAULT_TENANT_ID));
+    }
     if (search) {
       qb = addCaseInsensitiveLike(qb, 'e', 'name', 'search', `%${search}%`)
         .take(50);
@@ -251,16 +256,17 @@ router.post(
   '/engines/:engineId/assign-owner',
   requirePermission({ permission: PlatformPermissions.SETTINGS_MANAGE }),
   validateParams(z.object({ engineId: z.string() })),
-  validateBody(assignOwnerSchema),
+  validateBody(AssignEngineOwnerRequest),
   asyncHandler(async (req, res) => {
     try {
       await assertManualGovernanceAllowed('engine');
       const engineId = String(req.params.engineId);
       const { userId, reason } = req.body;
 
-      await engineService.transferOwnership(engineId, userId);
+      await engineService.transferOwnership(engineId, userId, req.tenant?.tenantId || OSS_DEFAULT_TENANT_ID, req.body.expected);
 
       await logAudit({
+        tenantId: req.tenant?.tenantId || OSS_DEFAULT_TENANT_ID,
         action: 'admin.engine.assign_owner',
         userId: req.user!.userId,
         resourceType: 'engine',
@@ -287,7 +293,7 @@ router.post(
   '/engines/:engineId/assign-delegate',
   requirePermission({ permission: PlatformPermissions.SETTINGS_MANAGE }),
   validateParams(z.object({ engineId: z.string().uuid() })),
-  validateBody(assignOwnerSchema),
+  validateBody(AssignEngineDelegateRequest),
   asyncHandler(async (req, res) => {
     try {
       await assertManualGovernanceAllowed('engine');
@@ -301,7 +307,7 @@ router.post(
 
       // Verify engine exists
       const engine = await engineRepo.findOne({
-        where: { id: engineId },
+        where: engineTenancyVisibilityWhere({id:engineId}, req.tenant?.tenantId || OSS_DEFAULT_TENANT_ID),
         select: ['id', 'name', 'delegateId'],
       });
 
@@ -320,10 +326,11 @@ router.post(
         }
       }
 
-      await engineService.assignDelegate(engineId, userId || null);
+      await engineService.assignDelegate(engineId, userId || null, req.tenant?.tenantId || OSS_DEFAULT_TENANT_ID, req.body.expected);
 
       // Log the action
       await logAudit({
+        tenantId: req.tenant?.tenantId || OSS_DEFAULT_TENANT_ID,
         action: 'admin.engine.assign_delegate',
         userId: adminUserId,
         resourceType: 'engine',

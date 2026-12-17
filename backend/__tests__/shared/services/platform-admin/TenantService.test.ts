@@ -19,6 +19,47 @@ beforeEach(() => {
   removeRoleAssignment.mockResolvedValue(undefined);
 });
 
+describe('TenantService Git provider defaults', () => {
+  const originalMode = config.tenancyMode;
+  const originalCloudMode = config.tenancyCloudRequired;
+
+  afterEach(() => {
+    config.tenancyMode = originalMode;
+    config.tenancyCloudRequired = originalCloudMode;
+  });
+
+  it.each([true, false])('initializes GitHub only for cloud tenants (cloud=%s)', async (cloud) => {
+    config.tenancyMode = 'pooled';
+    config.tenancyCloudRequired = cloud;
+    const insertProvider = vi.fn().mockResolvedValue(undefined);
+    const tenants = {
+      insert: vi.fn().mockResolvedValue(undefined),
+      findOneByOrFail: vi.fn().mockImplementation(async ({ id }) => ({ id })),
+    };
+    const manager = {
+      getRepository(entity: { name: string }) {
+        if (entity.name === 'Tenant') return tenants;
+        if (entity.name === 'GitProvider') return { insert: insertProvider };
+        return { insert: vi.fn().mockResolvedValue(undefined) };
+      },
+    };
+    getDataSource.mockResolvedValue({
+      manager,
+      transaction: (create: (store: typeof manager) => unknown) => create(manager),
+    });
+
+    const tenant = await new TenantService().create({ name: 'Test tenant', slug: 'test-tenant' });
+
+    if (cloud) {
+      expect(insertProvider).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        tenantId: tenant.id, type: 'github', isActive: true,
+      }));
+    } else {
+      expect(insertProvider).not.toHaveBeenCalled();
+    }
+  });
+});
+
 describe('TenantService placement assertions', () => {
   const originalKey = config.tenantPlacementKey;
   const originalMaxAge = config.tenantPlacementMaxAgeSeconds;
@@ -144,11 +185,13 @@ describe('TenantService SSO membership', () => {
         source: 'sso',
       }]),
     };
-    getDataSource.mockResolvedValue({ getRepository: () => assignmentRepo });
+    const decisions = { findOneBy: vi.fn().mockResolvedValue(null), save: vi.fn() };
+    getDataSource.mockResolvedValue({ getRepository: (entity: Function) => entity.name === 'TenantDomainMembership' ? decisions : assignmentRepo });
     const service = new TenantService();
 
     await service.removeMember('tenant-1', 'user-1', 'actor-1');
 
+    expect(decisions.save).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-1', userId: 'user-1', state: 'removed' }));
     expect(removeRoleAssignment).toHaveBeenCalledWith('assignment-sso', 'actor-1', { allowSso: true });
   });
 });
@@ -203,7 +246,9 @@ describe('TenantService organization discovery domains', () => {
     getDataSource.mockResolvedValue({ getRepository: () => tenantRepo });
     const service = new TenantService();
 
-    await expect(service.createDiscoveryDomain('tenant-1', 'gmail.com')).rejects.toThrow('Public consumer-email domains');
+    for (const domain of ['gmail.com', 'mail.gmail.com', 'yahoo.co.uk', 'co.uk', 'github.io', '0-mail.com']) {
+      await expect(service.createDiscoveryDomain('tenant-1', domain)).rejects.toThrow('Public consumer-email domains');
+    }
   });
 
   it('verifies a tenant discovery domain only with the matching DNS proof', async () => {
@@ -213,7 +258,7 @@ describe('TenantService organization discovery domains', () => {
     const domainRepo = {
       findOneBy: vi.fn()
         .mockResolvedValueOnce({ id: 'domain-1', tenantId: 'tenant-1', domain: 'acme.example', status: 'pending', verificationTokenHash: tokenHash }),
-      findOneByOrFail: vi.fn().mockResolvedValue({ id: 'domain-1', tenantId: 'tenant-1', domain: 'acme.example', status: 'verified', verificationTokenHash: null }),
+      findOneByOrFail: vi.fn().mockResolvedValue({ id: 'domain-1', tenantId: 'tenant-1', domain: 'acme.example', status: 'verified', verificationTokenHash: tokenHash }),
       update: vi.fn().mockResolvedValue({ affected: 1 }),
     };
     getDataSource.mockResolvedValue({ getRepository: () => domainRepo });
@@ -223,8 +268,8 @@ describe('TenantService organization discovery domains', () => {
     await expect(service.verifyDiscoveryDomain('tenant-1', 'domain-1', token)).resolves.toMatchObject({ status: 'verified' });
     expect(resolveTxtRecords).toHaveBeenCalledWith('_enterpriseglue-discovery.acme.example');
     expect(domainRepo.update).toHaveBeenCalledWith(
-      { id: 'domain-1', tenantId: 'tenant-1' },
-      expect.objectContaining({ status: 'verified', verificationTokenHash: null }),
+      { id: 'domain-1', tenantId: 'tenant-1', status: 'pending', verificationTokenHash: tokenHash },
+      expect.objectContaining({ status: 'verified' }),
     );
   });
 

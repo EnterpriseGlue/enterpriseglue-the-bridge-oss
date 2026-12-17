@@ -1,0 +1,57 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "semver-runtime-security",
+  "type": "security",
+  "scope": "runtime-dependencies",
+  "breaking": false,
+  "audiences": [
+    "operators",
+    "developers",
+    "security"
+  ],
+  "summary": "Update semver to 6.3.2 and 7.8.6 for CVE-2026-137201.",
+  "userImpact": [
+    "The runtime includes the patched version parser."
+  ],
+  "upgrade": {
+    "required": true,
+    "instructions": [
+      "Use the new release images. Consumers with independent lockfiles should update semver within each supported major."
+    ]
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": [
+      "The frozen bootstrap retains its existing predecessor code, migration inventory and schema-plan identity while refreshing its production dependency store."
+    ]
+  },
+  "security": [
+    "The runtime and shared bootstrap lockfile resolve patched semver versions."
+  ],
+  "documentation": [
+    "docs/runbooks/security-dependency-updates.md"
+  ],
+  "knownLimitations": [
+    "Exact-image security, supported database adapters and real-engine browser qualification remain required before publication."
+  ],
+  "rollback": [
+    "Prefer a forward update. Older images include affected semver versions."
+  ],
+  "validation": [
+    "The lockfile regression checks both supported semver lines."
+  ],
+  "packages": [],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "runtime-maintainers",
+    "pages": [],
+    "reason": "This transitive security repair does not change application configuration, public workflows or administrator procedures."
+  }
+}

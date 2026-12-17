@@ -199,6 +199,20 @@ test('derives published plugin host identity from the immutable release tag', as
   );
 });
 
+test('stamps both application images from the release tag independently of plugin defaults', async () => {
+  const [workflow, frontend, backend] = await Promise.all([
+    '.github/workflows/docker-images-reusable.yml', 'frontend/Dockerfile.prod', 'backend/Dockerfile.prod',
+  ].map(path => readFile(new URL(path, rootUrl), 'utf8')));
+  assert.match(workflow, /IMAGE_VERSION: \$\{\{ needs\.prepare\.outputs\.image_version \}\}/);
+  assert.ok(workflow.includes('if [[ "$IMAGE_VERSION" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then'));
+  assert.match(workflow, /build_args<<BUILD_ARGS[\s\S]*?echo "\$build_args"[\s\S]*?echo "ENTERPRISEGLUE_RELEASE_VERSION=\$\{IMAGE_VERSION#v\}"\s+fi\s+echo 'BUILD_ARGS'/);
+  for (const dockerfile of [frontend, backend]) {
+    assert.match(dockerfile, /^ARG ENTERPRISEGLUE_RELEASE_VERSION$/m);
+  }
+  assert.match(frontend, /ENV VITE_ENTERPRISEGLUE_RELEASE_VERSION=\$\{ENTERPRISEGLUE_RELEASE_VERSION\}[\s\S]*pnpm --filter webmodeler-frontend run build/);
+  assert.match(backend, /ENV ENTERPRISEGLUE_RELEASE_VERSION=\$\{ENTERPRISEGLUE_RELEASE_VERSION\}/);
+});
+
 test('keeps the real source backend image build in both CI implementations', async () => {
   for (const path of ['.github/workflows/ci.yml', '.github/workflows/ci-core-reusable.yml']) {
     const workflow = await readFile(new URL(path, rootUrl), 'utf8');

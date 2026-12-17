@@ -1,10 +1,14 @@
 import { z } from 'zod';
+import { ExpectedEngineGovernance } from './engine-management.js';
 
 // Assign owner request (governance action)
 export const AssignOwnerRequest = z.object({
   userId: z.string().uuid(),
   reason: z.string().min(1),
 });
+
+export const AssignEngineOwnerRequest = AssignOwnerRequest.extend({ expected: ExpectedEngineGovernance.optional() });
+export const AssignEngineDelegateRequest = AssignEngineOwnerRequest.extend({ userId: z.string().uuid().nullable() });
 
 // User search result
 export const UserSearchResultSchema = z.object({

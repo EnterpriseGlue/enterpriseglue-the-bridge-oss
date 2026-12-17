@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "id": "react-router-security-december",
+  "type": "security",
+  "scope": "frontend-runtime",
+  "breaking": false,
+  "audiences": [
+    "operators",
+    "security"
+  ],
+  "summary": "Update the shared browser routing runtime to React Router 7.18.3.",
+  "userImpact": [
+    "Existing plugins built for the 7.18.2 shared router continue to use the patched host runtime."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "React Router 7.18.3 fixes CVE-2026-139998 in browser route matching."
+  ],
+  "documentation": ["docs/architecture/12-plugin-platform-and-authoring.md"],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "runtime-maintainers",
+    "pages": [],
+    "reason": "The existing runtime upgrade procedure applies."
+  },
+  "knownLimitations": [],
+  "rollback": [
+    "Use a qualified runtime with the router security update."
+  ],
+  "validation": [
+    "Verify the browser bundle resolves React Router 7.18.3 and exercise both supported shared router declarations."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.25.11",
+      "newVersion": "0.25.12",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.21.18",
+      "newVersion": "0.21.19",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/plugin-installer",
+      "previousVersion": "0.2.17",
+      "newVersion": "0.2.18",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/plugin-manager",
+      "previousVersion": "0.1.17",
+      "newVersion": "0.1.18",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/plugin-runtime",
+      "previousVersion": "0.2.5",
+      "newVersion": "0.2.6",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/plugin-sdk",
+      "previousVersion": "0.6.1",
+      "newVersion": "0.6.2",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.30.7",
+      "newVersion": "0.30.8",
+      "impact": "patch"
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { accountFixture } from './account-entry-fixture';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { captureManualScreenshot } from './utils/manualScreenshots';
 import { monitorBrowserDiagnostics } from './utils/browserDiagnostics';
@@ -27,6 +28,8 @@ const json = (route: Route, body: unknown, status = 200) => route.fulfill({
   contentType: 'application/json',
   body: JSON.stringify(body),
 });
+
+const loginAndResetFormWidths = { desktop: 360, mobile: 272 };
 
 const provider = (
   id: string,
@@ -68,8 +71,19 @@ async function installUnauthenticatedLogin(page: Page, methods: LoginMethods | n
   ));
 }
 
+async function expectDarkSignIn(page: Page) {
+  const shell = page.locator('.cds--g100 .eg-login-shell--process');
+  await expect(shell).toHaveCount(1);
+  await expect(shell).toHaveCSS('background-color', 'rgb(8, 9, 13)');
+  const header = page.getByRole('banner', { name: 'EnterpriseGlue application header' });
+  await expect(header).toHaveCount(1);
+  await expect(header).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+  await expect(page.getByRole('main')).toHaveCount(1);
+}
+
 test.describe('Login experience screenshot gallery', () => {
-  test('uses global work-account sign-in before offering only authenticated organizations @identity-lifecycle', async ({ page, browserName }) => {
+  test('uses global work-account sign-in before offering only authenticated organizations @identity-lifecycle', async ({ page }) => {
+    await accountFixture(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     let authenticated = false;
     let selectedTenant: string | null = null;
@@ -107,7 +121,7 @@ test.describe('Login experience screenshot gallery', () => {
       // provider callback return in the fixture without changing app routing.
       return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><script>location.replace("/login")</script>' });
     });
-    await page.route('**/api/auth/my-tenants', (route) => json(route, [
+    await page.route('**/api/auth/my-tenants**', (route) => json(route, [
       { tenantId: 'a', tenantSlug: 'alpha', tenantName: 'Alpha', tenantStatus: 'active', role: 'member' },
       { tenantId: 'b', tenantSlug: 'bravo', tenantName: 'Bravo', tenantStatus: 'active', role: 'member' },
       { tenantId: 'c', tenantSlug: 'disabled', tenantName: 'Disabled', tenantStatus: 'suspended', role: 'member' },
@@ -121,9 +135,68 @@ test.describe('Login experience screenshot gallery', () => {
     await expect(page.getByRole('button', { name: 'Continue with Apple' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sign in with Microsoft' })).toBeVisible();
-    await expect(page.getByLabel('Email address')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Create an account' })).toHaveAttribute('href', '/signup');
-    const passkeyLink = page.getByRole('link', { name: 'Sign in with a passkey' });
+    await expect(page.getByRole('link', { name: 'Continue with email' })).toHaveAttribute('href', '/signup/email');
+    await page.getByRole('button', { name: 'Find an existing organization' }).click();
+    await expect(page.getByLabel('Email address')).toBeFocused();
+    await expectDarkSignIn(page);
+    await expect(page.locator('.eg-login-landscape')).toBeVisible();
+    const main = page.getByRole('main', { name: 'Continue to EnterpriseGlue' });
+    await expect(page).toHaveTitle('Continue to EnterpriseGlue | EnterpriseGlue');
+    for (const { width, columns, inlineInset, topInset, headerGap, formWidth } of [
+      { width: 1440, columns: 16, inlineInset: 32, topInset: 32, headerGap: 64, formWidth: loginAndResetFormWidths.desktop },
+      { width: 1056, columns: 16, inlineInset: 32, topInset: 32, headerGap: 64, formWidth: loginAndResetFormWidths.desktop },
+      { width: 768, columns: 8, inlineInset: 32, topInset: 32, headerGap: 64, formWidth: loginAndResetFormWidths.desktop },
+      { width: 672, columns: 8, inlineInset: 32, topInset: 32, headerGap: 64, formWidth: loginAndResetFormWidths.desktop },
+      { width: 320, columns: 4, inlineInset: 8, topInset: 16, headerGap: 32, formWidth: loginAndResetFormWidths.mobile },
+    ]) {
+      await page.setViewportSize({ width, height: 900 });
+      const geometry = await main.evaluate((grid) => {
+        const panel = grid.querySelector('.cds--tile')!.getBoundingClientRect();
+        const title = grid.querySelector('h1')!.getBoundingClientRect();
+        const email = grid.querySelector('input[type=email]')!.getBoundingClientRect();
+        const primary = grid.querySelector('button[type=submit]')!.getBoundingClientRect();
+        return {
+          columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+          formCenter: (panel.left + panel.right) / 2,
+          inlineInset: title.left - panel.left,
+          topInset: title.top - panel.top,
+          headerGap: panel.top - document.querySelector('header')!.getBoundingClientRect().bottom,
+          formWidth: email.width,
+          aligned: title.left === email.left && email.left === primary.left && email.right === primary.right,
+          fitsViewport: document.documentElement.scrollWidth === document.documentElement.clientWidth,
+        };
+      });
+      expect(geometry.columns).toBe(columns);
+      if (columns === 16) expect(geometry.formCenter).toBeLessThan(width / 2);
+      if (width === 320) await expect(page.locator('.eg-login-landscape')).toBeHidden();
+      expect(geometry.inlineInset).toBe(inlineInset);
+      expect(geometry.topInset).toBe(topInset);
+      expect(geometry.headerGap).toBe(headerGap);
+      expect(geometry.formWidth).toBe(formWidth);
+      expect(geometry.aligned).toBe(true);
+      expect(geometry.fitsViewport).toBe(true);
+    }
+    await captureManualScreenshot(page, '96-cloud-login-entry-mobile.jpg', { stabilize: false });
+    await page.getByRole('button', { name: 'Use an organization name instead' }).click();
+    await expect(page.getByLabel('Organization name')).toBeFocused();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth)).toBe(true);
+    await page.getByLabel('Organization name').fill('not a valid name');
+    await page.getByRole('button', { name: 'Use email instead' }).click();
+    await expect(page.getByLabel('Email address')).toBeFocused();
+    await page.getByRole('button', { name: 'Use an organization name instead' }).click();
+    const nameValidation = page.getByText('Use 1–63 lowercase letters, numbers, or hyphens');
+    await expect(nameValidation).toHaveCount(0);
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(nameValidation).toBeVisible();
+    await page.getByRole('button', { name: 'Use email instead' }).click();
+    await expect(page.getByLabel('Email address')).toBeFocused();
+    await page.setViewportSize({ width: 720, height: 900 });
+    await page.evaluate(() => { document.documentElement.style.zoom = '2'; });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth)).toBe(true);
+    await page.evaluate(() => { document.documentElement.style.zoom = '1'; });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole('button', { name: 'Other login methods' }).click();
+    const passkeyLink = page.getByRole('link', { name: 'Log in with a passkey' });
     await expect(passkeyLink).toBeVisible();
     const passkeyBounds = await passkeyLink.boundingBox();
     expect(passkeyBounds).not.toBeNull();
@@ -137,15 +210,21 @@ test.describe('Login experience screenshot gallery', () => {
     await passkeyLink.click();
     await expect(page).toHaveURL(/\/signup\/email\/signin$/);
     await expect(page.getByRole('heading', { name: 'Sign in with a passkey' })).toBeVisible();
+    await expectDarkSignIn(page);
     await page.goto('/login');
+    await page.getByRole('button', { name: 'Find an existing organization' }).click();
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(page.getByText('Email address is required')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Sign in with a passkey' })).toBeInViewport({ ratio: 1 });
     await captureManualScreenshot(page, '98-cloud-login-email-required.jpg');
+    await page.getByRole('button', { name: 'Other login methods' }).click();
+    await expect(passkeyLink).toBeInViewport({ ratio: 1 });
     await page.getByRole('button', { name: 'Sign in with Microsoft' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Choose an organization' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 1, name: 'Choose an organization' })).toBeFocused();
-    await expect(page.getByRole('button', { name: 'Bravo' })).toHaveClass(/eg-login-provider-button/);
+    await expectDarkSignIn(page);
+    await expect(page.getByRole('link', { name: 'Skip to main content' })).toHaveAttribute('href', '#public-auth-main');
+    const choices = page.getByRole('listbox', { name: 'Your organizations' });
+    await expect(choices.getByRole('option', { name: /Alpha/ })).toBeFocused();
+    await expect(choices.getByRole('option', { name: /Bravo/ })).toHaveClass(/cds--tile/);
     await captureManualScreenshot(page, '97-cloud-organization-chooser.jpg');
     await page.setViewportSize({ width: 320, height: 720 });
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
@@ -153,20 +232,164 @@ test.describe('Login experience screenshot gallery', () => {
     await page.evaluate(() => { document.documentElement.style.zoom = '2'; });
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await page.evaluate(() => { document.documentElement.style.zoom = '1'; });
-    await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
-    await expect(page.getByRole('button', { name: 'Alpha' })).toBeFocused();
-    await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
-    await expect(page.getByRole('button', { name: 'Bravo' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(choices.getByRole('option', { name: /Bravo/ })).toBeFocused();
     expect(providerReturnTo).toBe('/login');
-    await expect(page.getByRole('button', { name: 'Disabled' })).toHaveCount(0);
+    await expect(choices.getByText('Suspended')).toBeVisible();
+    await expect(choices.getByRole('link', { name: /Disabled/ })).toHaveCount(0);
     expect(selectedTenant).toBeNull();
-    await page.getByRole('button', { name: 'Bravo' }).click();
-    await expect(page.getByText('Could not open this organization. Your access may have changed. Try again.')).toBeVisible();
+    await choices.getByRole('option', { name: /Bravo/ }).click();
+    await expect(page.getByText('Could not open this organization. Try again or choose another organization.')).toBeVisible();
     expect(selectedTenant).toBe('bravo');
+    await expect(page).toHaveURL(/\/organizations\/select$/);
+  });
+
+  test('returning user: the linked method signs in and an unlinked method shows a stable error without reloading @identity-lifecycle', async ({ page }) => {
+    await accountFixture(page);
+    const linkRequired = 'Log in with your original method. In the account menu, open Profile and sign-in methods to connect another method.';
+    let authenticated = false;
+    await page.route('**/api/tenancy/capabilities', (route) => json(route, {
+      mode: 'pooled', rootTenantAliasesEnabled: false, tenantScopedLoginRequired: true,
+      databaseIsolation: 'postgres_rls', customDomainsEnabled: true, organizationDiscoveryEnabled: true,
+      signedPlacementAssertionsEnabled: true,
+    }));
+    await page.route('**/api/plugins/v1/frontend', (route) => json(route, {
+      apiVersion: 'frontend-bootstrap.plugin.enterpriseglue.io/v1', revision: 1, issues: [], plugins: [],
+    }));
+    await page.route('**/api/auth/branding', (route) => json(route, {}));
+    await page.route('**/api/auth/me', (route) => authenticated
+      ? json(route, {
+        id: 'returning-account', email: 'owner@returning.example', firstName: 'Returning', lastName: 'Owner',
+        platformRole: 'user', authProvider: 'oidc', isActive: true, isEmailVerified: true,
+        createdAt: Date.now(), session: { principal: { type: 'user', id: 'returning-account' }, tenant: { id: null } },
+      })
+      : json(route, { error: 'Not authenticated' }, 401));
+    await page.route('**/api/auth/refresh', (route) => json(route, { error: 'No refresh session' }, 401));
+    await page.route('**/api/authz/me/permissions', (route) => json(route, {
+      userId: 'returning-account', tenantId: null, platform: [], projects: [], engines: [],
+      generatedAt: Date.now(), authorizationVersion: 'browser-returning-user-v1',
+    }));
+    await page.route('**/api/auth/cloud-signup/providers', (route) => json(route, [
+      { id: 'google-global', displayName: 'Google', protocol: 'oidc' },
+      { id: 'microsoft-global', displayName: 'Microsoft', protocol: 'oidc' },
+    ]));
+    // The account was created with Google. Microsoft reaches the same email but
+    // is not connected, so the backend returns to /login with the safe code.
+    await page.route(/\/api\/auth\/cloud-signup\/providers\/microsoft-global\/start\?/, (route) => route.fulfill({
+      status: 200, contentType: 'text/html',
+      body: '<!doctype html><script>location.replace("/login?error=account_link_required&message=Use%20your%20original%20method")</script>',
+    }));
+    await page.route(/\/api\/auth\/cloud-signup\/providers\/google-global\/start\?/, (route) => {
+      authenticated = true;
+      return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><script>location.replace("/login")</script>' });
+    });
+    await page.route(/\/api\/auth\/my-tenants(?:\?.*)?$/, (route) => json(route, [
+      { tenantId: 'a', tenantSlug: 'alpha', tenantName: 'Alpha', tenantStatus: 'active', role: 'admin' },
+      { tenantId: 'b', tenantSlug: 'bravo', tenantName: 'Bravo', tenantStatus: 'active', role: 'member' },
+    ]));
+
+    await page.goto('/login');
+    await page.getByRole('button', { name: 'Sign in with Microsoft' }).click();
+    await expect(page.getByText('This sign-in method isn’t connected to your account')).toBeVisible();
+    await expect(page.getByText(linkRequired)).toBeVisible();
     await expect(page).toHaveURL(/\/login$/);
+    let documentLoads = 0;
+    page.on('load', () => { documentLoads += 1; });
+    await page.waitForTimeout(3_000);
+    expect(documentLoads).toBe(0);
+    await expect(page.getByText(linkRequired)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+    await expect(page.locator('body')).not.toContainText(/signed up with (Google|Microsoft|Apple|email)/i);
+
+    await page.getByRole('button', { name: 'Continue with Google' }).click();
+    await expect(page).toHaveURL(/\/organizations\/select$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Choose an organization' })).toBeVisible();
+    await expect(page.getByText(linkRequired)).toHaveCount(0);
+  });
+
+  test('uses the dark shell throughout first-party account access @identity-lifecycle', async ({ page }) => {
+    await accountFixture(page);
+    await installUnauthenticatedLogin(page, {
+      localPassword: { enabled: true }, providerSelection: 'chooser', autoRedirectProviderId: null,
+      providers: [], configurationStatus: 'ready',
+    });
+    await page.route('**/api/auth/cloud-signup/providers', (route) => json(route, []));
+    await page.route('**/api/auth/cloud-signup/email/challenge', (route) => json(route, { siteKey: null }));
+    await page.route('**/invitations/public-auth-fixture', (route) => json(route, {
+      email: 'invitee@example.test', tenantSlug: 'default', resourceType: 'tenant', resourceName: 'Example',
+      expiresAt: Date.now() + 60_000, status: 'pending', deliveryMethod: 'email',
+    }));
+
+    for (const [path, title] of [
+      ['/login', 'Log in'],
+      ['/t/default/login', 'Log in'],
+      ['/signup', 'Continue to EnterpriseGlue'],
+      ['/signup/email', 'Continue with email'],
+      ['/signup/email/continue', 'Sign in with your email link'],
+      ['/signup/email/passkey', 'Create your passkey'],
+      ['/signup/email/signin', 'Sign in with a passkey'],
+      ['/signup/microsoft/email', 'Verify your email address'],
+      ['/signup/microsoft/email?verified=1', 'Finish Microsoft sign-in'],
+      ['/signup/microsoft/email?invalid=1', 'We couldn’t verify this link'],
+      ['/admin-recovery', 'Log in for administrator recovery'],
+      ['/forgot-password', 'Forgot your password?'],
+      ['/password-reset', 'Set a new password'],
+      ['/verify-email', 'Verification failed'],
+      ['/resend-verification', 'Verify your email'],
+      ['/t/default/invite/public-auth-fixture', 'Set up your account'],
+      ['/documentation/access', 'Continue to EnterpriseGlue'],
+    ]) {
+      await test.step(path, async () => {
+        await page.goto(path);
+        await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
+        await expectDarkSignIn(page);
+      });
+    }
+  });
+
+  test('uses the same dark layout for a password change required at sign-in @identity-lifecycle', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await installBootstrap(page);
+    await page.route('**/api/auth/me', (route) => json(route, {
+      id: 'first-login', email: 'first-login@example.test', firstName: 'New', lastName: 'User',
+      platformRole: 'user', authProvider: 'local', isActive: true, isEmailVerified: true, mustResetPassword: true,
+      createdAt: Date.now(), session: { principal: { type: 'user', id: 'first-login' }, tenant: { id: null } },
+    }));
+    await page.route('**/api/authz/me/permissions', (route) => json(route, {
+      userId: 'first-login', tenantId: null, platform: [], projects: [], engines: [],
+      generatedAt: Date.now(), authorizationVersion: 'first-login-v1',
+    }));
+
+    await page.goto('/reset-password');
+    await expect(page.getByRole('heading', { name: 'Reset Your Password' })).toBeVisible();
+    await expect(page.getByLabel('Current Password')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reset Password' })).toBeDisabled();
+    await expectDarkSignIn(page);
+    const password = page.getByLabel('Current Password', { exact: true });
+    expect((await password.boundingBox())?.width).toBe(loginAndResetFormWidths.desktop);
+    await captureManualScreenshot(page, '99-first-login-password-reset.jpg');
+    await page.setViewportSize({ width: 672, height: 900 });
+    expect((await password.boundingBox())?.width).toBe(loginAndResetFormWidths.desktop);
+    await page.setViewportSize({ width: 320, height: 900 });
+    expect((await password.boundingBox())?.width).toBe(loginAndResetFormWidths.mobile);
+  });
+
+  test('keeps self-service registration off without a managed account entry @identity-lifecycle', async ({ page }) => {
+    await installBootstrap(page);
+    const calls: string[] = [];
+    await page.route('**/.well-known/enterpriseglue/runtime-config.json',route=>json(route,{}));
+    await page.route('**/api/auth/cloud-signup/**',route=>{
+      calls.push(route.request().url());
+      return json(route, []);
+    });
+    await page.goto('/signup');
+    await expect(page.getByRole('heading', {name:'Account registration'})).toBeVisible();
+    await expect(page.getByRole('link',{name:'Continue with email'})).toHaveCount(0);
+    expect(calls).toEqual([]);
   });
 
   test('opens anonymous signup without probing or refreshing a session @identity-lifecycle', async ({ page }) => {
+    await accountFixture(page);
     await installBootstrap(page);
     const diagnostics = monitorBrowserDiagnostics(page);
     const anonymousBootstrapRequests: string[] = [];
@@ -186,8 +409,12 @@ test.describe('Login experience screenshot gallery', () => {
     await page.route('**/api/auth/cloud-signup/providers', (route) => json(route, []));
 
     await page.goto('/signup');
-    await expect(page.getByRole('heading', { name: 'Create your Cloud account' })).toBeVisible();
-    await expect(page.getByText('No signup method configured')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Continue to EnterpriseGlue' })).toBeVisible();
+    const emailOption = page.getByRole('link', { name: 'Continue with email' });
+    await expect(emailOption).toBeVisible();
+    await expect(emailOption).toHaveAttribute('href', '/signup/email');
+    await expect(emailOption).toHaveAccessibleDescription('We’ll email you a one-time sign-in link.');
+    await expect(page.getByText('No signup method configured')).toBeHidden();
     expect(anonymousBootstrapRequests).toEqual([]);
     expect(pluginInventoryRequests).toEqual(['/api/plugins/v1/frontend']);
     await diagnostics.expectClean('anonymous signup bootstrap');

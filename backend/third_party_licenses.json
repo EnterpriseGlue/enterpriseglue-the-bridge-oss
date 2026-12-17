@@ -179,6 +179,11 @@
     "publisher": "Stephen Scott",
     "email": "scottie1984@gmail.com"
   },
+  "tldts@7.4.10": {
+    "licenses": "MIT",
+    "repository": "git+ssh://git@github.com/remusao/tldts.git",
+    "publisher": "Rémi Berson"
+  },
   "typeorm@0.3.31": {
     "licenses": "MIT",
     "repository": "https://github.com/typeorm/typeorm.git",

@@ -10,6 +10,7 @@ import {
 type DmlPrivilege = 'SELECT' | 'INSERT' | 'UPDATE' | 'DELETE';
 
 const tables: ReadonlyArray<{ entityName: string; privileges: readonly DmlPrivilege[] }> = [
+  { entityName: 'TenantDomainMembership', privileges: ['SELECT', 'INSERT', 'UPDATE'] },
   { entityName: 'CloudEmailSignup', privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'] },
   { entityName: 'CloudPasskey', privileges: ['SELECT', 'INSERT', 'UPDATE'] },
   { entityName: 'CloudPasskeyChallenge', privileges: ['SELECT', 'INSERT', 'DELETE'] },
@@ -42,7 +43,7 @@ async function inspectRelations(dataSource: DataSource, runner: QueryRunner, run
   }));
 }
 
-/** Grant only the DML used by the three signed 0133 account-authentication tables. */
+/** Grant only the DML used by the signed account authentication and domain membership tables. */
 export async function grantSchemaEpochCloudPasskeyRuntimePrivileges(
   dataSource: DataSource,
   runner: QueryRunner,

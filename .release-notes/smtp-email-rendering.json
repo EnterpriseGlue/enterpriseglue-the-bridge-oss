@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "id": "smtp-email-rendering",
+  "type": "fix",
+  "scope": "email-delivery",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "operators"
+  ],
+  "summary": "Render transactional SMTP emails as HTML with a plain-text alternative.",
+  "userImpact": [
+    "Signup, organization approvals, and invitations display readable email content and clickable links. Default email templates use the EnterpriseGlue name."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "Template values are HTML-escaped before interpolation. SMTP message composition cannot read local files or fetch URLs."
+  ],
+  "documentation": ["docs/reference/configuration-matrix.md"],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "documentation-maintainers",
+    "pages": [],
+    "reason": "Existing email workflows and SMTP settings continue to apply."
+  },
+  "knownLimitations": [],
+  "rollback": [
+    "Restore the previous host release if needed."
+  ],
+  "validation": [
+    "Check the MIME output of signup, approval, and invitation emails with HTML and plain-text parts."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.25.10",
+      "newVersion": "0.25.11",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.21.17",
+      "newVersion": "0.21.18",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.30.6",
+      "newVersion": "0.30.7",
+      "impact": "patch"
+    }
+  ]
+}

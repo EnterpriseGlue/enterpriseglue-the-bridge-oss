@@ -434,20 +434,11 @@ outside this repository under the documentation publication policy.
 
 `documentation-release-handoff.yml` independently observes published releases and
 completed first-party Release Please runs, and supports an explicit catch-up tag.
-It reads
-the canonical versioned Markdown from the exact published source and verifies
-that GitHub exposes the same release body before dispatching private draft work.
-It is not a `needs` dependency, publication authorization step or required
-aggregate context. Missing documentation credentials, transport failures, draft
-validation failures and publication approval do not block OSS tag/image/package
-publication. The release-note and signed-candidate gates are unchanged.
-
-Configure `DOCUMENTATION_UPDATE_TOKEN` with only the private homepage Actions
-workflow-dispatch permission. Failed delivery is visible in the separate workflow
-and its step summary; retry it with the same release tag. The private receiver
-verifies the released tag/source/body independently and produces an idempotent,
-source-bound draft result. It preserves the current navigation and records page
-updates for review. Reorganizing navigation requires an explicit content change.
+It verifies the tagged Markdown against the published release and writes a
+receipt containing the tag, source commit and SHA-256 of the notes to the run
+summary. The job only reads this repository. A documentation consumer can
+independently read those public inputs and verify the same immutable identity.
+Publication and recovery do not depend on downstream credentials or delivery.
 
 Documentation status is separate from immutable release notes: pending, needs
 review, approved and published identify content delivery, never application
