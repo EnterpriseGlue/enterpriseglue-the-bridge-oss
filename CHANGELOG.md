@@ -8,6 +8,8 @@ This project follows [Semantic Versioning](https://semver.org/) and uses [Releas
 
 ### Changes
 
+- **account:** Return organization notification recipients to their request and expose the standard Carbon step controls to extensions.
+- **security:** Require the Alpine SQLite security update in the plugin installer and manager images.
 - **identity:** SAML providers can accept a signed assertion in an unsigned sign-in response. Both signatures remain required by default.
 - **docker-compose:** Add a standalone Compose package for EnterpriseGlue with a customer-provided Operaton engine, optional sidecar, and first-launch access configuration.
 
