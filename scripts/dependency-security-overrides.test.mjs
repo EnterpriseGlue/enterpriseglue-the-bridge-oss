@@ -427,3 +427,20 @@ test('SQLite fallback is scoped to ARM64 and verified before installation', asyn
   assert.match(script, /sha256sum -c -[\s\S]*apk verify[\s\S]*apk add --no-cache "\$dir\/\$file"/);
   assert.doesNotMatch(script, /--allow-untrusted|--repository|apk\/repositories/);
 });
+
+test('both plugin images enforce patched BusyBox packages and verify the ARM64 fallback', async () => {
+  const script = await readFile(new URL('scripts/plugin-toolchain-busybox.sh', root), 'utf8');
+  assert.match(script, /apk --print-arch.*aarch64.*exit 0/);
+  assert.match(script, /sha256sum -c -[\s\S]*apk verify [.]\/[*].apk\napk add --no-cache [.]\/[*].apk/);
+  assert.doesNotMatch(script, /--allow-untrusted|--repository|apk\/repositories/);
+  for (const role of ['installer', 'manager']) {
+    const source = await readFile(new URL(`packages/plugin-${role}/Dockerfile`, root), 'utf8');
+    assert.ok(source.includes('source=scripts/plugin-toolchain-busybox.sh,target=/tmp/busybox.sh'));
+    assert.ok(source.includes('&& sh /tmp/busybox.sh'));
+    for (const name of ['busybox', 'busybox-binsh', 'ssl_client']) {
+      const floor = `'${name}>=1.37.0-r33'`;
+      assert.ok(source.includes(floor) && script.includes(floor));
+      assert.ok(script.split('\n').some(line => /^[a-f0-9]{64}  /.test(line) && line.slice(66) === `${name}-1.38.0-r9.apk`));
+    }
+  }
+});
