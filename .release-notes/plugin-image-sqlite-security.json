@@ -1,0 +1,52 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "plugin-image-sqlite-security",
+  "type": "security",
+  "scope": "security",
+  "breaking": false,
+  "audiences": [
+    "operators",
+    "security"
+  ],
+  "summary": "Require the Alpine SQLite security update in the plugin installer and manager images.",
+  "userImpact": [
+    "Operators receive the patched SQLite runtime when upgrading the plugin acquisition images."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": [
+      "Deploy the qualified image digests through the standard release workflow."
+    ]
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "Both runtime images require sqlite-libs 3.54.1-r1 or later for CVE-2026-119586."
+  ],
+  "documentation": [
+    "docs/runbooks/security-dependency-updates.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "runtime-maintainers",
+    "pages": [],
+    "reason": "The release uses the usual image deployment workflow."
+  },
+  "knownLimitations": [],
+  "rollback": [
+    "Apply the existing image compatibility and vulnerability policy when selecting a previous image."
+  ],
+  "validation": [
+    "The dependency regression test checks the minimum SQLite version in both Dockerfiles. Both architectures require image qualification before publication."
+  ],
+  "packages": []
+}
