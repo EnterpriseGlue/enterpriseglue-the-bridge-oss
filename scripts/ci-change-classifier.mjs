@@ -189,6 +189,7 @@ const classifiers = {
     /^(?:backend|frontend)\/Dockerfile(?:\.prod|\.oracle-dev)?$/,
     /^frontend\/nginx(?:\.conf|-entrypoint\.sh)$/,
     /^infra\/docker\//,
+    /^scripts\/(?:build|test)-selfhost-operaton-kit\.py$/,
     /^scripts\/frontend-(?:runtime-config-deployment|upstream-tls)\.test\.mjs$/,
     /^scripts\/(?:smoke-images-local|e2e-smoke-postgres-images|run-trivy-image-scan|check-release-dockerfile-pins)/,
     /^\.github\/workflows\/(?:docker-images|docker-images-reusable|security-nightly|security-nightly-reusable)\.yml$/,
