@@ -569,7 +569,7 @@ async function verifySchemaEpochPolicy(
   }
 }
 
-/** Execute the signed 0131 through 0135 transition without bootstrap or baseline
+/** Execute the signed 0131 through 0138 transition without bootstrap or baseline
  * paths. Only the 0135 data repair leases owner access to the two group tables;
  * every stage's exact ledger and policy are verified before the next stage. */
 async function runBoundedSchemaEpochOwnerMigration(
@@ -646,8 +646,8 @@ async function runBoundedSchemaEpochOwnerMigration(
   const verifiedRunner = dataSource.createQueryRunner();
   try {
     const accepted = await verifyExecutedSchemaEpoch(dataSource, verifiedRunner, manifest);
-    if (accepted.id !== 'domain-membership') {
-      throw new Error('Signed owner transition did not reach the exact 0136 domain membership ledger');
+    if (accepted.id !== 'engine-connection-policy') {
+      throw new Error('Signed owner transition did not reach the exact 0138 engine connection policy ledger');
     }
     const cohortMetadata = dataSource.getMetadata('ReleaseEffectCohort');
     await assertReleaseEffectCohortTableShape(

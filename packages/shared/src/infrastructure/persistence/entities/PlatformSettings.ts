@@ -1,4 +1,5 @@
 import { Entity, Column, PrimaryColumn } from 'typeorm';
+import { ALL_ENGINE_CONNECTIONS, EngineConnectionPolicySchema, type EngineConnectionPolicy, type EngineOnboardingMode } from '../../../schemas/platform-admin/platform-settings.js';
 
 @Entity({ name: 'platform_settings', schema: 'main' })
 export class PlatformSettings {
@@ -30,7 +31,7 @@ export class PlatformSettings {
   defaultDeployRoles!: string;
 
   @Column({ name: 'engine_onboarding_mode', type: 'text', default: 'manual_allowed' })
-  engineOnboardingMode!: 'manual_allowed' | 'external_only' | 'hybrid';
+  engineOnboardingMode!: EngineOnboardingMode;
 
   @Column({ name: 'project_engine_target_mode', type: 'text', default: 'manual_allowed' })
   projectEngineTargetMode!: 'manual_allowed' | 'external_only' | 'hybrid';
@@ -58,6 +59,21 @@ export class PlatformSettings {
 
   @Column({ name: 'access_governance_drift_status', type: 'text', nullable: true })
   accessGovernanceDriftStatus!: string | null;
+
+  @Column({
+    name: 'engine_connection_policy', type: 'text', nullable: true,
+    transformer: {
+      to: (policy: EngineConnectionPolicy | null) => {
+        if (!policy) return null;
+        const { connectionModes, authTypes } = EngineConnectionPolicySchema.parse(policy);
+        // Keep unrestricted installations compatible with a downgrade.
+        return connectionModes.length === ALL_ENGINE_CONNECTIONS.connectionModes.length
+          && authTypes.length === ALL_ENGINE_CONNECTIONS.authTypes.length ? null : JSON.stringify(policy);
+      },
+      from: (value: string | null) => value == null ? null : EngineConnectionPolicySchema.parse(JSON.parse(value)),
+    },
+  })
+  engineConnectionPolicy!: EngineConnectionPolicy | null;
 
   @Column({ name: 'credentialless_customer_sidecars_enabled', type: 'boolean', default: false })
   credentiallessCustomerSidecarsEnabled!: boolean;

@@ -1458,6 +1458,7 @@ const ExternalProjectEngineTargetDecommissionRequestSchema = z.object({
 
 const customerSidecarRegistrationDescription = [
   'Register an engine directly or through a customer-owned sidecar.',
+  'The platform engineConnectionPolicy lists allowed connectionModes and authTypes. Omitted values default to direct and basic. A prohibited route or authentication method returns 403.',
   'When `connectionMode` is `customer_sidecar`, `baseUrl` is the sidecar endpoint and the configured authentication applies only to the EnterpriseGlue-to-sidecar hop.',
   'The sidecar owns the downstream engine credential or peer token. Do not send that material to EnterpriseGlue. Credentialless sidecars require the platform policy to allow them.',
   'See the Customer Sidecar Backstop Adapter API for the bounded native-authorization contract.',
@@ -1495,7 +1496,7 @@ registry.registerPath({
   method: 'post',
   path: '/engines-api/engines',
   summary: 'Register an engine or customer sidecar',
-  description: `${customerSidecarRegistrationDescription} This is the manual inventory channel and is disabled when engineOnboardingMode is external_only. It does not grant engine membership or change engineAccessAuthority.`,
+  description: `${customerSidecarRegistrationDescription} This is the manual inventory channel and is disabled when engineOnboardingMode is external_only. The authenticated caller becomes the owner. Registration does not grant engine membership to anyone else or change engineAccessAuthority. In manual_allowed and hybrid modes, platform:engine:create-own permits dedicated registration in the request workspace without external IDs, labels or secret references. explicit_permission requires platform:engine:create.`,
   ...authzExtension('engine.inventory.create', 'POST', '/engines-api/engines'),
   request: {
     body: {
@@ -2392,6 +2393,7 @@ const {
   PlatformBrandingSchema,
   PublicPlatformBrandingSchema,
   UpdatePlatformBrandingRequestSchema,
+  EngineConnectionPolicySchema,
   EngineOnboardingModeSchema,
   EngineRuntimeAuthorizationModeSchema,
   UnsupportedEngineRuntimeAuthorizationModeErrorSchema,
@@ -2591,6 +2593,7 @@ registry.register('AccessAuthorityMode', AccessAuthorityModeSchema);
 registry.register('AccessGovernanceOwnershipMode', AccessGovernanceOwnershipModeSchema);
 registry.register('PlatformGovernanceBehavior', PlatformGovernanceBehaviorSchema);
 registry.register('EngineRuntimeAuthorizationMode', EngineRuntimeAuthorizationModeSchema);
+registry.register('EngineConnectionPolicy', EngineConnectionPolicySchema);
 registry.register('EngineOnboardingMode', EngineOnboardingModeSchema);
 registry.register('ProjectEngineTargetPolicyMode', ProjectEngineTargetPolicyModeSchema);
 registry.register('UnsupportedEngineRuntimeAuthorizationModeError', UnsupportedEngineRuntimeAuthorizationModeErrorSchema);

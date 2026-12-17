@@ -329,7 +329,11 @@ export function hasEnginesUiAccess(
   snapshot: CurrentUserPermissions | null | undefined,
   _user?: unknown
 ): boolean {
-  return hasAnyPlatformPermission(snapshot, ENGINES_NAV_PLATFORM_PERMISSIONS) ||
+  const createAction = 'engine.inventory.create';
+  const availability = snapshot?.platformActionAvailability;
+  const canCreate = availability?.allowedActions.includes(createAction) ||
+    (!availability?.restrictions[createAction] && hasAnyPlatformPermission(snapshot, ENGINES_NAV_PLATFORM_PERMISSIONS));
+  return canCreate ||
     hasAnyEnginePermission(snapshot, ENGINES_NAV_ENGINE_PERMISSIONS);
 }
 

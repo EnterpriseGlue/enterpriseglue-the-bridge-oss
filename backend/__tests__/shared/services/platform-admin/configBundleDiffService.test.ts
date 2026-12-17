@@ -655,6 +655,24 @@ describe('configBundleDiffService', () => {
     ]));
   });
 
+  it.each([
+    { connectionModes: ['customer_sidecar'], authTypes: ['basic'] },
+    { connectionModes: ['direct'], authTypes: ['bearer'] },
+  ])('rejects a prohibited route or authentication method in an engines-only bundle %o', async engineConnectionPolicy => {
+    persistedPlatformSettings = { id: 'default', engineConnectionPolicy };
+    mockDataSource();
+    const result = await configBundleDiffService.diff({
+      bundle: { ...bundle, imports: ['./engines.json'] },
+      files: { './engines.json': { engines: [{
+        key: 'engine.central', name: 'Central', type: 'operaton', baseUrl: 'https://central.example.com/engine-rest',
+        connectionMode: 'direct', auth: { type: 'basic', username: 'eg', passwordRef: 'CENTRAL_PASSWORD' },
+      }] } },
+    }, 'tenant-a');
+    expect(result.changes).toContainEqual(expect.objectContaining({
+      objectType: 'engine', key: 'engine.central', operation: 'conflict', reason: expect.stringContaining('connection policy'),
+    }));
+  });
+
   it('detects a Runtime Resource Set ownership-mode change', async () => {
     mockDataSource([], [], [], [
       { id: 'engine-1', tenantId: 'tenant-a', configKey: 'engine.central', registrationSource: 'config', sourceRef: 'config_bundle:acme.authz' },

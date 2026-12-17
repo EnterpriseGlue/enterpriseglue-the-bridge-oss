@@ -22,6 +22,11 @@ import { permissionService } from '@enterpriseglue/shared/services/platform-admi
 import { engineAccessService } from '@enterpriseglue/shared/services/platform-admin/EngineAccessService.js';
 import { deploymentEligibilityService } from '@enterpriseglue/shared/services/platform-admin/DeploymentEligibilityService.js';
 import { policyService } from '@enterpriseglue/shared/services/platform-admin/PolicyService.js';
+import { platformSettingsService } from '@enterpriseglue/shared/services/platform-admin/PlatformSettingsService.js';
+
+vi.mock('@enterpriseglue/shared/services/platform-admin/PlatformSettingsService.js', () => ({
+  platformSettingsService: { get: vi.fn() },
+}));
 
 const { updateBpmnEngineRequestContext } = vi.hoisted(() => ({ updateBpmnEngineRequestContext: vi.fn() }));
 
@@ -31,6 +36,7 @@ vi.mock('@enterpriseglue/shared/db/data-source.js', () => ({
 
 vi.mock('@enterpriseglue/shared/services/platform-admin/permissions.js', () => ({
   PlatformPermissions: {
+    ENGINE_CREATE_OWN: 'platform:engine:create-own',
     USER_MANAGE: 'platform:user:manage',
     USERS_CREATE: 'platform:users:create',
   },
@@ -162,6 +168,33 @@ describe('evaluateResolvedAuthzAction', () => {
     (policyService.evaluateGate as unknown as Mock)
       .mockReset()
       .mockResolvedValue({ decision: 'allow', reason: 'no-policy-deny' });
+  });
+
+  it('restricts self-registration to the create action and checks both policy gates', async () => {
+    const context = { userId: 'new-user', tenantId: 'tenant-a', resource: { type: 'platform' as const } };
+    const create = () => evaluateResolvedAuthzAction({ ...context, actionId: 'engine.inventory.create' });
+    const run = async () => {
+      const req = { user: { userId: context.userId }, tenant: { tenantId: context.tenantId } };
+      const next = vi.fn();
+      await requireAction('engine.inventory.create', { resourceResolver: 'platform.self' })(req as any, {} as any, next);
+      return { req, error: next.mock.calls[0][0] };
+    };
+    vi.mocked(permissionService.hasPermission).mockImplementation(async p => p === 'platform:engine:create-own');
+    (platformSettingsService.get as Mock).mockResolvedValue({ engineOnboardingMode: 'manual_allowed' });
+    expect((await create()).allowed).toBe(true);
+    expect(await run()).toMatchObject({ req: { ownEngineRegistrationOnly: true }, error: undefined });
+    expect((await evaluateResolvedAuthzAction({ ...context, actionId: 'engine.tenancy.classification.read' })).allowed).toBe(false);
+    for (const denied of ['platform:engine:create-own', 'platform:engine:create']) {
+      (policyService.evaluateGate as Mock).mockImplementation(async p => ({ decision: p === denied ? 'deny' : 'allow' }));
+      expect((await create()).allowed).toBe(false);
+      expect((await run()).error).toBeInstanceOf(Error);
+    }
+    (policyService.evaluateGate as Mock).mockResolvedValue({ decision: 'allow' });
+    (platformSettingsService.get as Mock).mockResolvedValue({ engineOnboardingMode: 'explicit_permission' });
+    expect((await create()).allowed).toBe(false);
+    expect((await run()).error).toBeInstanceOf(Error);
+    vi.mocked(permissionService.hasPermission).mockResolvedValue(false);
+    expect((await create()).allowed).toBe(false);
   });
 
   it('evaluates a trusted engine resource through the static action permission and policy', async () => {

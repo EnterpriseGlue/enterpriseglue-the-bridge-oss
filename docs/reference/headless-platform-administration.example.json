@@ -63,6 +63,10 @@
             "owner",
             "operator"
           ],
+          "engineConnectionPolicy": {
+            "connectionModes": ["direct", "customer_sidecar"],
+            "authTypes": ["basic", "bearer", "oauth2-client-credentials", "none"]
+          },
           "credentiallessCustomerSidecarsEnabled": false
         },
         "invitations": {

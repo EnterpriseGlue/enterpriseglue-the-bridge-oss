@@ -121,6 +121,20 @@ describe('Dashboard', () => {
     expect(screen.queryByRole('button', { name: 'Add engine' })).not.toBeInTheDocument();
   });
 
+  it('only links the engine count when the user can open Engines', async () => {
+    mockDashboardApi({ totalFiles: 0 });
+    const denied = renderDashboard();
+    expect((await screen.findByText('Engines')).closest('button, a, [role="button"]')).toBeNull();
+    denied.unmount();
+    Object.assign(authMocks.permissions, {
+      platform: ['platform:dashboard:view', 'platform:engine:create-own'],
+      platformActionAvailability: { allowedActions: ['engine.inventory.create'], restrictions: {} },
+    });
+    renderDashboard();
+    expect(await screen.findByRole('button', { name: 'Add engine' })).toBeEnabled();
+    expect(screen.getByText('Engines').closest('button, a, [role="button"]')).not.toBeNull();
+  });
+
   it('does not fetch dashboard data when dashboard read permission is missing', async () => {
     authMocks.permissions = {
       platform: [],

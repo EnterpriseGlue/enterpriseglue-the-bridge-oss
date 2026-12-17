@@ -21,6 +21,7 @@ const permissionServiceMock = vi.hoisted(() => ({
   getKnownEngineIdsForUser: vi.fn().mockResolvedValue(['e1']),
   syncLegacyRoleAssignments: vi.fn().mockResolvedValue({ scannedProjects: 0, scannedEngines: 1, upserted: 1, removed: 0 }),
 }));
+const tenantContext = vi.hoisted(() => ({ tenantId: 'tenant-default', tenancyMode: 'single' }));
 const platformSettingsServiceMock = vi.hoisted(() => ({
   get: vi.fn().mockResolvedValue({ engineOnboardingMode: 'manual_allowed' }),
 }));
@@ -129,7 +130,7 @@ vi.mock('@enterpriseglue/shared/services/platform-admin/ConfigBundleDiffService.
 vi.mock('@enterpriseglue/shared/middleware/auth.js', () => ({
   requireAuth: (req: any, _res: any, next: any) => {
     req.user = { userId: 'user-1' };
-    req.tenant = { tenantId: 'tenant-default' };
+    req.tenant = { tenantId: tenantContext.tenantId };
     next();
   },
 }));
@@ -146,6 +147,8 @@ vi.mock('@enterpriseglue/shared/services/platform-admin/ApiClientService.js', ()
 
 vi.mock('@enterpriseglue/shared/services/platform-admin/permissions.js', () => ({
   PlatformPermissions: {
+    ENGINE_CREATE_OWN: 'platform:engine:create-own',
+    ENGINE_CREATE: 'platform:engine:create',
     ENGINE_REGISTRATION_MANAGE: 'platform:engine-registration:manage',
   },
   EnginePermissions: {
@@ -244,9 +247,14 @@ vi.mock('@enterpriseglue/shared/constants/roles.js', () => ({
   MANAGE_ROLES: ['owner', 'delegate'],
 }));
 
+vi.mock('@enterpriseglue/shared/services/platform-admin/PlatformSettingsService.js', () => ({
+  platformSettingsService: platformSettingsServiceMock,
+}));
+
 vi.mock('@enterpriseglue/shared/config/index.js', () => ({
   shouldUseSecureCookies: () => false,
   config: {
+    get tenancyMode() { return tenantContext.tenancyMode; },
     nodeEnv: 'test',
     frontendUrl: 'http://localhost:5173',
   },
@@ -292,6 +300,8 @@ describe('mission-control engines routes', () => {
     permissionServiceMock.hasPermission.mockReset();
     permissionServiceMock.getKnownEngineIdsForUser.mockReset();
     permissionServiceMock.syncLegacyRoleAssignments.mockReset();
+    tenantContext.tenantId = 'tenant-default';
+    tenantContext.tenancyMode = 'single';
     platformSettingsServiceMock.get.mockReset();
     policyServiceMock.evaluateGate.mockReset();
     secretResolverMock.normalizeForStorage.mockReset();
@@ -1425,7 +1435,7 @@ describe('mission-control engines routes', () => {
 
   it('rolls back a manual externalId update when the registration identity conflicts', async () => {
     (engineService as any).hasEngineAccess.mockResolvedValue(false);
-    permissionServiceMock.hasPermission.mockImplementation(async (permission: string) => permission === 'engine:edit');
+    permissionServiceMock.hasPermission.mockImplementation(async (permission: string) => permission === 'engine:edit' || permission === 'platform:engine:create');
     const committedUpdates: unknown[] = [];
     const existing = {
       id: 'e1', name: 'Manual Engine', baseUrl: 'https://engine.example.com/engine-rest', type: 'operaton',
@@ -1466,6 +1476,62 @@ describe('mission-control engines routes', () => {
     expect(transaction).toHaveBeenCalledTimes(1);
     expect(committedUpdates).toEqual([]);
     expect(runtimeResourceInventoryService.materializeForEngine).not.toHaveBeenCalled();
+  });
+
+  it.each([['single', 'tenant-default'], ['pooled', 'tenant-a']])('creates and owns a dedicated engine in %s', async (mode, tenantId) => {
+    tenantContext.tenancyMode = mode;
+    tenantContext.tenantId = tenantId;
+    permissionServiceMock.hasPermission.mockImplementation(async p => p === 'platform:engine:create-own');
+    const insert = vi.fn().mockResolvedValue({});
+    vi.mocked(getDataSource).mockResolvedValue({ getRepository: () => ({ insert }) } as any);
+    const create = () => request(server).post('/engines-api/engines').send({
+      name: 'My engine', baseUrl: 'https://engine.example.com/engine-rest',
+      tenancy: { mode: 'dedicated', tenantRef: { type: 'request_context' } },
+    });
+    expect((await create()).status).toBe(201);
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({
+      ownerId: 'user-1', delegateId: null, tenantId, tenancyMode: 'dedicated',
+    }));
+    platformSettingsServiceMock.get.mockResolvedValue({ engineOnboardingMode: 'explicit_permission' });
+    expect((await create()).status).toBe(403);
+    permissionServiceMock.hasPermission.mockImplementation(async p => p === 'platform:engine:create');
+    expect((await create()).status).toBe(201);
+    expect(insert).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not allow owners to claim registry identities, platform secrets or shared topology through updates', async () => {
+    permissionServiceMock.hasPermission.mockImplementation(async p =>
+      ['engine:edit', 'engine:secrets:manage', 'platform:engine:create-own'].includes(p));
+    const engine = { id: 'e1', tenantId: 'tenant-default', tenancyMode: 'dedicated', registrationSource: 'user' };
+    vi.mocked(getDataSource).mockResolvedValue({
+      getRepository: () => ({ findOne: async () => engine, findOneBy: async () => engine }),
+    } as any);
+    for (const fields of [{ passwordEnc: 'ref:reserved' }, { labels: { team: 'other' } }, { externalId: 'reserved' }]) {
+      await request(server).put('/engines-api/engines/e1').send(fields).expect(403);
+    }
+    await request(server).post('/engines-api/engines/e1/tenancy/preview')
+      .send({ tenancy: { mode: 'shared', mappingStrategy: 'engine_tenant_id' } }).expect(403);
+    expect(engineTenancyTransitionServiceMock.preview).not.toHaveBeenCalled();
+  });
+
+  it('keeps new users out of cross-engine reporting, other tenants and registry-managed fields', async () => {
+    tenantContext.tenancyMode = 'pooled';
+    tenantContext.tenantId = 'tenant-a';
+    permissionServiceMock.hasPermission.mockImplementation(async p => p === 'platform:engine:create-own');
+    expect((await request(server).get('/engines-api/engines/tenancy/classification-report')).status).toBe(403);
+    const create = (overrides: object) => request(server).post('/engines-api/engines').send({
+      name: 'My engine', baseUrl: 'https://engine.example.com/engine-rest', ...overrides,
+    });
+    for (const fields of [
+      { tenancy: { mode: 'shared', mappingStrategy: 'engine_tenant_id' }, runtimeAccessScope: 'resource_aware' },
+      { tenancy: { mode: 'dedicated', tenantRef: { type: 'id', id: 'tenant-b' } } },
+      { tenancy: { mode: 'dedicated', tenantRef: { type: 'default' } } },
+      { externalId: 'external' }, { labels: { team: 'another' } }, { passwordEnc: 'ref:reserved' },
+    ]) expect((await create(fields)).status).toBe(403);
+    expect((await create({ ownerId: 'user-2' })).status).toBe(400);
+    tenantContext.tenantId = '';
+    expect((await create({})).status).toBe(403);
+    expect(engineService.createEngineWithGovernanceAssignments).not.toHaveBeenCalled();
   });
 
   it('rejects manual engine registration when onboarding mode is external-only', async () => {
@@ -2154,6 +2220,22 @@ describe('mission-control engines routes', () => {
 
     expect(response.status).toBe(200);
     expect(response.body[0]).toMatchObject({ baseUrl, gatewayDisplayPath: '/post-approval/engine-rest' });
+  });
+
+  it('requires the configured origin for full URLs under sidecar-only registration', async () => {
+    platformSettingsServiceMock.get.mockResolvedValue({ engineOnboardingMode: 'manual_allowed', engineConnectionPolicy: { connectionModes: ['customer_sidecar'], authTypes: ['basic'] } });
+    vi.mocked(readEngineGatewaySettings).mockResolvedValue({
+      defaultGatewayBaseUrl: 'https://gateway.example.test', exampleGatewayEnginePath: null,
+    });
+    const insert = vi.fn().mockResolvedValue({});
+    vi.mocked(getDataSource).mockResolvedValue({ getRepository: () => ({ insert }) } as never);
+    const create = (baseUrl: string) => request(server).post('/engines-api/engines').send({
+      name: 'Private engine', connectionMode: 'customer_sidecar', baseUrl,
+    });
+    await create('https://gateway.example.test.other.test/engine-rest').expect(403);
+    await create('https://gateway.example.test:8443/engine-rest').expect(403);
+    expect(insert).not.toHaveBeenCalled();
+    await create('https://gateway.example.test/engine-rest').expect(201);
   });
 
   it('saves the absolute gateway endpoint and requires the previewed gateway origin', async () => {
@@ -2855,6 +2937,25 @@ describe('mission-control engines routes', () => {
     expect(engineRepository.insert).toHaveBeenCalledTimes(1);
     expect(registrationRepository.insert).toHaveBeenCalledTimes(1);
     expect(registrationRow.engineId).toBe(engineRow.id);
+  });
+
+  it.each([
+    { connectionModes: ['customer_sidecar'], authTypes: ['basic'] },
+    { connectionModes: ['direct'], authTypes: ['bearer'] },
+  ])('rejects disabled routes or authentication for external registration clients %o', async engineConnectionPolicy => {
+    platformSettingsServiceMock.get.mockResolvedValue({ engineConnectionPolicy });
+    apiClientAuthMock.authenticateToken.mockResolvedValue({
+      id: 'client-1', name: 'Registration client', tokenPrefix: 'egac_client', scopes: ['engine:register'],
+      isActive: true, createdById: 'user-1', lastUsedAt: null, revokedAt: null, createdAt: 1, updatedAt: 1, authenticatedAt: 2,
+    });
+    const result = await request(server).post('/engines-api/external/engines')
+      .set('Authorization', 'Bearer egac_client-1_secret')
+      .send({
+        name: 'Direct', baseUrl: 'https://engine.example.com/engine-rest', externalId: 'cluster-a/prod',
+        tenancy: { mode: 'dedicated', tenantRef: { type: 'default' } }, connectionMode: 'direct',
+      });
+    expect(result.status).toBe(403);
+    expect(result.body.error).toContain('connection route or authentication method');
   });
 
   it('rejects an external registration that omits tenancy before it reads or writes engine state', async () => {

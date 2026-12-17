@@ -322,7 +322,7 @@ class ConfigBundleApplyService {
       settings: {
         engineAccessAuthority: 'manual' | 'transition_to_sso' | 'sso_managed';
         projectAccessAuthority: 'manual' | 'transition_to_sso' | 'sso_managed';
-        engineOnboardingMode: 'manual_allowed' | 'external_only' | 'hybrid';
+        engineOnboardingMode: PlatformSettings['engineOnboardingMode'];
         projectEngineTargetMode: 'manual_allowed' | 'external_only' | 'hybrid';
         engineRuntimeAuthorizationMode: 'enterpriseglue_authoritative' | 'mirrored_engine_backstop';
         ownershipMode: 'manual' | 'config_locked' | 'config_warn';
@@ -607,6 +607,7 @@ class ConfigBundleApplyService {
               } else if (sectionName === 'deployment') {
                 update = {
                   defaultDeployRoles: desiredPlatformSettings.deployment.defaultDeployRoles,
+                  engineConnectionPolicy: desiredPlatformSettings.deployment.engineConnectionPolicy,
                   credentiallessCustomerSidecarsEnabled: desiredPlatformSettings.deployment.credentiallessCustomerSidecarsEnabled,
                   defaultGatewayBaseUrl: desiredPlatformSettings.deployment.defaultGatewayBaseUrl,
                   exampleGatewayEnginePath: desiredPlatformSettings.deployment.exampleGatewayEnginePath,

@@ -1,11 +1,40 @@
 import { z } from 'zod';
+import { EngineAuthTypeSchema, EngineConnectionModeSchema } from '../mission-control/engine.js';
 import { GatewayBaseUrlSchema, GatewayEnginePathSchema } from '../mission-control/engine-gateway.js';
 
 const PiiProviderTypeSchema = z.enum(['presidio', 'gcp_dlp', 'aws_comprehend', 'azure_pii']);
 const PiiScopeSchema = z.enum(['processDetails', 'history', 'logs', 'errors', 'audit']);
 const BrandingHexColorSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/);
-export const EngineOnboardingModeSchema = z.enum(['manual_allowed', 'external_only', 'hybrid'])
-  .describe('Controls manual engine inventory lifecycle operations. Configuration bundles and the external registration API retain their own source-owned paths.');
+export const EngineConnectionPolicySchema = z.object({
+  connectionModes: z.array(EngineConnectionModeSchema).min(1).max(2)
+    .refine(items => new Set(items).size === items.length, 'Choose each connection route only once'),
+  authTypes: z.array(EngineAuthTypeSchema).min(1).max(4)
+    .refine(items => new Set(items).size === items.length, 'Choose each authentication method only once'),
+}).strict().refine(policy => !policy.connectionModes.includes('direct') || policy.authTypes.some(type => type !== 'none'),
+  'Direct connections require at least one authentication method with credentials')
+  .describe('Allowed routes and endpoint authentication methods. All are included by default. No credentials requires an approved customer sidecar.');
+export type EngineConnectionPolicy = z.infer<typeof EngineConnectionPolicySchema>;
+
+export const ALL_ENGINE_CONNECTIONS: EngineConnectionPolicy = {
+  connectionModes: ['direct', 'customer_sidecar'],
+  authTypes: ['basic', 'bearer', 'oauth2-client-credentials', 'none'],
+};
+
+export function engineConnectionAllowed(policy: EngineConnectionPolicy | null | undefined, mode: string, authType: string) {
+  const { connectionModes, authTypes } = policy ?? ALL_ENGINE_CONNECTIONS;
+  return connectionModes.some(value => value === mode) && authTypes.some(value => value === authType);
+}
+
+export function needsCredentiallessSidecar(policy: EngineConnectionPolicy | null | undefined) {
+  return policy?.authTypes.length === 1 && policy.authTypes[0] === 'none';
+}
+
+export const EngineOnboardingModeSchema = z.enum(['manual_allowed', 'external_only', 'hybrid', 'explicit_permission'])
+  .describe('Manual and hybrid modes allow users to register their own engines. explicit_permission requires platform:engine:create. external_only blocks manual registration. Configuration bundles and the external registration API retain their own source-owned paths.');
+
+export function allowsOwnEngineRegistration(mode: string | null | undefined): boolean {
+  return mode === 'manual_allowed' || mode === 'hybrid';
+}
 export const ProjectEngineTargetPolicyModeSchema = z.enum(['manual_allowed', 'external_only', 'hybrid'])
   .describe('Controls manual project-to-engine deployment-target changes independently from project creation and engine access.');
 export const AccessAuthorityModeSchema = z.enum(['manual', 'transition_to_sso', 'sso_managed'])
@@ -133,6 +162,7 @@ export const PlatformSettingsSchema = z.object({
   accessGovernanceLastAppliedAt: z.number().nullable(),
   accessGovernanceDriftStatus: AccessGovernanceDriftStatusSchema.nullable(),
   governanceBehavior: PlatformGovernanceBehaviorSchema,
+  engineConnectionPolicy: EngineConnectionPolicySchema.optional(),
   credentiallessCustomerSidecarsEnabled: z.boolean(),
   defaultGatewayBaseUrl: GatewayBaseUrlSchema.nullable().optional(),
   exampleGatewayEnginePath: GatewayEnginePathSchema.nullable().optional(),
@@ -175,6 +205,7 @@ export const PublicPlatformSettingsSchema = PlatformSettingsSchema.pick({
   projectAccessAuthority: true,
   engineRuntimeAuthorizationMode: true,
   governanceBehavior: true,
+  engineConnectionPolicy: true,
   credentiallessCustomerSidecarsEnabled: true,
   defaultGatewayBaseUrl: true,
   exampleGatewayEnginePath: true,
@@ -201,6 +232,7 @@ export const UpdatePlatformSettingsRequest = z.object({
   engineAccessAuthority: AccessAuthorityModeSchema.optional(),
   projectAccessAuthority: AccessAuthorityModeSchema.optional(),
   engineRuntimeAuthorizationMode: EngineRuntimeAuthorizationModeSchema.optional(),
+  engineConnectionPolicy: EngineConnectionPolicySchema.optional(),
   credentiallessCustomerSidecarsEnabled: z.boolean().optional(),
   defaultGatewayBaseUrl: GatewayBaseUrlSchema.nullable().optional(),
   exampleGatewayEnginePath: GatewayEnginePathSchema.nullable().optional(),

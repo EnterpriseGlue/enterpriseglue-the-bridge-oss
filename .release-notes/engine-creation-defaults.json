@@ -1,0 +1,87 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "engine-creation-defaults",
+  "type": "feature",
+  "scope": "engines",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "administrators",
+    "operators",
+    "developers",
+    "security"
+  ],
+  "summary": "Users can register and own engines in their workspace by default. Administrators can restrict registration and choose which connection routes and authentication methods are available.",
+  "userImpact": [
+    "Creating an engine grants ownership of that engine. Access to other engines still requires a grant."
+  ],
+  "upgrade": {
+    "required": true,
+    "instructions": [
+      "Apply the engine connection policy migration before starting the new host. For pooled PostgreSQL use the bounded owner migration through 0138.",
+      "Review engine registration policy before rollout. Select explicit permission to retain restricted manual creation."
+    ]
+  },
+  "configuration": [
+    "Engine registration supports explicit_permission. Manual and hybrid registration allow users to add their own engines. External-only registration continues to block all manual creation.",
+    "The deployment setting engineConnectionPolicy lists allowed connectionModes and authTypes. All options are included by default. A single available option appears as a fixed value. Existing connections stay in place."
+  ],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "Platform settings and configuration bundles accept explicit_permission. The existing manual creation endpoint accepts dedicated registrations by the current workspace user.",
+      "Route and authentication restrictions apply to new registrations and changes to connection settings. Declare customer_sidecar explicitly under a sidecar-only policy."
+    ]
+  },
+  "database": {
+    "migrations": ["AddEngineConnectionPolicy1700000000138"],
+    "rollbackSupported": true,
+    "notes": [
+      "The nullable engine_connection_policy column on platform_settings allows all options on upgrade. System role seeding updates Platform User permissions."
+    ]
+  },
+  "security": [
+    "The new permission does not grant registry administration, cross-engine reporting or access to existing engines.",
+    "Manual sidecar-only connections must use the configured self-hosted gateway origin when present. The credentialless policy remains separate."
+  ],
+  "documentation": [
+    "The authorization model documents the user registration policy and its tenant boundary."
+  ],
+  "customerDocumentation": {
+    "impact": "required",
+    "owner": "documentation-maintainers",
+    "pages": [
+      "engine-registration"
+    ]
+  },
+  "knownLimitations": [
+    "The registration policy applies across the platform."
+  ],
+  "rollback": [
+    "Allow all connection routes and authentication methods before downgrading. Restore the previous registration mode and use an approved compatible schema and host. Registered engines and ownership persist."
+  ],
+  "validation": [
+    "Check default ownership, explicit grants, external-only denial, engine visibility and workspace isolation."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.31.3",
+      "newVersion": "0.32.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.28.1",
+      "newVersion": "0.29.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.37.1",
+      "newVersion": "0.38.0",
+      "impact": "minor"
+    }
+  ]
+}

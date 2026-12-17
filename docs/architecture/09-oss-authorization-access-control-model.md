@@ -90,6 +90,24 @@ authorization. A route must request a defined platform permission or evaluate
 the applicable resource scope. Project ownership and engine ownership remain
 resource-scoped responsibilities.
 
+### Manual engine registration
+
+The Platform User system role includes `platform:engine:create-own`. For
+`engine.inventory.create`, the server accepts this grant in `manual_allowed`
+(the default) and `hybrid` modes. Registration creates a dedicated engine in
+the request tenant and atomically assigns its owner role to the caller.
+Pooled requests require an active tenant. Self-hosted requests can use the
+implicit default tenant. The grant supplies no engine inventory, runtime,
+classification report or registry management permissions.
+
+The platform setting `engineOnboardingMode` and the configuration bundle's
+`engineRegistrationPolicy` also accept `explicit_permission`. In this mode
+manual creation requires the full `platform:engine:create` grant.
+`external_only` blocks manual creation even with the full grant. Changing
+registration policy preserves existing ownership and scoped assignments.
+The browser uses the server action decision for registration. The write
+route checks current permissions and policy on each request.
+
 ## Decision order
 
 The permission service combines applicable system roles, custom roles,

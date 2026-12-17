@@ -15,6 +15,7 @@ import {
 } from './identity.js';
 import {
   AccessAuthorityModeSchema,
+  EngineConnectionPolicySchema,
   EngineOnboardingModeSchema,
   EngineRuntimeAuthorizationModeSchema,
   LocalPasswordLoginModeSchema,
@@ -571,6 +572,7 @@ const ConfigPlatformGitSyncSettingsSchema = z.object({
 const ConfigPlatformDeploymentSettingsSchema = z.object({
   defaultDeployRoles: z.array(z.string().trim().min(1).max(160)).min(1).max(50)
     .default(['owner', 'delegate', 'operator']),
+  engineConnectionPolicy: EngineConnectionPolicySchema.optional(),
   credentiallessCustomerSidecarsEnabled: z.boolean().default(false),
   defaultGatewayBaseUrl: GatewayBaseUrlSchema.nullable().optional(),
   exampleGatewayEnginePath: GatewayEnginePathSchema.nullable().optional(),

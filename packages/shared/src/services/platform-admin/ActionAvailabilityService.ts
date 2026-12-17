@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { allowsOwnEngineRegistration } from '../../schemas/platform-admin/platform-settings.js';
 import {
   listAuthzActions,
   type AuthzActionDefinition,
@@ -104,6 +105,7 @@ function buildAvailability(
 
   for (const action of candidateActions(resourceType)) {
     const hasPermission = permissions.includes(action.permissionId)
+      || (action.actionId === 'engine.inventory.create' && permissions.includes('platform:engine:create-own'))
       || (action.permissionId.startsWith('engine:members:') && permissions.includes('engine:members:manage'))
       || (action.permissionId.startsWith('project:members:') && permissions.includes('project:members:manage'));
     if (!hasPermission) continue;
@@ -118,6 +120,7 @@ function buildAvailability(
 function platformRestriction(
   action: AuthzActionDefinition,
   settings: ActionAvailabilityGovernanceSettings,
+  permissions: readonly string[],
 ): ActionAvailabilityRestriction | null {
   const sourceRef = settings.accessGovernanceSourceRef ?? null;
   if (action.actionId === 'engine.inventory.create' && settings.engineOnboardingMode === 'external_only') {
@@ -125,6 +128,15 @@ function platformRestriction(
       reasonCode: 'engine_onboarding_external_only',
       reason: 'Manual engine registration is disabled because engines must be registered through the external API.',
       managementSource: 'external_api',
+      sourceRef,
+    };
+  }
+  if (action.actionId === 'engine.inventory.create' && !permissions.includes(action.permissionId)
+      && !allowsOwnEngineRegistration(settings.engineOnboardingMode)) {
+    return {
+      reasonCode: 'engine_create_permission_required',
+      reason: 'Ask a platform administrator for permission to add engines.',
+      managementSource: 'platform_policy',
       sourceRef,
     };
   }
@@ -229,7 +241,7 @@ export function calculateCurrentUserActionAvailability(
   const platformActionAvailability = buildAvailability(
     'platform',
     snapshot.platform,
-    (action) => platformRestriction(action, settings),
+    (action) => platformRestriction(action, settings, snapshot.platform),
   );
   const tenant = snapshot.tenant
     ? {

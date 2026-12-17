@@ -94,6 +94,54 @@ transport authorization. The only accepted values are the strings `true` and
 
 ## Manual API Lifecycle
 
+### Connection policy
+
+The authenticated settings endpoint returns `engineConnectionPolicy`. A
+platform administrator can update it through `PUT /api/admin/settings`.
+Configuration bundles use `platformSettings.deployment.engineConnectionPolicy`.
+Omitting the field in a bundle preserves the installed policy. The deployment
+section's ownership rules apply.
+
+Both lists default to all supported values. Each must contain at least one
+unique option. Order has no effect on the selection. The following update
+permits only customer gateways or sidecars with bearer or OAuth credentials.
+
+<!-- enterpriseglue-config-schema: UpdatePlatformSettingsRequest -->
+```json
+{
+  "engineConnectionPolicy": {
+    "connectionModes": ["customer_sidecar"],
+    "authTypes": ["bearer", "oauth2-client-credentials"]
+  }
+}
+```
+
+| Field | Supported values | Additional constraints |
+| --- | --- | --- |
+| `connectionModes` | `direct`, `customer_sidecar` | Direct connections need a method with credentials. |
+| `authTypes` | `basic`, `bearer`, `oauth2-client-credentials`, `none` | `none` requires a customer gateway or sidecar. Manual and external API registrations also require separate approval for credentialless access. |
+
+Manual and external registration requests default to `direct` and `basic`
+when the corresponding fields are absent. They return 403 for disabled
+options. Configuration bundles reject conflicting registrations at preview.
+Cloud-managed workloads use their own provisioning contract. Existing engines
+keep their connection. Changing the endpoint, route or authentication method
+requires an allowed combination. Unrelated inventory edits remain available.
+
+Migration 0138 stores restricted lists as JSON in the nullable
+`platform_settings.engine_connection_policy` column. A null value means all
+options. Restore all options before downgrading or the migration will stop.
+
+When a self-hosted installation requires a sidecar and specifies a default
+gateway, manual registrations and endpoint changes must use that origin.
+The form requests a gateway path. Without a configured origin the caller
+supplies the URL. The connection method describes the expected upstream
+service. It cannot verify the software behind an arbitrary URL. Use outbound
+network restrictions to limit reachable hosts. Credentialless authentication
+requires separate approval through `credentiallessCustomerSidecarsEnabled`.
+
+### Request example
+
 Create requests require engine-inventory creation permission and use the
 authenticated tenant context:
 

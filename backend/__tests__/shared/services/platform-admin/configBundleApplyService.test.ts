@@ -1845,6 +1845,7 @@ describe('configBundleApplyService', () => {
         deployment: {
           defaultDeployRoles: ['owner', 'operator'],
           credentiallessCustomerSidecarsEnabled: false,
+          engineConnectionPolicy: { connectionModes: ['direct', 'customer_sidecar'], authTypes: ['basic', 'bearer'] },
           defaultGatewayBaseUrl: 'https://gateway.example.test',
           exampleGatewayEnginePath: '/example-project/engine-rest',
         },
@@ -1906,6 +1907,7 @@ describe('configBundleApplyService', () => {
         general: { defaultEnvironmentTagKey: 'environment.production', emailPlatformName: 'Acme Glue' },
         pii: expect.objectContaining({ externalProviderAuthTokenRef: 'env://PII_TOKEN' }),
         deployment: expect.objectContaining({
+          engineConnectionPolicy: { connectionModes: ['direct', 'customer_sidecar'], authTypes: ['basic', 'bearer'] },
           defaultGatewayBaseUrl: 'https://gateway.example.test',
           exampleGatewayEnginePath: '/example-project/engine-rest',
         }),

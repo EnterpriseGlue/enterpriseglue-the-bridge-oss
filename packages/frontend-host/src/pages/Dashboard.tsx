@@ -26,7 +26,7 @@ import { EngineSelector, useEngineSelection } from '../components/EngineSelector
 import { useAuth } from '../shared/hooks/useAuth'
 import { AccountPanel } from '../enterprise/accountPanels'
 import { canReadDashboard, dashboardContextQuery, dashboardStatsQuery } from '../features/dashboard/dashboardQueries'
-import { EnginePermission, PlatformPermission } from '../shared/auth/permissions'
+import { EnginePermission, hasEnginesUiAccess, PlatformPermission } from '../shared/auth/permissions'
 import { getTenancyCapabilities } from '../services/tenancy'
 import { evaluateActionSnapshot } from '../shared/auth/guards'
 import type { ProcessInstance } from '@enterpriseglue/shared/schemas/mission-control/process.js'
@@ -489,7 +489,7 @@ export default function Dashboard() {
           <DashboardKpiColumn><DashboardTile onClick={() => safeNavigate(toTenantPath('/admin/users'))}><DashboardKpi label="Active Users" loading={usersQuery.isLoading} value={usersQuery.isError ? '—' : totalUsers} icon={UserAvatar} /></DashboardTile></DashboardKpiColumn>
         )}
         <DashboardKpiColumn><DashboardTile onClick={() => safeNavigate(toTenantPath('/starbase'))}><DashboardKpi label="Projects" loading={statsQuery.isLoading} value={statsQuery.data?.totalProjects ?? '—'} icon={FolderOpen} tone="purple" /></DashboardTile></DashboardKpiColumn>
-        <DashboardKpiColumn><DashboardTile onClick={() => safeNavigate(toTenantPath('/engines'))}><DashboardKpi label="Engines" loading={isResolving} value={enginesFailed ? '—' : connectedEngines} icon={Chip} /></DashboardTile></DashboardKpiColumn>
+        <DashboardKpiColumn><DashboardTile onClick={hasEnginesUiAccess(permissions) ? () => safeNavigate(toTenantPath('/engines')) : undefined}><DashboardKpi label="Engines" loading={isResolving} value={enginesFailed ? '—' : connectedEngines} icon={Chip} /></DashboardTile></DashboardKpiColumn>
         {canViewProcessData && (
           <DashboardKpiColumn><DashboardTile onClick={() => safeNavigate(toTenantPath('/mission-control/processes'))}><DashboardKpi label="Instances" loading={runtimeLoading} value={runtimeReady ? instances.length : '—'} icon={Activity} tone="green" /></DashboardTile></DashboardKpiColumn>
         )}

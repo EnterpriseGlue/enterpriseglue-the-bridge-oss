@@ -31,6 +31,23 @@ of `projectAccessAuthority`. Login presentation is likewise independent:
 `sso_managed` governs how access is assigned, while the two login-policy fields
 govern how a logged-out person selects an authentication method.
 
+### Manual registration policy
+
+The platform settings API uses `engineOnboardingMode`. In a configuration
+bundle the corresponding key is `governance.engineRegistrationPolicy`.
+
+| Value | Who can use `POST /engines-api/engines` |
+| --- | --- |
+| `manual_allowed` (default) | Users registering their own engine or holders of the full creation permission |
+| `hybrid` | Same creation rights, with external ownership of managed fields preserved |
+| `explicit_permission` | Holders of `platform:engine:create` only |
+| `external_only` | Nobody, including platform administrators |
+
+The server assigns the caller as owner. With only `platform:engine:create-own`,
+omit tenancy or use dedicated tenancy with `request_context`. External IDs,
+labels, shared topology and server-side secret references require higher
+privileges. The external registration API keeps its separate client scopes.
+
 ### Tenant-scoped pre-authentication API
 
 Headless login clients should use the tenant-scoped public contract:

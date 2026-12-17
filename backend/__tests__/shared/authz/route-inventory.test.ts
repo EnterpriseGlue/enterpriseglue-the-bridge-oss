@@ -532,8 +532,9 @@ describe('authorization route inventory validation', () => {
         route: '/engines-api/engines',
         resourceResolver: 'platform.self',
         additionalChecks: expect.arrayContaining([
-          'platform:engine:create is required and the permitted caller becomes the engine owner',
-          'default platform users do not receive engine-registration permission; an administrator can grant it explicitly',
+          'platform:engine:create-own permits dedicated registration in the current workspace in manual and hybrid modes',
+          'explicit_permission requires platform:engine:create and external_only blocks manual registration',
+          'the authenticated caller becomes the engine owner',
           'externalId and label changes refresh Engine Set materializations',
         ]),
       }),

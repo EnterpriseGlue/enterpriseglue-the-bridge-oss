@@ -87,6 +87,7 @@ export const PlatformPermissions = {
 
   // Engine management
   ENGINE_CREATE: 'platform:engine:create',
+  ENGINE_CREATE_OWN: 'platform:engine:create-own',
   ENGINE_DELETE: 'platform:engine:delete',
   ENGINE_REGISTRATION_MANAGE: 'platform:engine-registration:manage',
   ENGINE_SETS_VIEW: 'platform:engine-sets:view',
@@ -818,6 +819,7 @@ export const PermissionCatalog: PermissionDefinition[] = [
   permissionDefinition(PlatformPermissions.DASHBOARD_VIEW, 'platform', 'Dashboard', 'View the authenticated user dashboard shell and own-resource summary widgets.'),
   permissionDefinition(PlatformPermissions.PROJECT_CREATE, 'platform', 'Projects', 'Create projects from blank, Git-backed, or imported sources.'),
   permissionDefinition(PlatformPermissions.ENGINE_CREATE, 'platform', 'Engine Management', 'Create engines.'),
+  permissionDefinition(PlatformPermissions.ENGINE_CREATE_OWN, 'platform', 'Engine Management', 'Register a dedicated engine in the current workspace when user registration is allowed.'),
   permissionDefinition(PlatformPermissions.ENGINE_DELETE, 'platform', 'Engine Management', 'Delete engines.'),
   permissionDefinition(PlatformPermissions.ENGINE_REGISTRATION_MANAGE, 'platform', 'Engine Management', 'Manage external engine registration API clients.'),
   permissionDefinition(PlatformPermissions.ENGINE_SETS_VIEW, 'platform', 'Engine Sets', 'View Engine Sets and materialized engine matches.'),
@@ -902,6 +904,7 @@ export const PlatformRolePermissions: Record<string, Permission[]> = {
   user: [
     PlatformPermissions.DASHBOARD_VIEW,
     PlatformPermissions.PROJECT_CREATE,
+    PlatformPermissions.ENGINE_CREATE_OWN,
     PlatformPermissions.TENANTS_SELF_CREATE,
   ],
 };
@@ -1301,7 +1304,7 @@ export const SystemRoleDefinitions: SystemRoleDefinition[] = [
     id: SYSTEM_ROLE_IDS.PLATFORM_USER,
     key: SYSTEM_ROLE_IDS.PLATFORM_USER,
     name: 'Platform User',
-    description: 'View the dashboard, create projects, and create your first organization when managed Cloud onboarding is enabled. Engine access is granted separately for each engine.',
+    description: 'View the dashboard, create projects and register your own engines when allowed. Access to other engines requires a grant. Managed Cloud onboarding also allows creating your first organization.',
     scope: 'platform',
     kind: 'system',
     isEditable: false,

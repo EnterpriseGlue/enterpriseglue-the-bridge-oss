@@ -1,4 +1,5 @@
 import React from 'react'
+import { ALL_ENGINE_CONNECTIONS, EngineConnectionPolicySchema, needsCredentiallessSidecar, type EngineConnectionPolicy } from '@enterpriseglue/shared/schemas/platform-admin/platform-settings.js'
 import { Button, ComboBox, Checkbox, InlineNotification, RadioButton, RadioButtonGroup, SkeletonText, Tile, Tag } from '@carbon/react'
 import { EngineGatewaySettingsCard } from './EngineGatewaySettingsCard'
 import { Chip, UserAvatar, Add, Edit, TrashCan, Draggable } from '@carbon/icons-react'
@@ -13,6 +14,49 @@ import type {
   ProjectEngineTargetPolicyMode,
 } from '../../../api/platform-admin'
 import { configurationOwnershipDescription, configurationOwnershipLabel } from '../identityAccessCopy'
+
+const connectionLabels = {
+  direct: 'Direct to engine',
+  customer_sidecar: 'Customer gateway or sidecar',
+  basic: 'Username and password',
+  bearer: 'Bearer token',
+  'oauth2-client-credentials': 'OAuth 2.0 client credentials',
+  none: 'No EnterpriseGlue-managed credentials',
+}
+
+function ConnectionOptions({ policy, group, title, disabled, allowCredentialless, onChange }: {
+  policy: EngineConnectionPolicy
+  group: keyof EngineConnectionPolicy
+  title: string
+  disabled: boolean
+  allowCredentialless: boolean
+  onChange: (policy: EngineConnectionPolicy) => void
+}) {
+  const selected = new Set<string>(policy[group])
+  return (
+    <fieldset style={{ minWidth: 0 }}>
+      <legend style={{ fontWeight: 600, marginBottom: 'var(--spacing-3)' }}>{title}</legend>
+      {ALL_ENGINE_CONNECTIONS[group].map(value => {
+        const checked = selected.has(value)
+        const next = EngineConnectionPolicySchema.safeParse({
+          ...policy,
+          [group]: ALL_ENGINE_CONNECTIONS[group].filter(item => item === value ? !checked : selected.has(item)),
+        })
+        const valid = next.success && (allowCredentialless || !needsCredentiallessSidecar(next.data))
+        return (
+          <Checkbox
+            key={value}
+            id={`engine-option-${value}`}
+            labelText={connectionLabels[value]}
+            checked={checked}
+            disabled={disabled || !valid}
+            onChange={() => { if (next.success && valid) onChange(next.data) }}
+          />
+        )
+      })}
+    </fieldset>
+  )
+}
 
 interface EnginesSettingsSectionProps {
   settings: PlatformSettings | undefined
@@ -29,6 +73,7 @@ interface EnginesSettingsSectionProps {
   onEngineAccessAuthorityChange: (mode: AccessAuthorityMode) => void
   onProjectAccessAuthorityChange: (mode: AccessAuthorityMode) => void
   onEngineRuntimeAuthorizationModeChange: (mode: EngineRuntimeAuthorizationMode) => void
+  onEngineConnectionPolicyChange: (policy: NonNullable<PlatformSettings['engineConnectionPolicy']>) => void
   onCredentiallessCustomerSidecarsEnabledChange: (enabled: boolean) => void
   onSaveGatewaySettings?: (settings: { defaultGatewayBaseUrl: string | null; exampleGatewayEnginePath: string | null }) => void
   gatewaySettingsSaving?: boolean
@@ -64,7 +109,12 @@ const ENGINE_ONBOARDING_MODE_ITEMS: Array<{ id: EngineOnboardingMode; label: str
   {
     id: 'manual_allowed',
     label: 'Manual and API registration',
-    description: 'Admins can add engines in the UI and external systems can register engines through the API.',
+    description: 'Users can add and own engines in their workspace. Access to other engines requires a grant. External registration remains available.',
+  },
+  {
+    id: 'explicit_permission',
+    label: 'Require explicit permission',
+    description: 'Only administrators and users granted engine creation can add engines. Existing ownership and access stay unchanged.',
   },
   {
     id: 'external_only',
@@ -74,7 +124,7 @@ const ENGINE_ONBOARDING_MODE_ITEMS: Array<{ id: EngineOnboardingMode; label: str
   {
     id: 'hybrid',
     label: 'Hybrid ownership',
-    description: 'Manual and externally registered engines can coexist. Fields managed by an external system cannot be changed here.',
+    description: 'Users can add their own engines alongside externally registered engines. Fields managed by an external system cannot be changed here.',
   },
 ]
 
@@ -151,6 +201,7 @@ export function EnginesSettingsSection({
   onEngineAccessAuthorityChange,
   onProjectAccessAuthorityChange,
   onEngineRuntimeAuthorizationModeChange,
+  onEngineConnectionPolicyChange,
   onCredentiallessCustomerSidecarsEnabledChange,
   onSaveGatewaySettings,
   gatewaySettingsSaving = false,
@@ -179,6 +230,13 @@ export function EnginesSettingsSection({
   governanceManageUnavailableReason,
   settingsSaveState = 'idle',
 }: EnginesSettingsSectionProps) {
+  const connectionPolicy = settings?.engineConnectionPolicy ?? ALL_ENGINE_CONNECTIONS
+  const connectionProps = {
+    policy: connectionPolicy,
+    disabled: !settings || !canManageDeploymentSettings || settingsSaveState === 'saving',
+    allowCredentialless: settings?.credentiallessCustomerSidecarsEnabled === true,
+    onChange: onEngineConnectionPolicyChange,
+  }
   const deployRoles = Array.isArray(settings?.defaultDeployRoles) ? settings.defaultDeployRoles : []
   const selectedOnboardingMode = settings?.engineOnboardingMode || 'manual_allowed'
   const selectedProjectEngineTargetMode = settings?.projectEngineTargetMode || 'manual_allowed'
@@ -197,6 +255,29 @@ export function EnginesSettingsSection({
     <PlatformGrid style={{ paddingInline: 0, alignItems: 'stretch' }}>
       <PlatformRow>
         <PlatformCol sm={4} md={8} lg={16} style={{ marginInlineStart: 0, marginInlineEnd: 0 }}>
+          <Tile style={{ marginBottom: 'var(--spacing-5)' }}>
+            <h3 style={{ marginBottom: 'var(--spacing-2)', fontSize: '16px', fontWeight: 600 }}>Engine connections</h3>
+            <p style={{ marginBottom: 'var(--spacing-4)', color: 'var(--cds-text-secondary)', fontSize: '0.875rem' }}>
+              Choose the routes and authentication methods users can select. Keep at least one valid option in each group.
+              These settings apply to new connections and changes to existing endpoints, routes or authentication methods.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 16rem), 1fr))', gap: 'var(--spacing-5)' }}>
+              <ConnectionOptions {...connectionProps} group="connectionModes" title="Connection routes" />
+              <ConnectionOptions {...connectionProps} group="authTypes" title="Authentication methods" />
+            </div>
+            <p style={{ marginTop: 'var(--spacing-4)', color: 'var(--cds-text-secondary)', fontSize: '0.875rem' }}>
+              Direct connections require credentials. To use a gateway or sidecar without credentials, also allow peer-authenticated customer sidecars below.
+            </p>
+            {!canManageDeploymentSettings
+              ? <p style={{ marginTop: 'var(--spacing-3)' }}>{deploymentSettingsDisabledReason}</p>
+              : !connectionPolicy.connectionModes.includes('direct') && (
+                <p style={{ marginTop: 'var(--spacing-3)' }}>
+                  {settings?.defaultGatewayBaseUrl
+                    ? 'Users must enter a path under the configured gateway. Full URL overrides are disabled for new engines.'
+                    : 'Users supply their gateway or sidecar URL. Use network controls to limit which endpoints EnterpriseGlue can reach.'}
+                </p>
+              )}
+          </Tile>
           {settings?.defaultGatewayBaseUrl !== undefined && onSaveGatewaySettings && (
             <EngineGatewaySettingsCard
               baseUrl={settings.defaultGatewayBaseUrl}
@@ -342,7 +423,7 @@ export function EnginesSettingsSection({
                   labelText="Allow peer-authenticated customer sidecars without engine credentials"
                   checked={settings?.credentiallessCustomerSidecarsEnabled === true}
                   onChange={(_event, { checked }) => onCredentiallessCustomerSidecarsEnabledChange(Boolean(checked))}
-                  disabled={!canManageDeploymentSettings}
+                  disabled={connectionProps.disabled || needsCredentiallessSidecar(connectionPolicy)}
                   title={!canManageDeploymentSettings ? deploymentSettingsDisabledReason : undefined}
                 />
                 <p style={{ margin: 'var(--spacing-2) 0 0 1.75rem', color: 'var(--color-text-secondary)', fontSize: '0.875rem' }}>
