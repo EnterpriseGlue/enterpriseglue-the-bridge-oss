@@ -30,7 +30,8 @@
     "notes": []
   },
   "security": [
-    "Both runtime images require sqlite-libs 3.54.1-r1 or later for CVE-2026-119586."
+    "Both runtime images require sqlite-libs 3.54.1-r1 or later for CVE-2026-119586.",
+    "If Alpine 3.24 lacks the ARM64 fix, the build verifies the pinned SHA-256 and Alpine signature of sqlite-libs 3.55.0-r0 from Alpine edge. All other packages use the stable repositories."
   ],
   "documentation": [
     "docs/runbooks/security-dependency-updates.md"
@@ -46,7 +47,7 @@
     "Apply the existing image compatibility and vulnerability policy when selecting a previous image."
   ],
   "validation": [
-    "The dependency regression test checks the minimum SQLite version in both Dockerfiles. Both architectures require image qualification before publication."
+    "Regression tests require the SQLite minimum version and verify that the ARM64 fallback checks the package checksum and signature before installation."
   ],
   "packages": []
 }
