@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.47.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.46.0...v0.47.0) (2026-12-17)
+
+
+### Features
+
+* **docker:** add standalone customer Operaton setup ([fec5163](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/fec51639e1a63e70ec27cab99b2921f4d7700d41))
+* **identity:** configure SAML response signing per provider ([f4cd5ba](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/f4cd5bac0295d0712901ce997c733c06471597e4))
+* **identity:** configure SAML response signing per provider ([c91b1f5](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/c91b1f551aa07f7278db875fd9176b24c9cce1d3))
+
+
+### Bug Fixes
+
+* **docker:** validate mounted Operaton bundles before sign-in ([d3381e6](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/d3381e614176ddf4e2fe8dc51f621abc001e0d79))
+* **identity:** isolate SAML sign-in policy from the strict client ([988588d](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/988588d304e6c7d84d4f4ddb7a85245632f22a24))
+
 ## [0.46.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.45.2...v0.46.0) (2026-12-16)
 
 ### Changes
