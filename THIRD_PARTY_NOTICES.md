@@ -2,7 +2,7 @@
 
 This project includes software developed by third parties. The following notices are provided for attribution purposes.
 
-Generated at: 2026-12-16T02:13:19.237Z
+Generated at: 2026-12-18T07:56:29.864Z
 
 Generated from:
 - third_party_licenses.json
@@ -39,7 +39,7 @@ Generated from:
 | @asteasolutions/zod-to-openapi | 8.5.0 | MIT | https://github.com/asteasolutions/zod-to-openapi | backend, frontend, packages/shared, root |
 | @azure/msal-node | 7.1.0 | MIT | https://github.com/AzureAD/microsoft-authentication-library-for-js.git | backend, packages/backend-host |
 | @bpmn-io/properties-panel | 3.51.2 | MIT | git+https://github.com/bpmn-io/properties-panel.git | frontend, packages/frontend-host |
-| @carbon/charts-react | 1.27.18 | Apache-2.0 | git+https://github.com/carbon-design-system/carbon-charts.git | frontend |
+| @carbon/charts-react | 1.27.18 | Apache-2.0 | git+https://github.com/carbon-design-system/carbon-charts.git | frontend, packages/frontend-host |
 | @carbon/charts | 1.27.18 | Apache-2.0 | git+https://github.com/carbon-design-system/carbon-charts.git | frontend |
 | @carbon/icons-react | 11.80.0 | Apache-2.0 | https://github.com/carbon-design-system/carbon.git | frontend, packages/frontend-host |
 | @carbon/react | 1.107.0 | Apache-2.0 | https://github.com/carbon-design-system/carbon.git | frontend, packages/frontend-host |

@@ -6,6 +6,11 @@
     "email": "niklas.kiefer@camunda.com",
     "url": "https://github.com/pinussilvestrus"
   },
+  "@carbon/charts-react@1.27.18": {
+    "licenses": "Apache-2.0",
+    "repository": "git+https://github.com/carbon-design-system/carbon-charts.git",
+    "publisher": "IBM"
+  },
   "@carbon/icons-react@11.80.0": {
     "licenses": "Apache-2.0",
     "repository": "https://github.com/carbon-design-system/carbon.git"
