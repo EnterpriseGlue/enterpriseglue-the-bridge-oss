@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "id": "voyager-definition-picker",
+  "type": "feature",
+  "scope": "mission-control",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "developers"
+  ],
+  "summary": "Find process and decision definitions by name or key in the Voyager filter menu and read long names without truncation.",
+  "userImpact": [
+    "Search and sort a scrollable list of definitions. Each menu remembers its own search and selects the text when reopened so typing replaces it. Selecting a different definition closes the picker and opens its latest version. The version menu still offers earlier versions and All versions."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [],
+  "documentation": [
+    "docs/development/mission-control-engine-selection.md"
+  ],
+  "customerDocumentation": {
+    "impact": "required",
+    "owner": "Mission Control",
+    "pages": [
+      "mission-control-processes",
+      "mission-control-decisions"
+    ]
+  },
+  "knownLimitations": [
+    "Deployment ordering requires deployment times available to the current user."
+  ],
+  "rollback": [
+    "Restore the previous frontend host package."
+  ],
+  "validation": [
+    "Verify process and decision selection, sorting, scrolling and keyboard access in the sidebar."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.30.2",
+      "newVersion": "0.31.0",
+      "impact": "minor"
+    }
+  ]
+}

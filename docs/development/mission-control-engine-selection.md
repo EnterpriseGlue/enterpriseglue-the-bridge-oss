@@ -23,6 +23,24 @@ shown explicitly rather than leaving an empty runtime shell. This behavior is
 shared by the dashboard, Mission Control overview pages, detail routes, and
 other consumers of `useSelectedEngine`.
 
+## Overview definition filters
+
+`ProSidebar` shares the process and decision inventory queries with their
+respective overviews. `DefinitionFilter` groups rows by definition key, using
+the highest numeric version for each label and version badge. Choosing a new
+key updates the existing filter store in one operation and clears process node
+state. Choosing the current key preserves the version, including the `null`
+value for all versions. `ProSidebar` keeps separate process and decision
+queries in memory, independent of the instance search. Opening the picker
+selects the full query once. Reset clears the active query, and switching
+engine or authorization scope clears both.
+
+Deployment ordering uses timestamps from the latest rows. If needed and
+permitted by `engine.deployments.read`, the open picker joins the engine's
+deployment list by `deploymentId`. Its query cache is scoped to the engine
+and the current engine selection scope. Undated rows sort last by name. If
+no dates are available the picker reports the fallback to name order.
+
 ## Variable transport
 
 Runtime variable reads verify the same engine's live process identity before
