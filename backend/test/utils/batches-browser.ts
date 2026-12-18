@@ -1,7 +1,6 @@
 import { createRequire } from 'node:module'
-import { fileURLToPath } from 'node:url'
-import { once } from 'node:events'
-import express, { type Express } from 'express'
+import { startMissionControlBrowserHost } from './mission-control-browser-host.js'
+import type { Express } from 'express'
 import { expect } from 'vitest'
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js'
 import { AuditLog } from '@enterpriseglue/shared/infrastructure/persistence/entities/AuditLog.js'
@@ -11,15 +10,7 @@ export async function exerciseBatches(app: Express, token: string, engineId: str
   fixture: Awaited<ReturnType<typeof provisionBatches>>, browserType: 'chromium'|'firefox'|'webkit',
   automatic?:{batchId:string;verify:(result:{accepted:string[];rejected:string[]})=>Promise<void>}) {
   const playwright = createRequire(import.meta.url)('@playwright/test') as typeof import('@playwright/test')
-  const dist = fileURLToPath(new URL('../../../frontend/dist/', import.meta.url))
-  const host = express().use(express.static(dist))
-    .get(/^\/(?:t\/default\/)?mission-control(?:\/.*)?$/, (_, res) => res.sendFile('index.html', { root: dist }))
-    .use(app)
-  const server = host.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Loopback listener required')
-  const origin = 'http://127.0.0.1:' + address.port
+  const { server, origin } = await startMissionControlBrowserHost(app)
   const browser = await playwright[browserType].launch()
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
   const errors: string[] = []
