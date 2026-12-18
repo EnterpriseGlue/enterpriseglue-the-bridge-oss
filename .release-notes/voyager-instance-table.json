@@ -1,0 +1,58 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "voyager-instance-table",
+  "type": "fix",
+  "scope": "voyager",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "operators",
+    "developers"
+  ],
+  "summary": "Keep Voyager process instances on one line and make long names and identifiers easier to read.",
+  "userImpact": [
+    "Process instances use evenly spaced rows with subtle dividers. Hover over a shortened name or focus it with the keyboard to read the full name.",
+    "Instance and parent identifiers stay on one line and copy in full. Narrow screens can scroll the table horizontally."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [],
+  "documentation": [
+    "docs/development/mission-control-engine-selection.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "EnterpriseGlue",
+    "pages": [],
+    "reason": "The table layout preserves the existing process instance workflow, filters, actions and navigation."
+  },
+  "knownLimitations": [],
+  "rollback": [
+    "Restore the previous frontend build. No data or configuration changes are required."
+  ],
+  "validation": [
+    "Check full identifier copying, process and parent navigation, sorting and filtering.",
+    "Verify compact rows, keyboard access to long names and horizontal scrolling across browser widths."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.30.1",
+      "newVersion": "0.30.2",
+      "impact": "patch"
+    }
+  ]
+}
