@@ -87,6 +87,13 @@ isolation still require their own gates. Failure blocks candidate qualification.
 
 ## Browser coverage
 
+The process paging test in `test/e2e/mission-control-process-paging.spec.ts`
+clicks the first row's checkbox label directly. Keep this first click in the
+WebKit check. Hovering the row in advance can hide a lost click when React
+replaces the label between pointer press and release. The process table keeps
+the selection column's renderers at module scope and reads the current page's
+selection from a table-local context.
+
 The process-instance smoke test deliberately removes the persisted
 `engine-selector` value before navigating directly to a detail URL. It then
 requires successful responses for the accessible-engine inventory, historic

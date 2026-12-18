@@ -39,6 +39,65 @@ interface ProcessesDataTableProps {
   engineId?: string | null
 }
 
+type ProcessSelection = Pick<ProcessesDataTableProps, "selectedMap" | "setSelectedMap">
+const SelectionContext = React.createContext<ProcessSelection | null>(null)
+
+function useProcessSelection() {
+  const selection = React.useContext(SelectionContext)
+  if (!selection) throw new Error("Process selection requires a process table")
+  return selection
+}
+
+// TanStack renders these functions as React components. Keep their identities
+// stable so a hover update cannot replace the label between mouse down and up.
+const selectionColumn: ColumnDef<ProcInst> = {
+  id: "select",
+  header: function SelectPage({ table }) {
+    const { selectedMap, setSelectedMap } = useProcessSelection()
+    const data = table.options.data
+    return (
+      <div style={{ display: "flex", alignItems: "center", height: "100%" }}>
+        <Checkbox
+          id="select-all"
+          labelText="Select all instances on this page"
+          hideLabel
+          checked={data.length > 0 && data.every(row => selectedMap[row.id])}
+          indeterminate={data.some(row => selectedMap[row.id]) && data.some(row => !selectedMap[row.id])}
+          onChange={(_, { checked }) => {
+            const next = { ...selectedMap }
+            table.getRowModel().rows.forEach((row) => {
+              next[row.original.id] = !!checked
+            })
+            setSelectedMap(next)
+          }}
+          style={{ margin: 0, transform: "scale(0.75)" }}
+        />
+      </div>
+    )
+  },
+  cell: function SelectInstance({ row }) {
+    const { selectedMap, setSelectedMap } = useProcessSelection()
+    const id = row.original.id
+    return (
+      <div style={{ display: "flex", alignItems: "center", height: "100%" }}>
+        <Checkbox
+          id={`select-${id}`}
+          labelText={`Select instance ${id}`}
+          hideLabel
+          checked={!!selectedMap[id]}
+          onChange={(_, { checked }) =>
+            setSelectedMap((prev) => ({ ...prev, [id]: !!checked }))
+          }
+          style={{ margin: 0, transform: "scale(0.75)" }}
+        />
+      </div>
+    )
+  },
+  enableSorting: false,
+  enableHiding: false,
+  size: 36,
+}
+
 export function ProcessesDataTable({
   data,
   onTerminate,
@@ -57,45 +116,7 @@ export function ProcessesDataTable({
   engineId,
 }: ProcessesDataTableProps) {
   const columns: ColumnDef<ProcInst>[] = [
-    {
-      id: "select",
-      header: ({ table }) => (
-        <div style={{ display: "flex", alignItems: "center", height: "100%" }}>
-          <Checkbox
-            id="select-all"
-            labelText="Select all instances on this page"
-            hideLabel
-            checked={data.length > 0 && data.every(row => selectedMap[row.id])}
-            indeterminate={data.some(row => selectedMap[row.id]) && data.some(row => !selectedMap[row.id])}
-            onChange={(_, { checked }) => {
-              const next: Record<string, boolean> = { ...selectedMap }
-              table.getRowModel().rows.forEach((row) => {
-                next[row.original.id] = !!checked
-              })
-              setSelectedMap(next)
-            }}
-            style={{ margin: 0, transform: "scale(0.75)" }}
-          />
-        </div>
-      ),
-      cell: ({ row }) => (
-        <div style={{ display: "flex", alignItems: "center", height: "100%" }}>
-          <Checkbox
-            id={`select-${row.original.id}`}
-            labelText={`Select instance ${row.original.id}`}
-            hideLabel
-            checked={!!selectedMap[row.original.id]}
-            onChange={(_, { checked }) =>
-              setSelectedMap((prev) => ({ ...prev, [row.original.id]: !!checked }))
-            }
-            style={{ margin: 0, transform: "scale(0.75)" }}
-          />
-        </div>
-      ),
-      enableSorting: false,
-      enableHiding: false,
-      size: 36,
-    },
+    selectionColumn,
     {
       id: "name",
       accessorFn: (row) => {
@@ -394,17 +415,20 @@ export function ProcessesDataTable({
     },
   ]
 
+  const selection = React.useMemo(() => ({ selectedMap, setSelectedMap }), [selectedMap, setSelectedMap])
   return (
-    <CompactDataTable
-      data={data}
-      columns={columns}
-      hoveredRowId={hoveredRowId}
-      onRowHover={setHoveredRowId}
-      getRowId={(row) => row.id}
-      enableSearch={searchValue !== undefined}
-      searchPlaceholder="Search by ID, name, parent, or business key..."
-      searchableColumns={["id", "name", "parent"]}
-      externalSearchValue={searchValue}
-    />
+    <SelectionContext.Provider value={selection}>
+      <CompactDataTable
+        data={data}
+        columns={columns}
+        hoveredRowId={hoveredRowId}
+        onRowHover={setHoveredRowId}
+        getRowId={(row) => row.id}
+        enableSearch={searchValue !== undefined}
+        searchPlaceholder="Search by ID, name, parent, or business key..."
+        searchableColumns={["id", "name", "parent"]}
+        externalSearchValue={searchValue}
+      />
+    </SelectionContext.Provider>
   )
 }
