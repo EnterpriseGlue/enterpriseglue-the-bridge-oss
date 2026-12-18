@@ -78,6 +78,50 @@ function LocationProbe() {
 }
 
 describe('ProcessesDataTable', () => {
+  it('preserves the checkbox and label through hover, selection and deselection', () => {
+    const data = [{ id: 'pi-1', state: 'ACTIVE' }, { id: 'pi-2', state: 'COMPLETED' }] satisfies ProcessesDataTableData;
+    function SelectableTable() {
+      const [hoveredRowId, setHoveredRowId] = React.useState<string | null>(null);
+      const [selectedMap, setSelectedMap] = React.useState<Record<string, boolean>>({});
+      return (
+        <ProcessesDataTable
+          data={data}
+          onActivate={vi.fn()} onSuspend={vi.fn()} onRetry={vi.fn()} onTerminate={vi.fn()}
+          hoveredRowId={hoveredRowId} setHoveredRowId={setHoveredRowId}
+          selectedMap={selectedMap} setSelectedMap={setSelectedMap} retryingMap={{}}
+        />
+      );
+    }
+    render(<MemoryRouter><SelectableTable /></MemoryRouter>);
+    const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select instance pi-1' });
+    const label = checkbox.labels![0];
+    const selectAll = screen.getByRole('checkbox', { name: 'Select all instances on this page' });
+    const row = checkbox.closest('tr')!;
+
+    fireEvent.mouseDown(label);
+    fireEvent.mouseEnter(row);
+    expect(checkbox).toBeInTheDocument();
+    expect(checkbox.labels![0]).toBe(label);
+    fireEvent.mouseUp(label);
+    fireEvent.click(label);
+    expect(checkbox).toBeChecked();
+    expect(selectAll).toBePartiallyChecked();
+
+    checkbox.focus();
+    fireEvent.mouseLeave(row);
+    fireEvent.click(checkbox);
+    expect(checkbox).not.toBeChecked();
+    expect(checkbox).toHaveFocus();
+    expect(selectAll).not.toBePartiallyChecked();
+
+    selectAll.focus();
+    fireEvent.click(selectAll);
+    expect(selectAll).toHaveFocus();
+    expect(selectAll).toBeChecked();
+    expect(checkbox).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select instance pi-2' })).toBeChecked();
+  });
+
   it.each(['empty response', 'unmatched search'])('keeps the table empty state for %s', (scenario) => {
     renderTable(scenario === 'unmatched search' ? 'no-matching-process' : '', scenario === 'empty response' ? [] : undefined);
 
