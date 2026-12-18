@@ -27,7 +27,10 @@ export class BackgroundTasks {
   }
 
   every(work: () => Promise<unknown>, ms: number): NodeJS.Timeout {
-    const timer = setInterval(() => this.run(work), ms);
+    return this.register(setInterval(() => this.run(work), ms));
+  }
+
+  register(timer: NodeJS.Timeout): NodeJS.Timeout {
     if (this.closed) clearInterval(timer);
     else this.timers.add(timer);
     return timer;

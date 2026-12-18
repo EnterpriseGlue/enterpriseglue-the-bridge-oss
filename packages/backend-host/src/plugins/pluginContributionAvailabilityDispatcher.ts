@@ -143,7 +143,7 @@ export class PluginContributionAvailabilityDispatcherV1 {
     backgroundTasks.run(() => this.runOnce().catch(() => {
       console.error('[Plugin availability] Initial refresh cycle failed');
     }));
-    this.timer = backgroundTasks.every(async () => {
+    const cycle = async () => {
       if (this.running) return;
       this.running = true;
       await this.runOnce()
@@ -153,7 +153,8 @@ export class PluginContributionAvailabilityDispatcherV1 {
         .finally(() => {
           this.running = false;
         });
-    }, this.intervalMs);
+    };
+    this.timer = backgroundTasks.register(setInterval(() => backgroundTasks.run(cycle), this.intervalMs));
     this.timer.unref();
   }
 

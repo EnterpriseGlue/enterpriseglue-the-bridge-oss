@@ -106,7 +106,7 @@ export class PluginEngineEventPollerV1 {
 
   start(): void {
     if (this.timer) return;
-    this.timer = backgroundTasks.every(async () => {
+    const cycle = async () => {
       if (this.running) return;
       this.running = true;
       await this.runOnce()
@@ -123,7 +123,8 @@ export class PluginEngineEventPollerV1 {
         .finally(() => {
           this.running = false;
         });
-    }, this.intervalMs);
+    };
+    this.timer = backgroundTasks.register(setInterval(() => backgroundTasks.run(cycle), this.intervalMs));
     this.timer.unref();
   }
 
