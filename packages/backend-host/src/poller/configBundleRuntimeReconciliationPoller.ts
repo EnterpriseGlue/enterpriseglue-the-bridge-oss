@@ -1,3 +1,4 @@
+import { backgroundTasks } from '../backgroundTasks.js';
 import { configBundleRuntimeReconciliationTaskService } from '@enterpriseglue/shared/services/platform-admin/ConfigBundleRuntimeReconciliationTaskService.js';
 import { logger } from '@enterpriseglue/shared/utils/logger.js';
 
@@ -48,13 +49,13 @@ export async function startConfigBundleRuntimeReconciliationPollerIfEnabled(opti
       running = false;
     }
   };
-  timer = setInterval(() => { void tick(); }, intervalMs);
-  if (runOnStart) void tick();
+  timer = backgroundTasks.every(tick, intervalMs);
+  if (runOnStart) backgroundTasks.run(tick);
   return timer;
 }
 
 export function stopConfigBundleRuntimeReconciliationPoller() {
-  if (timer) clearInterval(timer);
+  if (timer) backgroundTasks.cancel(timer);
   timer = null;
   running = false;
 }

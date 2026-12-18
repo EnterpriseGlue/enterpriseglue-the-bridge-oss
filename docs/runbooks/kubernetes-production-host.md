@@ -104,3 +104,19 @@ The workflow runs through the `plugin-toolchain-production` environment, verifie
 GitHub release resolve to `source_ref`, compares any existing immutable chart payload with the
 source-built archive, signs the exact digest, and uploads the receipt. It must not replace a chart,
 move a tag, rebuild application images, or publish from an untagged commit.
+
+## Stopping an API or worker process
+
+Allow at least 30 seconds for termination after any pre-stop hook has finished.
+On SIGTERM or SIGINT the host closes its HTTP listener and prevents the
+background pollers and plugin dispatchers from starting new cycles. It waits
+for current HTTP responses and tracked cycles before closing the database
+pools. Repeated signals do not restart the deadline. If shutdown takes more
+than 25 seconds, or a tracked task or teardown fails unexpectedly, the process
+exits with a failure status.
+
+A clean exit covers that process only. Reconcile external writes and outstanding
+deliveries with their original records before stopping shared dependencies.
+Follow the [release effect settlement protocol](release-effect-settlement.md)
+for release retirement. A process exit cannot authorize release retirement,
+database shutdown or discarding an outstanding operation.

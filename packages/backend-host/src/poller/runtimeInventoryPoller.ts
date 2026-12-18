@@ -1,3 +1,4 @@
+import { backgroundTasks } from '../backgroundTasks.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { Engine } from '@enterpriseglue/shared/infrastructure/persistence/entities/Engine.js';
 import { engineMetadataReconciliationService } from '@enterpriseglue/shared/services/platform-admin/EngineMetadataReconciliationService.js';
@@ -116,13 +117,13 @@ export async function startRuntimeInventoryPollerIfEnabled(options: RuntimeInven
     }
   };
 
-  timer = setInterval(() => { void tick(); }, intervalMs);
-  if (runOnStart) void tick();
+  timer = backgroundTasks.every(tick, intervalMs);
+  if (runOnStart) backgroundTasks.run(tick);
   return timer;
 }
 
 export function stopRuntimeInventoryPoller() {
-  if (timer) clearInterval(timer);
+  if (timer) backgroundTasks.cancel(timer);
   timer = null;
   running = false;
 }
