@@ -33,8 +33,24 @@ const r = Router();
 // Apply auth middleware only to /mission-control-api routes (not globally)
 r.use('/mission-control-api', requireAuth);
 
+// HTTP query values are strings. Parse known scalar filters before applying
+// the shared contract. Boolean('false') would silently invert the filter.
+const jobFilters = z.preprocess(value => {
+  const query = { ...(value as Record<string, unknown>) }
+  for (const key of ['firstResult', 'maxResults']) {
+    if (typeof query[key] === 'string' && /^\d+$/.test(query[key])) query[key] = Number(query[key])
+  }
+  for (const key of ['timers', 'noRetriesLeft', 'suspended', 'withException', 'active', 'withRetriesLeft']) {
+    if (query[key] === 'true' || query[key] === 'false') query[key] = query[key] === 'true'
+  }
+  return query
+}, JobQueryParams.partial().extend({
+  firstResult: z.number().int().min(0).optional(),
+  maxResults: z.number().int().min(1).max(1000).optional(),
+}))
+
 // Query jobs
-r.get('/mission-control-api/jobs', requireRuntimeCollectionAction('engine.runtime.jobs.read', { resourceKind: 'process_definition' }), validateQuery(JobQueryParams.partial()), asyncHandler(async (req: Request, res: Response) => {
+r.get('/mission-control-api/jobs', requireRuntimeCollectionAction('engine.runtime.jobs.read', { resourceKind: 'process_definition' }), validateQuery(jobFilters), asyncHandler(async (req: Request, res: Response) => {
   const engineId = (req as any).engineId as string;
   const keys = req.authorizedRuntimeResourceKeys;
   const scopes = req.authorizedRuntimeResourceScopes;

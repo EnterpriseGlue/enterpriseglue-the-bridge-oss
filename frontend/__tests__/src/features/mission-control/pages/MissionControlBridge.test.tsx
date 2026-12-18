@@ -48,6 +48,17 @@ describe('MissionControlBridge', () => {
     };
   });
 
+  it('only shows cleanup when both permissions belong to the same engine', () => {
+    authState.permissions.engines.push({ resourceId: 'engine-2', permissions: ['engine:edit'] })
+    const view = render(<MemoryRouter><MissionControlBridge /></MemoryRouter>)
+    expect(screen.queryByText('History cleanup')).toBeNull()
+    expect(screen.queryByText('Monitoring')).toBeNull()
+    authState.permissions.engines[0].permissions.push('engine:edit')
+    view.rerender(<MemoryRouter><MissionControlBridge /></MemoryRouter>)
+    expect(screen.getByText('History cleanup')).toBeInTheDocument()
+    expect(screen.getByText('Monitoring')).toBeInTheDocument()
+  })
+
   it('renders mission control tiles', () => {
     render(
       <MemoryRouter initialEntries={['/mission-control']}>
@@ -57,6 +68,7 @@ describe('MissionControlBridge', () => {
 
     expect(screen.getByText('Mission Control')).toBeInTheDocument();
     expect(screen.getByText('Processes')).toBeInTheDocument();
+    expect(screen.getByText('Jobs')).toBeInTheDocument();
     expect(screen.getByText('Batches')).toBeInTheDocument();
     expect(screen.getByText('Decisions')).toBeInTheDocument();
     expect(screen.queryByText('Migrations')).toBeNull();

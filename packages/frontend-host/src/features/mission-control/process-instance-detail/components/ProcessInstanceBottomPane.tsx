@@ -1,4 +1,5 @@
 import React from 'react'
+import { ContextJobs } from '../../jobs/ContextJobs'
 import { SplitPane, Pane } from 'react-split-pane'
 import { Button } from '@carbon/react'
 import styles from '../styles/InstanceDetail.module.css'
@@ -209,6 +210,7 @@ export function ProcessInstanceBottomPane({
       )}
       
 
+      <ContextJobs engineId={engineRef} instance={instanceId} hidden={isModMode}>
       <div style={{ flex: 1, position: 'relative', minHeight: 0 }}>
         <SplitPane
           direction="horizontal"
@@ -225,6 +227,7 @@ export function ProcessInstanceBottomPane({
           </Pane>
         </SplitPane>
       </div>
+      </ContextJobs>
     </div>
   )
 }

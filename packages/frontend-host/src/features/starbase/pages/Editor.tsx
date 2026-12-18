@@ -113,7 +113,7 @@ export default function Editor() {
   const location = useLocation() as { state?: any; search: string; pathname: string }
   const { notify } = useToast()
   const { user, hasProjectPermission, isLoading: authIsLoading, permissions, sessionRevision } = useAuth()
-  const showAccessDiagnostics = getTenancyCapabilities().mode !== 'pooled' || user?.platformRole === 'admin'
+  const showAccessDiagnostics = getTenancyCapabilities().mode !== 'pooled' || user?.accountAccess?.platformAdministrator === true
   const editAccessUnavailable = showAccessDiagnostics
     ? `Missing permission ${ProjectPermission.FILES_EDIT}`
     : 'Ask a project owner for access to edit this diagram.'

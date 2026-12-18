@@ -13,7 +13,7 @@ import { requireCloudAccountOrTenantAuth } from '@enterpriseglue/shared/middlewa
 import { asyncHandler, Errors } from '@enterpriseglue/shared/middleware/errorHandler.js';
 import { buildUserCapabilities } from '@enterpriseglue/shared/services/capabilities.js';
 import { config, shouldUseSecureCookies } from '@enterpriseglue/shared/config/index.js';
-import { createAuthenticatedSessionContext } from '@enterpriseglue/shared/utils/session-identity.js';
+import { createAuthenticatedSessionContext, sessionAccountFields } from '@enterpriseglue/shared/utils/session-identity.js';
 import { claimActivePlatformAdministratorMembership, getActivePlatformAdministratorUserIds } from '@enterpriseglue/shared/services/platform-admin/PlatformAdministratorMembershipService.js';
 import { authzGroupService } from '@enterpriseglue/shared/services/platform-admin/AuthzGroupService.js';
 import { authSessionService, type IssuedAuthSession } from '@enterpriseglue/shared/services/AuthSessionService.js';
@@ -293,7 +293,7 @@ async function authenticateLocal(req: Request, res: Response, recovery: boolean)
       email: user.email,
       firstName: user.firstName,
       lastName: user.lastName,
-      platformRole: platformAdministratorUserIds.has(user.id) ? 'admin' : 'user',
+      ...sessionAccountFields(platformAdministratorUserIds.has(user.id)),
       mustResetPassword: Boolean(user.mustResetPassword),
       capabilities,
       isEmailVerified,

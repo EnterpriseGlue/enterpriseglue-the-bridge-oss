@@ -17,7 +17,7 @@ import { generateId, unixTimestamp } from '@enterpriseglue/shared/utils/id.js';
 import { authzGroupService } from '@enterpriseglue/shared/services/platform-admin/AuthzGroupService.js';
 import { permissionService } from '@enterpriseglue/shared/services/platform-admin/permissions.js';
 import { OSS_DEFAULT_TENANT_ID } from '@enterpriseglue/shared/authz/tenant-scope.js';
-import { Brackets } from 'typeorm';
+import { Brackets, In } from 'typeorm';
 
 type SeedUser = {
   id: string;
@@ -257,7 +257,7 @@ export async function cleanupSeededData(
   const groupMembershipRepo = dataSource.getRepository(AuthzGroupMembership);
 
   if (userIds.length > 0) {
-    await refreshTokenRepo.delete({ userId: userIds as any });
+    await refreshTokenRepo.delete({ userId: In(userIds) });
     await auditLogRepo.createQueryBuilder()
       .delete()
       .where('userId IN (:...userIds)', { userIds })
@@ -288,9 +288,9 @@ export async function cleanupSeededData(
   }
 
   if (userIds.length > 0) {
-    await roleAssignmentRepo.delete({ principalType: 'user', principalId: userIds as any });
-    await groupMembershipRepo.delete({ userId: userIds as any });
-    await userRepo.delete({ id: userIds as any });
+    await roleAssignmentRepo.delete({ principalType: 'user', principalId: In(userIds) });
+    await groupMembershipRepo.delete({ userId: In(userIds) });
+    await userRepo.delete({ id: In(userIds) });
   }
 
   await dataSource.getRepository(Engine).delete({ name: `${prefix}-engine` } as any);
@@ -321,8 +321,8 @@ export async function cleanupEngines(engineIds: string[]) {
   const dataSource = await getDataSource();
   const engineRepo = dataSource.getRepository(Engine);
   if (engineIds.length > 0) {
-    await dataSource.getRepository(RbacRoleAssignment).delete({ scopeType: 'engine', scopeId: engineIds as any });
-    await engineRepo.delete({ id: engineIds as any });
+    await dataSource.getRepository(RbacRoleAssignment).delete({ scopeType: 'engine', scopeId: In(engineIds) });
+    await engineRepo.delete({ id: In(engineIds) });
   }
 }
 

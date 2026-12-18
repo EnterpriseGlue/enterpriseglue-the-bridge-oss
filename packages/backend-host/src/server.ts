@@ -7,6 +7,7 @@ import { bootstrapAdmin, bootstrapDefaultEmailConfig } from '@enterpriseglue/sha
 import { requireAuth } from '@enterpriseglue/shared/middleware/auth.js';
 import { requirePlatformAdmin } from '@enterpriseglue/shared/middleware/platformAuth.js';
 import { requireAction, requireCompositeAction } from '@enterpriseglue/shared/middleware/requireAction.js';
+import { startMonitoring } from './poller/monitoring.js';
 import { startBatchPollerIfActive } from './poller/batchPoller.js';
 import { startSsoDiagnosticsPollerIfEnabled } from './poller/ssoDiagnosticsPoller.js';
 import { startRuntimeInventoryPollerIfEnabled } from './poller/runtimeInventoryPoller.js';
@@ -157,6 +158,7 @@ export async function startServer() {
 
   // Start background pollers
   if (runsWorkers) {
+    startMonitoring();
     void startBatchPollerIfActive();
     void startSsoDiagnosticsPollerIfEnabled();
     void startRuntimeInventoryPollerIfEnabled();

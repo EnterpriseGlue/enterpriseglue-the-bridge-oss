@@ -7,6 +7,12 @@ registration.
 Audience: Platform developers, API integrators, identity engineers, and
 operators automating EnterpriseGlue.
 
+## Authenticated account state
+
+The browser profile returned by login, onboarding and `/api/auth/me` includes the optional `accountAccess` object. The server derives `platformAdministrator` from active platform administrator membership. Only a verified cloud account session using an email link can report `passkeyEnrollment` on the profile read. The account must meet the verification and password requirements and have no platform administrator membership.
+
+An absent object provides no proof of administrator status or enrollment eligibility. The browser then performs the normal setup check when required. Existing `platformRole` and `capabilities` fields remain available for older clients. Account state is for presentation and setup checks. Each operation still requires its own server authorization.
+
 ## Independent Control Axes
 
 EnterpriseGlue intentionally keeps these concerns separate:

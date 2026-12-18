@@ -1,11 +1,13 @@
 import React from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { Sidebar, Menu, MenuItem } from 'react-pro-sidebar'
+import { Sidebar, Menu, MenuItem, SubMenu } from 'react-pro-sidebar'
 import {
   DecisionTree,
   DecisionNode,
+  Activity,
   BatchJob,
+  Time,
   Reset,
   PlayFilled,
   PauseFilled,
@@ -30,6 +32,7 @@ import {
   hasMissionControlSectionAccess,
   hasMissionControlUiAccess,
   MISSION_CONTROL_BATCHES_ENGINE_PERMISSIONS,
+  MISSION_CONTROL_CLEANUP_ENGINE_PERMISSIONS,
   MISSION_CONTROL_DECISIONS_ENGINE_PERMISSIONS,
   MISSION_CONTROL_PROCESSES_ENGINE_PERMISSIONS,
 } from '../../../shared/auth/permissions'
@@ -78,6 +81,7 @@ export default function ProSidebar() {
   const canViewProcessesMenu = hasMissionControlSectionAccess(permissions, user, MISSION_CONTROL_PROCESSES_ENGINE_PERMISSIONS)
   const canViewDecisionsMenu = hasMissionControlSectionAccess(permissions, user, MISSION_CONTROL_DECISIONS_ENGINE_PERMISSIONS)
   const canViewBatchesMenu = hasMissionControlSectionAccess(permissions, user, MISSION_CONTROL_BATCHES_ENGINE_PERMISSIONS)
+  const canViewCleanup = hasMissionControlSectionAccess(permissions, user, MISSION_CONTROL_CLEANUP_ENGINE_PERMISSIONS)
   const isMultiTenant = isMultiTenantEnabled()
 
   const tenantSlugMatch = pathname.match(/^\/t\/([^/]+)(?:\/|$)/)
@@ -154,11 +158,9 @@ export default function ProSidebar() {
   const inMissionControl = effectivePathname.startsWith('/mission-control')
   const onProcessesPage = effectivePathname.startsWith('/mission-control/processes')
   const onDecisionsPage = effectivePathname.startsWith('/mission-control/decisions')
-  const onBatchesPage = effectivePathname.startsWith('/mission-control/batches')
   // Overview pages (filters should only be visible here, not on detail routes)
   const onProcessesOverviewPage = effectivePathname === '/mission-control/processes'
   const onDecisionsOverviewPage = effectivePathname === '/mission-control/decisions'
-  const onBatchesOverviewPage = effectivePathname === '/mission-control/batches'
 
   // Keep Mission Control navigation discoverable as a compact icon rail at
   // phone, tablet, and 200%-zoom-equivalent widths. A permanently expanded
@@ -440,6 +442,17 @@ export default function ProSidebar() {
             Decisions
           </MenuItem>
         )}
+        {(canViewCleanup || canViewBatchesMenu) && <SubMenu label="Operations" defaultOpen icon={<Activity size={16} />}>
+        {canViewCleanup && <MenuItem
+          icon={<Activity size={16} />}
+          active={effectivePathname === '/mission-control/monitoring'}
+          onClick={() => navigate(toTenantPath('/mission-control/monitoring'))}
+          title="Monitoring">Monitoring</MenuItem>}
+        {canViewBatchesMenu && <MenuItem
+          icon={<Activity size={16} />}
+          active={effectivePathname === '/mission-control/jobs'}
+          onClick={() => navigate(toTenantPath('/mission-control/jobs'))}
+          title="Jobs">Jobs</MenuItem>}
         {isBatchesEnabled && canViewBatchesMenu && (
           <MenuItem
             icon={<BatchJob size={effectiveCollapsed ? 20 : 16} style={getNeonIconStyle('green')} />}
@@ -450,6 +463,17 @@ export default function ProSidebar() {
             Batches
           </MenuItem>
         )}
+        {canViewCleanup && (
+          <MenuItem
+            icon={<Time size={effectiveCollapsed ? 20 : 16} />}
+            active={effectivePathname === '/mission-control/history-cleanup'}
+            onClick={() => navigate(toTenantPath('/mission-control/history-cleanup'))}
+            title="History cleanup"
+          >
+            History cleanup
+          </MenuItem>
+        )}
+        </SubMenu>}
         {missionControlPluginNavItems.map((item) => {
           const Icon = item.icon ?? Chat
           return (
@@ -844,47 +868,6 @@ export default function ProSidebar() {
                 />
               ))}
             </div>
-          </div>
-        </div>
-        </>
-      )}
-
-      {/* Divider and Filter Section - only visible on Batches overview page when sidebar is expanded */}
-      {onBatchesOverviewPage && !effectiveCollapsed && (
-        <>
-        {/* Carbon side-nav style divider */}
-        <div
-          className="cds--side-nav__divider"
-          style={{ margin: '12px 12px' }}
-        />
-        <div style={{ 
-          padding: '0 12px 12px 12px',
-          backgroundColor: 'var(--cds-background)',
-        }}>
-          {/* Section header */}
-          <div style={{ 
-            display: 'flex', 
-            alignItems: 'center', 
-            justifyContent: 'space-between',
-            padding: '12px 0 8px 0',
-          }}>
-            <span style={{ 
-              fontSize: '12px', 
-              fontWeight: 600, 
-              color: 'var(--cds-text-secondary)',
-              textTransform: 'uppercase',
-              letterSpacing: '0.32px',
-            }}>
-              Filters
-            </span>
-          </div>
-
-          {/* Engine Dropdown */}
-          <div style={{ marginBottom: '12px' }}>
-            <span style={{ fontSize: '12px', color: 'var(--cds-text-secondary)', display: 'block', marginBottom: '4px' }}>
-              Engine
-            </span>
-            <EngineSelector enabled={engineContextAvailable} size="sm" label="" style={{ width: '100%' }} />
           </div>
         </div>
         </>

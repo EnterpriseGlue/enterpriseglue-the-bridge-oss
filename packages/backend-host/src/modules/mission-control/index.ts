@@ -13,3 +13,4 @@ export * from './engines/index.js';
 
 // Shared routes
 export * from './shared/index.js';
+export { default as monitoringRoute } from './monitoring/routes.js';

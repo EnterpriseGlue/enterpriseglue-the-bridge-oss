@@ -4,6 +4,7 @@ import { Engine } from '@enterpriseglue/shared/db/entities/Engine.js';
 import { fetch } from 'undici';
 import { logAudit } from '@enterpriseglue/shared/services/audit.js';
 import {
+  getBatchStatistics, postJobRetriesAsync,
   camundaGet,
   camundaGetWithConnection,
   camundaPost,
@@ -65,6 +66,23 @@ describe('bpmn-engine-client', () => {
       },
     });
   });
+
+  it('uses the filtered statistics collection and selects only the requested batch', async () => {
+    const rows = [{ id: 'foreign', completedJobs: 10 }, { id: 'our-id', remainingJobs: 4 }]
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json(rows) as any)
+    await expect(getBatchStatistics('engine-1', 'our-id')).resolves.toEqual(rows[1])
+    expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain('/batch/statistics?batchId=our-id')
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json([rows[0]]) as any)
+    await expect(getBatchStatistics('engine-1', 'our-id')).resolves.toBeNull()
+  })
+
+  it('requests a retry batch through the engine job collection', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ id: 'retry-1' }) as any)
+    await expect(postJobRetriesAsync('engine-1', { jobIds: ['failed'], retries: 1 })).resolves.toMatchObject({ id: 'retry-1' })
+    const [url, init] = vi.mocked(fetch).mock.calls[0]
+    expect(String(url)).toMatch(/\/job\/retries$/)
+    expect(init?.method).toBe('POST')
+  })
 
   it.each([200, 201, 202])('does not acknowledge deployment deletion from HTTP %s', async status => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response('{"private":"engine-detail"}', { status, headers: { 'content-type': 'application/json' } }) as any);

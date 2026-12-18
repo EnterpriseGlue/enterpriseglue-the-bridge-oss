@@ -1,4 +1,5 @@
 import React from 'react'
+import { ContextJobs } from '../jobs/ContextJobs'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { useTenantNavigate } from '../../../shared/hooks/useTenantNavigate'
 import { sanitizePathParam } from '../../../shared/utils/sanitize'
@@ -1188,6 +1189,7 @@ export default function ProcessesOverviewPage() {
         <RuntimeCollectionEmptyState kind="process_definitions" style={{ margin: 'var(--spacing-3) var(--spacing-5) 0' }} />
       )}
 
+      <ContextJobs engineId={selectedEngineId} version={selectedVersion != null ? defIdForVersion : undefined}>
       {/* SplitPane wrapper - needed because react-split-pane uses absolute positioning */}
       <div style={{ flex: 1, position: 'relative', minHeight: 0 }}>
         <SplitPane
@@ -1495,6 +1497,7 @@ export default function ProcessesOverviewPage() {
         </Pane>
       </SplitPane>
       </div>
+      </ContextJobs>
 
       {/* Modals */}
       <InstanceDetailsModal

@@ -156,7 +156,10 @@ describe('auth login routes', () => {
       .send({ email: 'break-glass@example.com', password: 'Password123!' });
 
     expect(response.status).toBe(200);
-    expect(response.body.user).toMatchObject({ id: 'break-glass-1', platformRole: 'admin' });
+    expect(response.body.user).toMatchObject({
+      id: 'break-glass-1', platformRole: 'admin',
+      accountAccess: { platformAdministrator: true, passkeyEnrollment: false },
+    });
     expect(response.body.user.session).toEqual({
       principal: { type: 'user', id: 'break-glass-1' },
       tenant: { id: 'tenant-default' },

@@ -118,6 +118,7 @@ describe('GET /api/auth/me', () => {
       const response = await request(app).get('/api/auth/me').set('test-method',method);
       expect(response.status).toBe(200);
       expect(response.body.capabilities.canEnrollPasskey).toBe(eligible);
+      expect(response.body.accountAccess.passkeyEnrollment).toBe(eligible);
     });
 
   it('returns branding settings', async () => {

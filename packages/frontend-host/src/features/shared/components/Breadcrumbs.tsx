@@ -39,6 +39,9 @@ export default function Breadcrumbs() {
     onInstanceDetail: effectivePathname.includes('/mission-control/processes/instances/'),
     onMigration: effectivePathname.includes('/mission-control/migration'),
     onBatches: effectivePathname.includes('/mission-control/batches'),
+    onJobs: effectivePathname.includes('/mission-control/jobs'),
+    onMonitoring: effectivePathname.includes('/mission-control/monitoring'),
+    onHistoryCleanup: effectivePathname.includes('/mission-control/history-cleanup'),
     onDecisions: effectivePathname.includes('/mission-control/decisions'),
     onDecisionHistoryDetail: effectivePathname.includes('/mission-control/decisions/instances/'),
     onEngines: effectivePathname.includes('/engines'),
@@ -205,6 +208,15 @@ export default function Breadcrumbs() {
         crumbs.push(<BreadcrumbLink key="proc" to={toTenantPath('/mission-control/processes')}>Processes</BreadcrumbLink>)
         crumbs.push(<BreadcrumbSeparator key="sep-mig" />)
         crumbs.push(<BreadcrumbText key="mig">Migration</BreadcrumbText>)
+      } else if (paths.onJobs) {
+        crumbs.push(<BreadcrumbSeparator key="sep-jobs" />)
+        crumbs.push(<BreadcrumbText key="jobs">Jobs</BreadcrumbText>)
+      } else if (paths.onMonitoring) {
+        crumbs.push(<BreadcrumbSeparator key="sep-monitoring" />)
+        crumbs.push(<BreadcrumbText key="monitoring">Monitoring</BreadcrumbText>)
+      } else if (paths.onHistoryCleanup) {
+        crumbs.push(<BreadcrumbSeparator key="sep-cleanup" />)
+        crumbs.push(<BreadcrumbText key="cleanup">History cleanup</BreadcrumbText>)
       } else if (paths.onBatches) {
         crumbs.push(<BreadcrumbSeparator key="sep-batch" />)
         crumbs.push(<BreadcrumbText key="batch">Batches</BreadcrumbText>)

@@ -1,0 +1,86 @@
+.jobs-page, .eg-jobs { min-inline-size: 0; color: var(--cds-text-primary); overflow-wrap: anywhere; }
+.eg-jobs { container: jobs / inline-size; }
+.eg-jobs .workspace { padding: 1rem 0; }
+.eg-jobs .row, .eg-jobs .spread { display: flex; align-items: center; gap: .5rem; }
+.eg-jobs .spread { justify-content: space-between; }
+.eg-jobs .wrap { flex-wrap: wrap; }
+.eg-jobs .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+.eg-jobs .stat { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: 1rem; min-height: 4.5rem; border: 1px solid transparent; font-size: .875rem; font-weight: 600; }
+.eg-jobs .current { border-color: var(--cds-interactive); box-shadow: inset 0 -3px var(--cds-interactive); }
+.eg-jobs .stat-0 svg, .eg-jobs .stat-2 svg, .eg-jobs .activity svg[aria-label="Timer"] { color: var(--cds-link-primary); }
+.eg-jobs .stat-1 svg, .eg-jobs .failure svg { color: var(--cds-support-error); }
+.eg-jobs .stat-3 svg { color: var(--cds-support-info); }
+.eg-jobs .quantity { font-size: 1.75rem; font-weight: 400; }
+.eg-jobs .split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+.eg-jobs .has-panel { grid-template-columns: minmax(0, 1fr) clamp(22rem, 32%, 27rem); }
+.eg-jobs .results, .eg-jobs .aside { min-width: 0; background: var(--cds-layer-01); }
+.eg-jobs .toolbar { gap: 0; }
+.eg-jobs .toolbar .cds--search { flex: 1 1 11rem; }
+.eg-jobs .toolbar .cds--dropdown__wrapper { width: 10rem; }
+.eg-jobs .toolbar .cds--btn, .eg-jobs .aside .cds--btn--icon-only { color: var(--cds-text-primary); }
+.eg-jobs .chips { padding: .5rem 1rem; overflow-wrap: anywhere; }
+.eg-jobs .batch { background: var(--cds-interactive); color: var(--cds-text-on-color); padding: .25rem .5rem .25rem 1rem; font-size: .875rem; flex-wrap: wrap; }
+.eg-jobs .batch button { color: var(--cds-text-on-color); }
+.eg-jobs .batch button:hover { background: var(--cds-button-primary-hover); }
+.eg-jobs .job-table { overflow-x: auto; }
+.eg-jobs .cds--data-table tbody tr { cursor: pointer; }
+.eg-jobs .cds--data-table th { white-space: nowrap; overflow-wrap: normal; }
+.eg-jobs .activity .secondary { display: grid; }
+.eg-jobs .activity .secondary > span { display: block; max-width: 13rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.eg-jobs aside .cds--link, .eg-jobs aside code { overflow-wrap: anywhere; }
+.eg-jobs .detail-list .cds--link { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.eg-jobs .cds--data-table td { height: 3.875rem; padding-block: .5rem; overflow-wrap: anywhere; }
+.eg-jobs .cds--data-table .examined td { background: var(--cds-highlight); }
+.eg-jobs .examined td:first-child { box-shadow: inset 3px 0 var(--cds-interactive); }
+.eg-jobs .cds--data-table td:last-child, .eg-jobs .cds--data-table th:last-child { width: 2rem; padding-inline: .25rem .75rem; }
+.eg-jobs .cds--data-table .cds--tag { white-space: nowrap; }
+.eg-jobs td .cds--link { font-weight: 600; overflow-wrap: anywhere; }
+.eg-jobs .secondary, .eg-jobs .meta, .eg-jobs .eyebrow, .eg-jobs .caption { color: var(--cds-text-secondary); font-size: .75rem; line-height: 1rem; }
+.eg-jobs .secondary { display: block; margin-top: .125rem; }
+.eg-jobs .activity { min-inline-size: 9rem; }
+.eg-jobs .activity > div { min-width: 0; }
+.eg-jobs .activity svg { flex-shrink: 0; }
+.eg-jobs .caption { margin-top: .75rem; }
+.eg-jobs .aside { background: var(--cds-background); align-self: stretch; }
+.eg-jobs aside { display: flex; flex-direction: column; gap: .875rem; padding: 1rem 1.25rem; min-height: 100%; }
+.eg-jobs aside h2 { font-size: 1.25rem; line-height: 1.75rem; margin-block: -.5rem; }
+.eg-jobs .foot { margin-top: auto; }
+.eg-jobs .foot .cds--menu-button__trigger { min-inline-size: 8.75rem; padding-inline-end: 2.75rem; }
+.eg-jobs .detail-list { margin: 0; table-layout: fixed; overflow-wrap: anywhere; }
+.eg-jobs .detail-list .cds--structured-list-td:first-child { color: var(--cds-text-secondary); width: 38%; }
+.eg-jobs .detail-list .cds--structured-list-td { padding: .375rem .25rem .375rem 0; }
+.eg-jobs .failure { background: var(--cds-notification-background-error, #fff1f1); border-inline-start: 3px solid var(--cds-support-error); padding: .75rem; font-size: .875rem; }
+.eg-jobs .failure p, .eg-jobs .muted { font-size: .875rem; color: var(--cds-text-secondary); margin: .5rem 0; }
+.eg-jobs .contextbar { margin-bottom: 1rem; }
+.eg-jobs .version { flex-wrap: wrap; max-width: 100%; }
+.eg-jobs .version .cds--dropdown__wrapper { width: min(20rem, 100%); }
+.eg-jobs .empty { padding: 2rem; display: grid; gap: 1rem; }
+.eg-jobs .cards { display: none; }
+.eg-jobs .cds--pagination { flex-wrap: wrap; justify-content: space-between; }
+.eg-jobs .cds--pagination__right { margin-inline-start: auto; }
+.eg-jobs .cds--inline-notification { margin-block: .5rem; max-inline-size: 100%; }
+.jobs-context { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.jobs-context > .cds--tab-content { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0; overflow: auto; }
+.jobs-context > .cds--tab-content[hidden] { display: none; }
+@container jobs (max-width: 44rem) {
+  .eg-jobs .job-table { display: none; }
+  .eg-jobs .cards { display: block; }
+  .eg-jobs .cards .cds--tile { border-bottom: 1px solid var(--cds-border-subtle); display: grid; gap: .75rem; }
+  .eg-jobs .metrics { grid-template-columns: repeat(2, 1fr); gap: .5rem; margin-bottom: 1rem; }
+  .eg-jobs .stat { min-height: 3rem; padding: .625rem .75rem; }
+  .eg-jobs .quantity { font-size: 1.25rem; }
+  .eg-jobs .toolbar .cds--search { flex-basis: 100%; }
+  .eg-jobs .toolbar .cds--dropdown__wrapper { flex: 1; min-width: 6rem; }
+  .eg-jobs .toolbar .cds--btn { padding-inline-start: .5rem; }
+}
+@media (max-width: 40rem) {
+  .jobs-page { padding: .875rem !important; }
+  .jobs-page .eg-page-header__actions, .jobs-page .eg-engine-context, .jobs-page .eg-engine-dropdown { width: 100%; min-width: 0; max-width: 100%; }
+  .jobs-page .eg-page-header { margin-bottom: .75rem !important; }
+  .eg-jobs .cds--tab-content, .eg-jobs .cds--tabs, .eg-jobs .cds--stack-vertical { min-width: 0; max-width: 100%; }
+  .eg-jobs .activity { min-inline-size: 0; }
+  .eg-jobs .activity .secondary > span { max-width: 9rem; }
+  .eg-jobs .spread > * { min-width: 0; }
+  .eg-jobs .cds--inline-notification__details { flex-wrap: wrap; }
+  .eg-jobs .cds--pagination { overflow: auto; }
+}

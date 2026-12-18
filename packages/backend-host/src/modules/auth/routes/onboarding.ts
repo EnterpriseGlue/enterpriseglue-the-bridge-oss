@@ -12,7 +12,7 @@ import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities
 import { buildUserCapabilities } from '@enterpriseglue/shared/services/capabilities.js';
 import { config, shouldUseSecureCookies } from '@enterpriseglue/shared/config/index.js';
 import { logAudit } from '@enterpriseglue/shared/services/audit.js';
-import { createAuthenticatedSessionContext } from '@enterpriseglue/shared/utils/session-identity.js';
+import { createAuthenticatedSessionContext, sessionAccountFields } from '@enterpriseglue/shared/utils/session-identity.js';
 import { getActivePlatformAdministratorUserIds } from '@enterpriseglue/shared/services/platform-admin/PlatformAdministratorMembershipService.js';
 import { authSessionService } from '@enterpriseglue/shared/services/AuthSessionService.js';
 import {
@@ -86,7 +86,7 @@ const completeOnboarding = asyncHandler(async (req, res) => {
   res.json(AuthenticatedSessionOnboardingResponseSchema.parse({
     user: {
       ...result.user,
-      platformRole: platformAdministratorUserIds.has(user.id) ? 'admin' : 'user',
+      ...sessionAccountFields(platformAdministratorUserIds.has(user.id)),
       capabilities,
       isEmailVerified: true,
       mustResetPassword: false,

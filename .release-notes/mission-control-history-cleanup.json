@@ -1,0 +1,114 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "mission-control-history-cleanup",
+  "type": "feature",
+  "scope": "mission-control",
+  "breaking": false,
+  "audiences": [
+    "administrators",
+    "operators",
+    "developers",
+    "security"
+  ],
+  "summary": "Monitor and manage process jobs, cleanup and batches on Camunda 7 and Operaton in Mission Control.",
+  "userImpact": [
+    "Review alerts and trends, investigate the affected target and acknowledge an occurrence without changing the engine.",
+    "Review eligible history, manage version-specific retention, inspect failures and request engine-wide cleanup.",
+    "Search engine batches across pages, recover large failure sets in a separate retry batch, review bulk changes and manage historic data separately from tracking records.",
+    "Investigate failed jobs, change scheduling, recover selected jobs and manage version-specific job definitions.",
+    "Apply a priority override to future jobs only on engines with the optional Run extension."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [
+    "The host worker checks active dedicated engines with engine-wide access every five minutes. Engine owners receive in-app reminders. Review connection scope before enabling workers.",
+    "The engine continues to own the cleanup window and retention settings. Review engine owner and delegate grants for cleanup, retry and retention.",
+    "For long-running job lock detection on Camunda Run 7.24 and Operaton Run 2.2, install the matching read-only job locks extension on each REST node with authentication and engine authorization enabled.",
+    "For future-only priority, build the matching Run extension and install it in configuration/userlib on all REST nodes. Protect the routes with engine authentication and authorization."
+  ],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "Add reviewed batch operations with engine inventory, recovery and history management.",
+      "Add scoped cleanup inspection, review, execution, retry and retention operations.",
+      "Expose optional accountAccess facts for administrator and passkey presentation on authenticated profiles.",
+      "Add paged process job, definition and history views with reviewed job changes.",
+      "Expose futureOnlyPriority on definition rows and accept non-cascading overrides when the engine confirms support.",
+      "Add dedicated-engine monitoring and scoped alert acknowledgement."
+    ]
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": [
+      "Store bounded observations in engine_health and record acknowledgements in audit_logs. No schema migration."
+    ]
+  },
+  "security": [
+    "Batch management requires a dedicated engine, engine-wide scope, reviewed targets and action permission. Skips protect seed and monitor jobs.",
+    "Require dedicated engine scope, action permissions and explicit confirmation for cleanup changes.",
+    "Apply runtime process scope and redact exception details in the Jobs workspace. Record reviewed job changes in the audit log.",
+    "Monitoring requires a dedicated engine in the active tenant. Missing data cannot clear alerts."
+  ],
+  "documentation": [
+    "docs/reference/mission-control-history-cleanup.md",
+    "docs/reference/access-governance-and-headless-api.md",
+    "docs/reference/mission-control-jobs.md",
+    "docs/reference/mission-control-batches.md",
+    "docs/reference/mission-control-monitoring.md"
+  ],
+  "customerDocumentation": {
+    "impact": "required",
+    "owner": "documentation-maintainers",
+    "pages": [
+      "mission-control-history-cleanup",
+      "mission-control-jobs",
+      "mission-control-batches",
+      "mission-control-monitoring"
+    ]
+  },
+  "knownLimitations": [
+    "A batch review covers up to 500 targets including related records. Batch history requires retained engine history. Unconfirmed submissions require operator reconciliation.",
+    "Complete cleanup estimates require at most 500 report rows per category. Job execution verification requires engine job history.",
+    "Case history is outside the reports and can still be removed by engine-wide cleanup.",
+    "Future-only job priority overrides require the optional priority extension on each Camunda Run or Operaton Run node. Stock engines still support explicit inclusion and reset.",
+    "Stock Run job responses omit lease details. Without the extension or equivalent native evidence, lock coverage is partial. Monitoring recommends actions and never executes them."
+  ],
+  "rollback": [
+    "Remove the job locks JAR and restart Run to disable the additional lease read. Existing locks remain unchanged.",
+    "Stop Monitoring before rollback. Keep the monitoring-v1 exclusion on engine health readers while those observation rows exist.",
+    "Disable writes and redeploy the previous compatible host. Deleted history requires recovery from an engine backup.",
+    "Remove the optional priority JAR and restart Run nodes. Removing the extension leaves existing overrides in place."
+  ],
+  "validation": [
+    "Verify reviewed operations, recovery of 501 failures, engine history and tracking on both engines. Test automatic execution on Camunda 7.24 and Operaton 2.1 and 2.2.",
+    "Test clearing and mandatory retention on disposable Camunda 7 and Operaton engines with PostgreSQL and Chromium.",
+    "Check keyboard navigation, reflow and browser diagnostics in Chromium, Firefox and WebKit.",
+    "Exercise job recovery, timers and suspension. Check priority overrides on both stock and extended engines, including existing jobs, new jobs and reset.",
+    "Check alert lifecycle, permissions, stale input and the built Carbon UI against Camunda 7.24 and Operaton 2.2.",
+    "Verify real executor lock acquisition, authorized visibility, alert timing and recovery on both extended Run engines and partial coverage on stock engines."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.31.4",
+      "newVersion": "0.32.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.29.0",
+      "newVersion": "0.30.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.38.0",
+      "newVersion": "0.39.0",
+      "impact": "minor"
+    }
+  ]
+}

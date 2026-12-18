@@ -248,7 +248,7 @@ export default function ProjectDetail() {
   const [query, setQuery] = React.useState('')
   const queryClient = useQueryClient()
   const { user, hasPlatformPermission, hasProjectPermission, permissions, sessionRevision } = useAuth()
-  const showAccessDiagnostics = getTenancyCapabilities().mode !== 'pooled' || user?.platformRole === 'admin'
+  const showAccessDiagnostics = getTenancyCapabilities().mode !== 'pooled' || user?.accountAccess?.platformAdministrator === true
   const describeRestrictedAccess = React.useCallback((diagnostic: string, message = 'Ask a project owner for access.') =>
     showAccessDiagnostics ? diagnostic : message, [showAccessDiagnostics])
   const uploadInputRef = React.useRef<HTMLInputElement | null>(null)

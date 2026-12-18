@@ -142,7 +142,7 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
             <Button type="submit" disabled={busy || (firstName === (user?.firstName || '') && lastName === (user?.lastName || ''))}>{busy ? 'Saving…' : 'Save profile'}</Button>
             {accountEntry() && user?.isEmailVerified === true && !user.session?.tenant?.id && <>
               <h2 className="cds--type-heading-compact-01">Sign-in methods</h2>
-              {presentation?.offerEnrollmentInSettings && user.capabilities?.canEnrollPasskey && <Suspense fallback={null}><EmailView settings /></Suspense>}
+              {presentation?.offerEnrollmentInSettings && user.accountAccess?.passkeyEnrollment === true && <Suspense fallback={null}><EmailView settings /></Suspense>}
               <AccountConnections key={user.id} disabled={busy || firstName !== (user.firstName || '') || lastName !== (user.lastName || '')}/>
             </>}
             {presentation && <Button type="button" onClick={() => window.location.assign(request ? '/documentation/access' : '/login')}>{request ? 'Continue reading' : 'Open EnterpriseGlue'}</Button>}

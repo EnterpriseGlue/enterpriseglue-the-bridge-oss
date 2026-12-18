@@ -58,6 +58,9 @@ export const EnginePermission = {
   PROCESS_START: 'engine:process:start',
   PROCESS_CANCEL: 'engine:process:cancel',
   PROCESS_MODIFY: 'engine:process:modify',
+  HISTORY_RUN: 'engine:history:run',
+  HISTORY_RETRY: 'engine:history:retry',
+  HISTORY_RETENTION: 'engine:history:retention',
   INSTANCE_VIEW: 'engine:instance:view',
   INSTANCE_DELETE: 'engine:instance:delete',
   INSTANCE_RETRY: 'engine:instance:retry',
@@ -185,6 +188,11 @@ export const MISSION_CONTROL_PROCESSES_ENGINE_PERMISSIONS = [
 
 export const MISSION_CONTROL_DECISIONS_ENGINE_PERMISSIONS = [
   EnginePermission.INSTANCE_VIEW,
+];
+
+export const MISSION_CONTROL_CLEANUP_ENGINE_PERMISSIONS = [
+  EnginePermission.INSTANCE_VIEW,
+  EnginePermission.ENGINE_EDIT,
 ];
 
 export const MISSION_CONTROL_BATCHES_ENGINE_PERMISSIONS = [
