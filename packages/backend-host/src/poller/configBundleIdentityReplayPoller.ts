@@ -1,3 +1,4 @@
+import { backgroundTasks } from '../backgroundTasks.js';
 import { configBundleIdentityReplayTaskService } from '@enterpriseglue/shared/services/platform-admin/ConfigBundleIdentityReplayTaskService.js';
 import { logger } from '@enterpriseglue/shared/utils/logger.js';
 
@@ -54,13 +55,13 @@ export async function startConfigBundleIdentityReplayPollerIfEnabled(options: Co
       running = false;
     }
   };
-  timer = setInterval(() => { void tick(); }, intervalMs);
-  if (runOnStart) void tick();
+  timer = backgroundTasks.every(tick, intervalMs);
+  if (runOnStart) backgroundTasks.run(tick);
   return timer;
 }
 
 export function stopConfigBundleIdentityReplayPoller() {
-  if (timer) clearInterval(timer);
+  if (timer) backgroundTasks.cancel(timer);
   timer = null;
   running = false;
 }

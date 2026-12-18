@@ -1,3 +1,4 @@
+import { backgroundTasks } from '../backgroundTasks.js';
 import { randomUUID } from 'node:crypto';
 
 import {
@@ -153,10 +154,10 @@ export class PluginEventDispatcherV1 {
 
   start(): void {
     if (this.timer) return;
-    this.timer = setInterval(() => {
+    this.timer = backgroundTasks.every(async () => {
       if (this.running) return;
       this.running = true;
-      this.runOnce()
+      await this.runOnce()
         .catch(() => {
           console.error('[Plugin event dispatcher] Delivery cycle failed');
         })
@@ -168,7 +169,7 @@ export class PluginEventDispatcherV1 {
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer);
+    if (this.timer) backgroundTasks.cancel(this.timer);
     this.timer = undefined;
   }
 

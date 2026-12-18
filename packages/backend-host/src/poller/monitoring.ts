@@ -1,3 +1,4 @@
+import { backgroundTasks } from '../backgroundTasks.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js'
 import { Engine } from '@enterpriseglue/shared/infrastructure/persistence/entities/Engine.js'
 import { Tenant } from '@enterpriseglue/shared/infrastructure/persistence/entities/Tenant.js'
@@ -35,6 +36,6 @@ export function startMonitoring() {
     catch { logger.warn('Monitoring worker could not enumerate active tenants') }
     finally { running = false }
   }
-  void tick()
-  return setInterval(tick,intervalMs).unref()
+  backgroundTasks.run(tick)
+  return backgroundTasks.every(tick, intervalMs).unref()
 }

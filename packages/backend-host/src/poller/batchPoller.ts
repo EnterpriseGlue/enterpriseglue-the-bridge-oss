@@ -1,3 +1,4 @@
+import { backgroundTasks } from '../backgroundTasks.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js'
 import { Batch } from '@enterpriseglue/shared/infrastructure/persistence/entities/Batch.js'
 import { In } from 'typeorm'
@@ -39,7 +40,7 @@ export async function startBatchPollerIfActive(intervalMs = Number(process.env.B
 export function startBatchPoller(intervalMs = Number(process.env.BATCH_POLL_INTERVAL_MS || 5000)) {
   if (timer) return timer
   if (!Number.isFinite(intervalMs) || intervalMs <= 0) return null
-  timer = setInterval(async () => {
+  timer = backgroundTasks.every(async () => {
     try {
       if (!hasActiveViewer()) {
         stopBatchPoller()
@@ -148,6 +149,6 @@ export function startBatchPoller(intervalMs = Number(process.env.BATCH_POLL_INTE
 }
 
 export function stopBatchPoller() {
-  if (timer) clearInterval(timer)
+  if (timer) backgroundTasks.cancel(timer)
   timer = null
 }
