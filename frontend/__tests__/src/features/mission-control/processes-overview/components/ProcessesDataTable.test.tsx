@@ -165,6 +165,25 @@ describe('ProcessesDataTable', () => {
     );
   });
 
+  it.each([
+    ['237fad73...024b01', '237fad73-8913-4b51-bf77-825dfc024b01'],
+    ['c5527e50...8110d7', 'c5527e50-1758-45af-9844-aa13978110d7'],
+  ])('uses the full identifier behind %s for filtering and navigation', (display, fullId) => {
+    renderTable(fullId, [{
+      id: '237fad73-8913-4b51-bf77-825dfc024b01',
+      superProcessInstanceId: 'c5527e50-1758-45af-9844-aa13978110d7',
+      processDefinitionKey: 'invoice-receipt',
+      state: 'ACTIVE',
+    }], undefined, 'engine-2');
+
+    const link = screen.getByRole('button', { name: display });
+    expect(link).toHaveAttribute('title', fullId);
+    fireEvent.click(link);
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      `/t/default/mission-control/processes/instances/${fullId}?engineId=engine-2`,
+    );
+  });
+
   it('renders duration using the shared execution-trail format', () => {
     renderTable('', [
       {

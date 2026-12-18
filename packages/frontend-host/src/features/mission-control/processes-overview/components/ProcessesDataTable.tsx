@@ -1,7 +1,6 @@
 import * as React from "react"
-import { ColumnDef } from "@tanstack/react-table"
-import { Checkbox } from "@carbon/react"
-import { Button } from "@carbon/react"
+import type { CellContext, ColumnDef } from "@tanstack/react-table"
+import { Button, Checkbox, Tooltip } from "@carbon/react"
 import {
   Pause,
   Play,
@@ -18,8 +17,50 @@ import { STATE_COLORS } from "../../../shared/components/viewer/viewerConstants"
 import { CopyableLink } from '../../shared/components/CopyableLink'
 import { formatDurationMs } from '../../process-instance-detail/components/activityDetailUtils'
 import type { ProcessInstance } from '@enterpriseglue/shared/schemas/mission-control/process.js'
+import styles from './ProcessesDataTable.module.css'
 
 type ProcInst = ProcessInstance
+
+function ProcessName({ name }: { name: string }) {
+  const container = React.useRef<HTMLSpanElement>(null)
+  const text = React.useRef<HTMLSpanElement>(null)
+  const [clipped, setClipped] = React.useState(false)
+
+  React.useLayoutEffect(() => {
+    const measure = () => {
+      const label = text.current
+      if (label) setClipped(label.scrollWidth > label.clientWidth)
+    }
+    measure()
+    if (!container.current || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(container.current)
+    return () => observer.disconnect()
+  }, [name])
+
+  const label = <span ref={text} className={styles.name} tabIndex={clipped ? 0 : undefined}>{name}</span>
+  return (
+    <span ref={container} className={styles.nameContainer}>
+      {clipped ? (
+        <Tooltip label={name} align="top-start" autoAlign className={styles.tooltip}>
+          {label}
+        </Tooltip>
+      ) : label}
+    </span>
+  )
+}
+
+function InstanceDate({ value }: { value?: string | null }) {
+  if (!value) return <>--</>
+  const date = new Date(value)
+  const pad = (number: number) => String(number).padStart(2, '0')
+  return (
+    <time dateTime={value}>
+      {pad(date.getDate())}-{pad(date.getMonth() + 1)}-{date.getFullYear()}{' '}
+      <span className={styles.time}>{pad(date.getHours())}:{pad(date.getMinutes())}:{pad(date.getSeconds())}</span>
+    </time>
+  )
+}
 
 interface ProcessesDataTableProps {
   data: ProcInst[]
@@ -126,7 +167,8 @@ export function ProcessesDataTable({
         return `${resolvedName} ${key} ${row.businessKey || ''}`
       },
       header: () => <span>Name</span>,
-      cell: ({ row }) => {
+      // TanStack mounts cell functions as components. Keep the tooltip mounted on hover.
+      cell: React.useCallback(({ row }: CellContext<ProcInst, unknown>) => {
         const key = row.original.processDefinitionKey
         const state = row.original.state || "ACTIVE"
         const hasInc = !!row.original.hasIncident
@@ -187,11 +229,10 @@ export function ProcessesDataTable({
                 }}
               />
             )}
-            <span>{name}</span>
+            <ProcessName name={name} />
           </div>
         )
-      },
-      size: 280,
+      }, [processNameMap]),
     },
     {
       accessorKey: "id",
@@ -199,22 +240,17 @@ export function ProcessesDataTable({
       cell: ({ row }) => {
         const fullKey = row.original.id ? String(row.original.id) : ''
         if (!fullKey) return "--"
-        const truncatedKey =
-          fullKey.length > 19
-            ? `${fullKey.substring(0, 8)}...${fullKey.substring(fullKey.length - 6)}`
-            : fullKey
         const isHovered = hoveredRowId === row.original.id
         return (
           <CopyableLink
             fullValue={fullKey}
-            displayValue={truncatedKey}
             navigateTo={`/mission-control/processes/instances/${fullKey}`}
             engineId={engineId}
             isHovered={isHovered}
           />
         )
       },
-      size: 130,
+      size: 162,
     },
     {
       id: "version",
@@ -223,55 +259,23 @@ export function ProcessesDataTable({
         const inst = row.original as any
         return <span style={{ display: "block", textAlign: "center" }}>{inst.version || "--"}</span>
       },
-      size: 55,
+      size: 66,
     },
     {
       accessorKey: "startTime",
       header: () => onSortChange ? (
-        <button type="button" className="cds--link" onClick={onSortChange}
+        <button type="button" className={styles.sort} onClick={onSortChange}
           aria-label={`Sort by start date, ${sortOrder === 'desc' ? 'oldest' : 'newest'} first`}>
           Start Date {sortOrder === 'desc' ? '↓' : '↑'}
         </button>
       ) : 'Start Date',
-      cell: ({ row }) => {
-        const start = row.original.startTime
-        if (!start) return "--"
-        const d = new Date(start)
-        const day = String(d.getDate()).padStart(2, '0')
-        const month = String(d.getMonth() + 1).padStart(2, '0')
-        const year = d.getFullYear()
-        const hours = String(d.getHours()).padStart(2, '0')
-        const minutes = String(d.getMinutes()).padStart(2, '0')
-        const seconds = String(d.getSeconds()).padStart(2, '0')
-        return (
-          <span>
-            {`${day}-${month}-${year}`}
-            <span style={{ fontFamily: 'monospace', fontSize: '11px', color: 'var(--cds-text-secondary, #525252)' }}>{` ${hours}:${minutes}:${seconds}`}</span>
-          </span>
-        )
-      },
+      cell: ({ row }) => <InstanceDate value={row.original.startTime} />,
       size: 150,
     },
     {
       accessorKey: "endTime",
       header: "End Date",
-      cell: ({ row }) => {
-        const end = row.original.endTime
-        if (!end) return "--"
-        const d = new Date(end)
-        const day = String(d.getDate()).padStart(2, '0')
-        const month = String(d.getMonth() + 1).padStart(2, '0')
-        const year = d.getFullYear()
-        const hours = String(d.getHours()).padStart(2, '0')
-        const minutes = String(d.getMinutes()).padStart(2, '0')
-        const seconds = String(d.getSeconds()).padStart(2, '0')
-        return (
-          <span>
-            {`${day}-${month}-${year}`}
-            <span style={{ fontFamily: 'monospace', fontSize: '11px', color: 'var(--cds-text-secondary, #525252)' }}>{` ${hours}:${minutes}:${seconds}`}</span>
-          </span>
-        )
-      },
+      cell: ({ row }) => <InstanceDate value={row.original.endTime} />,
       size: 150,
     },
     {
@@ -282,7 +286,7 @@ export function ProcessesDataTable({
         const end = row.original.endTime
         return formatDurationMs(undefined, start, end) || "--"
       },
-      size: 100,
+      size: 108,
     },
     {
       id: "parent",
@@ -297,22 +301,16 @@ export function ProcessesDataTable({
           return "--"
         }
         
-        const truncatedParent =
-          parent.length > 19
-            ? `${parent.substring(0, 8)}...${parent.substring(parent.length - 6)}`
-            : parent
-        
         return (
           <CopyableLink
             fullValue={parent}
-            displayValue={truncatedParent}
             navigateTo={`/mission-control/processes/instances/${parent}`}
             engineId={engineId}
             isHovered={isHovered}
           />
         )
       },
-      size: 200,
+      size: 162,
     },
     {
       id: "operations",
@@ -411,7 +409,7 @@ export function ProcessesDataTable({
         )
       },
       enableSorting: false,
-      size: 60,
+      size: 80,
     },
   ]
 
@@ -424,6 +422,7 @@ export function ProcessesDataTable({
         hoveredRowId={hoveredRowId}
         onRowHover={setHoveredRowId}
         getRowId={(row) => row.id}
+        viewportClassName={styles.viewport}
         enableSearch={searchValue !== undefined}
         searchPlaceholder="Search by ID, name, parent, or business key..."
         searchableColumns={["id", "name", "parent"]}

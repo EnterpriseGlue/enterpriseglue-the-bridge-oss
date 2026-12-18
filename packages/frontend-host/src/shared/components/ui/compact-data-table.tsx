@@ -11,6 +11,8 @@ import {
 import { Search } from "@carbon/icons-react"
 
 interface CompactDataTableProps<TData> {
+  /** Optional styling for the scroll viewport and its table. */
+  viewportClassName?: string
   data: TData[]
   columns: ColumnDef<TData>[]
   hoveredRowId?: string | null
@@ -25,6 +27,7 @@ interface CompactDataTableProps<TData> {
 
 export function CompactDataTable<TData>({
   data,
+  viewportClassName,
   columns,
   hoveredRowId,
   onRowHover,
@@ -114,11 +117,15 @@ export function CompactDataTable<TData>({
           )}
         </div>
       )}
-      <div style={{ flex: 1, overflow: "auto" }}>
+      <div className={viewportClassName} style={{ flex: 1, overflow: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0 }}>
           <colgroup>
             {table.getHeaderGroups()[0]?.headers.map((header) => (
-              <col key={header.id} style={{ width: `${header.getSize()}px` }} />
+              <col
+                key={header.id}
+                data-column={header.column.id}
+                style={{ width: `var(--compact-column-width, ${header.getSize()}px)` }}
+              />
             ))}
           </colgroup>
           <thead>
@@ -127,15 +134,15 @@ export function CompactDataTable<TData>({
                 key={headerGroup.id} 
                 style={{ 
                   background: "var(--cds-layer-accent-01)",
-                  height: "24px",
+                  height: "var(--compact-row-height, 24px)",
                 }}
               >
                 {headerGroup.headers.map((header, idx) => (
                   <th
                     key={header.id}
                     style={{
-                      padding: idx === 0 ? "0 0 0 8px" : idx === 1 ? "0 8px 0 0" : "0 8px",
-                      height: "24px",
+                      padding: idx === 0 ? "0 0 0 8px" : idx === 1 ? "0 8px 0 0" : "0 var(--compact-cell-padding, 8px)",
+                      height: "var(--compact-row-height, 24px)",
                       fontSize: "12px",
                       fontWeight: "600",
                       textAlign: "left",
@@ -168,7 +175,7 @@ export function CompactDataTable<TData>({
                     onMouseEnter={() => onRowHover?.(rowId)}
                     onMouseLeave={() => onRowHover?.(null)}
                     style={{
-                      height: "24px",
+                      height: "var(--compact-row-height, 24px)",
                       borderBottom: "1px solid var(--cds-border-subtle-01)",
                       backgroundColor: hoveredRowId === rowId 
                         ? "var(--cds-layer-hover-01)" 
@@ -180,11 +187,11 @@ export function CompactDataTable<TData>({
                       <td
                         key={cell.id}
                         style={{
-                          padding: idx === 0 ? "0 0 0 8px" : idx === 1 ? "0 8px 0 0" : "0 8px",
+                          padding: idx === 0 ? "0 0 0 8px" : idx === 1 ? "0 8px 0 0" : "0 var(--compact-cell-padding, 8px)",
                           textAlign: "left",
                           fontSize: "12px",
                           lineHeight: "24px",
-                          height: "24px",
+                          height: "var(--compact-row-height, 24px)",
                           overflow: "hidden",
                           verticalAlign: "middle",
                           color: "var(--cds-text-primary)",

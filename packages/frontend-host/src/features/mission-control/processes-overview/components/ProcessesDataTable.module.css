@@ -1,0 +1,104 @@
+.viewport {
+  container: instances / inline-size;
+  --compact-row-height: 32px;
+}
+
+.viewport table {
+  table-layout: fixed;
+  min-width: 1000px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The process name takes the space left after the identifiers and actions. */
+.viewport col[data-column="name"] {
+  --compact-column-width: auto;
+}
+
+.viewport th,
+.viewport td:not([colspan]) {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border-bottom: 1px solid var(--cds-border-subtle-01);
+}
+
+.nameContainer {
+  flex: 1;
+  min-width: 0;
+}
+
+.name,
+.viewport td :global(.cds--link) {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+  line-height: 18px;
+  min-width: 0;
+}
+
+.tooltip,
+.tooltip :global(.cds--tooltip-trigger__wrapper) {
+  display: block;
+  width: 100%;
+}
+
+.tooltip :global(.cds--popover-content) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.name:focus-visible,
+.sort:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: 1px;
+}
+
+/* CopyableLink reserves space for the copy button even when the pointer is elsewhere. */
+.viewport td:focus-within :global(.cds--link) + button {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+
+.time {
+  color: var(--cds-text-secondary);
+}
+
+.sort {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.sort:hover {
+  text-decoration: underline;
+}
+
+@container instances (max-width: 1095px) {
+  .viewport table {
+    --compact-cell-padding: 5px;
+  }
+
+  .viewport col:is([data-column="id"], [data-column="parent"]) {
+    --compact-column-width: 151px;
+  }
+
+  .viewport col[data-column="version"] {
+    --compact-column-width: 59px;
+  }
+
+  .viewport col:is([data-column="startTime"], [data-column="endTime"]) {
+    --compact-column-width: 139px;
+  }
+
+  .viewport col[data-column="duration"] {
+    --compact-column-width: 97px;
+  }
+
+  .viewport col[data-column="operations"] {
+    --compact-column-width: 76px;
+  }
+}

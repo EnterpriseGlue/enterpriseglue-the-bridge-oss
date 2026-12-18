@@ -85,6 +85,19 @@ the actual frontend write adapter and shared read transport against real engine
 persistence; the host HTTP hop is stubbed, so API authorization and live tenant
 isolation still require their own gates. Failure blocks candidate qualification.
 
+## Process instance table
+
+The Processes overview opts into a fixed table layout through the compact
+table's viewport class. Keep column sizing tied to the column IDs. The name
+column absorbs remaining space, and the table viewport scrolls horizontally
+when its columns no longer fit. Only clipped names need a keyboard stop and a
+tooltip. The Decisions overview retains the shared component's default sizing.
+
+Both identifier links retain the full value for filtering, clipboard access
+and navigation with the current engine. Only the visible label is shortened.
+The browser test in `test/e2e/mission-control-instance-table.spec.ts` exercises
+these rows at desktop and narrow widths with a simulated engine.
+
 ## Browser coverage
 
 The process paging test in `test/e2e/mission-control-process-paging.spec.ts`
