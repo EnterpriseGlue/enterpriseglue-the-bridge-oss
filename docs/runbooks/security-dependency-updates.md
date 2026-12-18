@@ -19,6 +19,13 @@ published workspace consumer versions with the package-version authority.
 Named major upgrades require explicit approval. Compile and test real library
 entrypoints as well as mocks; qualify affected runtime and database behavior.
 
+The frontend development command binds Vite to all interfaces. For
+[GHSA-p4f5-76q4-ffq7](https://github.com/vitejs/vite/security/advisories/GHSA-p4f5-76q4-ffq7),
+keep the workspace's Vite 7 override and all locked resolutions at 7.3.8 or
+later. Run `pnpm install --frozen-lockfile` and restart any running development
+servers. Check both frontend workspaces with `pnpm -r list vite --depth 0`.
+The production frontend serves static assets through Nginx.
+
 The workspace requires qs 6.16.1 or later in its supported 6.x release line for
 [CVE-2026-110816](https://github.com/ljharb/qs/security/advisories/GHSA-6pq8-jhm2-2vcw). Qualify comma-format serialization with non-callable own
 `toString` values and null-prototype objects, plus ordinary query serialization.
