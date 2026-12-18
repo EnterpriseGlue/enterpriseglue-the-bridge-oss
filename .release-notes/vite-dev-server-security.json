@@ -1,0 +1,47 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "vite-dev-server-security",
+  "type": "security",
+  "scope": "frontend",
+  "breaking": false,
+  "audiences": ["developers", "security"],
+  "summary": "Update Vite to 7.3.8 to fix remote code execution in network-exposed development servers.",
+  "userImpact": [
+    "The fix applies to developers running the frontend from source. The production frontend serves static files through Nginx."
+  ],
+  "upgrade": {
+    "required": true,
+    "instructions": [
+      "Stop running Vite development servers, run pnpm install --frozen-lockfile from the repository root and restart the servers."
+    ]
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "The workspace requires Vite 7.3.8 or later on the 7.x line for CVE-2026-140097 (GHSA-p4f5-76q4-ffq7)."
+  ],
+  "documentation": ["docs/runbooks/security-dependency-updates.md"],
+  "knownLimitations": [],
+  "rollback": [
+    "Retain the patched Vite override and lockfile if reverting application changes."
+  ],
+  "validation": [
+    "The dependency regression test checks every locked Vite resolution against the patched version."
+  ],
+  "packages": [],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "frontend-maintainers",
+    "pages": [],
+    "reason": "The change affects the development server only. Customer workflows and deployed settings stay the same."
+  }
+}
