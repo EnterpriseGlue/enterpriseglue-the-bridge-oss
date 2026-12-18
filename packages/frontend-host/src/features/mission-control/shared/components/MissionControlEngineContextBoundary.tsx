@@ -9,7 +9,7 @@ export function MissionControlEngineContextBoundary({ children }: { children: Re
   const location = useLocation()
   const { toTenantPath } = useTenantNavigate()
   const requestedEngineId = new URLSearchParams(location.search).get('engineId')?.trim() || undefined
-  const runtimeList = /\/mission-control\/(processes|decisions|batches)(?:\/|$)/.test(location.pathname)
+  const runtimeList = /\/mission-control\/(processes|decisions|batches|jobs|history-cleanup|monitoring)(?:\/|$)/.test(location.pathname)
   const selection = useEngineSelection(Boolean(requestedEngineId) || runtimeList)
 
   if (!requestedEngineId && !runtimeList) return <>{children}</>

@@ -1,6 +1,6 @@
 import React from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ComposedModal, ModalHeader, ModalBody, ModalFooter, Button, InlineNotification, InlineLoading, ProgressBar } from '@carbon/react'
+import { ComposedModal, ModalHeader, ModalBody, ModalFooter, Pagination, Button, InlineNotification, InlineLoading, ProgressBar } from '@carbon/react'
 import { apiClient } from '../../../../shared/api/client'
 import { useSelectedEngine } from '../../../../components/EngineSelector'
 import type { BatchDetail, BatchRuntimeActionDecisions } from '@enterpriseglue/shared/schemas/mission-control/batch.js'
@@ -25,6 +25,8 @@ interface Props {
 }
 
 export default function BatchDetailModal({ open, batchId, onClose }: Props) {
+  const [failurePage, setFailurePage] = React.useState(1)
+  React.useEffect(() => setFailurePage(1), [batchId,open])
   const qc = useQueryClient()
   const contextualFlowSurface = useHostContextualFlowSurfaceV1()
   const activeFlow = contextualFlowSurface.active
@@ -35,11 +37,12 @@ export default function BatchDetailModal({ open, batchId, onClose }: Props) {
   )
 
   const q = useQuery({
-    queryKey: ['batches', 'detail', batchId, selectedEngineId],
+    queryKey: ['batches', 'detail', batchId, selectedEngineId, failurePage],
     queryFn: () => {
       const params = new URLSearchParams()
       if (selectedEngineId) params.set('engineId', selectedEngineId)
       params.set('includeActionDecisions', 'true')
+      if (failurePage > 1) params.set('failurePage', String(failurePage))
       return apiClient.get<BatchDetail>(`/mission-control-api/batches/${batchId}?${params}`, undefined, { credentials: 'include' })
     },
     enabled: open && !!batchId && !!selectedEngineId,
@@ -64,14 +67,8 @@ export default function BatchDetailModal({ open, batchId, onClose }: Props) {
   const toggleSuspensionDeniedReason = deniedReason(q.data?.runtimeActionDecisions?.suspension)
   const cancelDeniedReason = deniedReason(q.data?.runtimeActionDecisions?.cancel)
 
-  const derivedCompleted = typeof totalJobs === 'number'
-    ? Math.max(0, totalJobs - (failedJobs || 0) - (remainingJobs || 0))
-    : undefined
-  const displayCompleted = (() => {
-    if (typeof completedJobs === 'number' && completedJobs > 0) return completedJobs
-    if (status === 'COMPLETED' && typeof derivedCompleted === 'number') return derivedCompleted
-    return completedJobs
-  })()
+  // Absence of statistics does not prove that the engine finished.
+  const displayCompleted = completedJobs
 
   const canCancel = status === 'RUNNING' || status === 'PENDING'
   const isSuspended = status === 'SUSPENDED' || q.data?.batch?.suspended === true
@@ -193,6 +190,9 @@ export default function BatchDetailModal({ open, batchId, onClose }: Props) {
               </div>
             )}
 
+            {!!q.data?.failedJobCount && q.data.failedJobCount > 5 && <Pagination
+              page={failurePage} pageSize={5} pageSizes={[5]} totalItems={q.data.failedJobCount}
+              onChange={({page})=>setFailurePage(page)} />}
             {Array.isArray(q.data?.failedJobDetails) && q.data.failedJobDetails.length > 0 && (
               <div style={{ background: 'var(--color-bg-primary)', border: '1px solid var(--color-border-primary)', padding: 'var(--spacing-4)' }}>
                 <div style={{ fontWeight: 'var(--font-weight-semibold)', marginBottom: 'var(--spacing-2)' }}>Failed Job Details</div>

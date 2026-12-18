@@ -17,6 +17,7 @@ const execFileAsync = promisify(execFile);
 // Override only to qualify a supported customer Operaton release deliberately.
 const image = process.env.EG_OPERATON_IMAGE
   || 'operaton/operaton@sha256:0843bc2b4cedf1d01fdc965203f8c213c3d63a810d49c43fc141608a6f9bb813';
+const operaton22Image = 'operaton/operaton@sha256:b1168e06bab3fc05a33e4c5775033d500c64324ab00721283c5d7547318cba00';
 const enabled = process.env.EG_RUN_OPERATON_CONTAINER_TESTS === '1';
 
 function sleep(milliseconds) {
@@ -310,7 +311,9 @@ test('managed engine policy permits real Operaton health, process, BPMN and vari
   try {
     Object.assign(process.env, settings);
     const version = await request('/version');
-    assert.match(version.version, /^2\.1\./);
+    // Only the explicitly selected 2.2 fixture may satisfy the newer contract.
+    if (image === operaton22Image) assert.equal(version.version, '2.2.0');
+    else assert.match(version.version, /^2\.1\./);
     await deployFixture(fixture.baseUrl, 'authorization-process.bpmn', 'eg-managed-rest-policy-fixture');
     const definitions = await request('/process-definition?key=egprocess');
     assert.equal(definitions.length, 1);

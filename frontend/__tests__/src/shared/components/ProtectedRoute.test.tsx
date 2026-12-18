@@ -222,14 +222,17 @@ describe('ProtectedRoute', () => {
   });
 
   it.each([
-    { pooled: true, role: 'admin', sessionSlug: 'alpha', redundant: true },
+    { pooled: true, role: 'admin', sessionSlug: 'alpha', verified: true, redundant: true },
+    { pooled: true, role: 'admin', sessionSlug: 'alpha', redundant: false },
     { pooled: true, role: 'user', sessionSlug: 'alpha', redundant: false },
-    { pooled: true, role: 'admin', sessionSlug: 'another', redundant: false },
-    { pooled: false, role: 'admin', sessionSlug: 'alpha', redundant: false },
-  ])('reuses the setup witness only for the verified pooled administrator ($pooled, $role, $sessionSlug)', async ({ pooled, role, sessionSlug, redundant }) => {
+    { pooled: true, role: 'admin', sessionSlug: 'another', verified: true, redundant: false },
+    { pooled: false, role: 'admin', sessionSlug: 'alpha', verified: true, redundant: false },
+  ])('reuses the setup witness only for the verified pooled administrator ($pooled, $role, $sessionSlug)', async ({ pooled, role, sessionSlug, verified, redundant }) => {
     tenancy.pooled = pooled;
     await mockUseAuth({
-      user: { id: 'user-1', isActive: true, platformRole: role, session: { tenant: { id: 'tenant-1', slug: sessionSlug } } },
+      user: { id: 'user-1', isActive: true, platformRole: role,
+        accountAccess: verified ? { platformAdministrator: true, passkeyEnrollment: false } : undefined,
+        session: { tenant: { id: 'tenant-1', slug: sessionSlug } } },
       isAuthenticated: true,
       permissions: { userId: 'user-1', platform: ['platform:settings:manage'], projects: [], engines: [] },
     });

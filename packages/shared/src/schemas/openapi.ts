@@ -9,6 +9,9 @@ extendZodWithOpenApi(z);
 
 const { CommitFileSnapshotsResponseSchema, CommitFileRestoreParamsSchema, CommitFileRestoreBodySchema, ProjectCommitRestoreParamsSchema, CommitFileRestoreResponseSchema } = await import('./starbase/commit-snapshot.js');
 const { commitBodySchema } = await import('./starbase/commit.js');
+const { BatchQuery, BatchPreview, CreateBatch, BatchChange, Scope, BatchOutcome, BatchInventory } = await import('./mission-control/batch-management.js');
+const { MonitoringQuery, AcknowledgeAlert, MonitoringResponse } = await import('./mission-control/monitoring.js');
+const { HistoryCleanupQuery, HistoryCleanupResponse, RunCleanup, RetryCleanup, UpdateRetention, CleanupFailureQuery, CleanupFailure, OperationReceipt } = await import('./mission-control/history-cleanup.js');
 
 // Dynamic imports ensure schema modules evaluate AFTER extendZodWithOpenApi.
 const {
@@ -1331,9 +1334,431 @@ registry.registerPath({
   },
 });
 
+const { JobIdentifier, JobWorkspaceQuery, JobWorkspace, RetryJob, SuspendJob, RunJob, ScheduleJob, SuspendDefinition, PrioritizeDefinition } = await import('./mission-control/job-management.js')
+for (const tenantScoped of [false, true]) {
+  registry.registerPath({
+    method: 'get', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/job-management`,
+    ...authzExtension('engine.runtime.jobs.read', 'GET', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/job-management`),
+    security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    request: {
+      params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      query: JobWorkspaceQuery,
+    },
+    responses: {
+      200: { description: 'Scoped job data', headers: { 'Cache-Control': { schema: { type: 'string', example: 'no-store' } } }, content: { 'application/json': { schema: JobWorkspace } } },
+      400: processInstanceErrorResponse('Invalid request'), 401: processInstanceErrorResponse('Authentication required'),
+      403: processInstanceErrorResponse('Denied'), 404: processInstanceErrorResponse('Missing engine or job'),
+      409: processInstanceErrorResponse('Refresh the review'), 502: processInstanceErrorResponse('Engine unavailable'),
+    },
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/job-management/{id}/retry`,
+    ...authzExtension('engine.runtime.jobs.retries.update', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/job-management/{id}/retry`),
+    security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    request: {
+      params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema, id: JobIdentifier }) : z.object({ id: JobIdentifier }),
+      body: { required: true, content: { 'application/json': { schema: RetryJob } } },
+    },
+    responses: {
+      200: { description: 'Reviewed operation receipt', headers: { 'Cache-Control': { schema: { type: 'string', example: 'no-store' } } }, content: { 'application/json': { schema: OperationReceipt } } },
+      400: processInstanceErrorResponse('Invalid request'), 401: processInstanceErrorResponse('Authentication required'),
+      403: processInstanceErrorResponse('Denied'), 404: processInstanceErrorResponse('Missing engine or job'),
+      409: processInstanceErrorResponse('Refresh the review'), 502: processInstanceErrorResponse('Engine unavailable'),
+    },
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/job-management/{id}/suspension`,
+    ...authzExtension('engine.runtime.jobs.suspension.update', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/job-management/{id}/suspension`),
+    security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    request: {
+      params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema, id: JobIdentifier }) : z.object({ id: JobIdentifier }),
+      body: { required: true, content: { 'application/json': { schema: SuspendJob } } },
+    },
+    responses: {
+      200: { description: 'Reviewed operation receipt', headers: { 'Cache-Control': { schema: { type: 'string', example: 'no-store' } } }, content: { 'application/json': { schema: OperationReceipt } } },
+      400: processInstanceErrorResponse('Invalid request'), 401: processInstanceErrorResponse('Authentication required'),
+      403: processInstanceErrorResponse('Denied'), 404: processInstanceErrorResponse('Missing engine or job'),
+      409: processInstanceErrorResponse('Refresh the review'), 502: processInstanceErrorResponse('Engine unavailable'),
+    },
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/job-management/{id}/execute`,
+    ...authzExtension('engine.runtime.jobs.execute', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/job-management/{id}/execute`),
+    security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    request: {
+      params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema, id: JobIdentifier }) : z.object({ id: JobIdentifier }),
+      body: { required: true, content: { 'application/json': { schema: RunJob } } },
+    },
+    responses: {
+      200: { description: 'Reviewed operation receipt', headers: { 'Cache-Control': { schema: { type: 'string', example: 'no-store' } } }, content: { 'application/json': { schema: OperationReceipt } } },
+      400: processInstanceErrorResponse('Invalid request'), 401: processInstanceErrorResponse('Authentication required'),
+      403: processInstanceErrorResponse('Denied'), 404: processInstanceErrorResponse('Missing engine or job'),
+      409: processInstanceErrorResponse('Refresh the review'), 502: processInstanceErrorResponse('Engine unavailable'),
+    },
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/job-management/{id}/due-date`,
+    ...authzExtension('engine.runtime.jobs.due-date.update', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/job-management/{id}/due-date`),
+    security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    request: {
+      params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema, id: JobIdentifier }) : z.object({ id: JobIdentifier }),
+      body: { required: true, content: { 'application/json': { schema: ScheduleJob } } },
+    },
+    responses: {
+      200: { description: 'Reviewed operation receipt', headers: { 'Cache-Control': { schema: { type: 'string', example: 'no-store' } } }, content: { 'application/json': { schema: OperationReceipt } } },
+      400: processInstanceErrorResponse('Invalid request'), 401: processInstanceErrorResponse('Authentication required'),
+      403: processInstanceErrorResponse('Denied'), 404: processInstanceErrorResponse('Missing engine or job'),
+      409: processInstanceErrorResponse('Refresh the review'), 502: processInstanceErrorResponse('Engine unavailable'),
+    },
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/job-management/{id}/definition-retry`,
+    ...authzExtension('engine.runtime.job-definitions.retries.update', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/job-management/{id}/definition-retry`),
+    security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    request: {
+      params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema, id: JobIdentifier }) : z.object({ id: JobIdentifier }),
+      body: { required: true, content: { 'application/json': { schema: RetryJob } } },
+    },
+    responses: {
+      200: { description: 'Reviewed operation receipt', headers: { 'Cache-Control': { schema: { type: 'string', example: 'no-store' } } }, content: { 'application/json': { schema: OperationReceipt } } },
+      400: processInstanceErrorResponse('Invalid request'), 401: processInstanceErrorResponse('Authentication required'),
+      403: processInstanceErrorResponse('Denied'), 404: processInstanceErrorResponse('Missing engine or job'),
+      409: processInstanceErrorResponse('Refresh the review'), 502: processInstanceErrorResponse('Engine unavailable'),
+    },
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/job-management/{id}/definition-suspension`,
+    ...authzExtension('engine.runtime.job-definitions.suspension.update', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/job-management/{id}/definition-suspension`),
+    security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    request: {
+      params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema, id: JobIdentifier }) : z.object({ id: JobIdentifier }),
+      body: { required: true, content: { 'application/json': { schema: SuspendDefinition } } },
+    },
+    responses: {
+      200: { description: 'Reviewed operation receipt', headers: { 'Cache-Control': { schema: { type: 'string', example: 'no-store' } } }, content: { 'application/json': { schema: OperationReceipt } } },
+      400: processInstanceErrorResponse('Invalid request'), 401: processInstanceErrorResponse('Authentication required'),
+      403: processInstanceErrorResponse('Denied'), 404: processInstanceErrorResponse('Missing engine or job'),
+      409: processInstanceErrorResponse('Refresh the review'), 502: processInstanceErrorResponse('Engine unavailable'),
+    },
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/job-management/{id}/priority`,
+    description: 'Set includeJobs explicitly. A non-null future-only override requires futureOnlyPriority on the reviewed definition. An unavailable extension returns 409. Use null and false to restore the model without changing existing jobs.',
+    ...authzExtension('engine.runtime.job-definitions.priority.update', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/job-management/{id}/priority`),
+    security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    request: {
+      params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema, id: JobIdentifier }) : z.object({ id: JobIdentifier }),
+      body: { required: true, content: { 'application/json': { schema: PrioritizeDefinition } } },
+    },
+    responses: {
+      200: { description: 'Reviewed operation receipt', headers: { 'Cache-Control': { schema: { type: 'string', example: 'no-store' } } }, content: { 'application/json': { schema: OperationReceipt } } },
+      400: processInstanceErrorResponse('Invalid request'), 401: processInstanceErrorResponse('Authentication required'),
+      403: processInstanceErrorResponse('Denied'), 404: processInstanceErrorResponse('Missing engine or job'),
+      409: processInstanceErrorResponse('Refresh the review'), 502: processInstanceErrorResponse('Engine unavailable'),
+    },
+  })
+}
+
+const batchResponses = (schema: z.ZodType) => ({
+  200: {
+    description: 'Reviewed batch scope or outcome',
+    headers: { 'Cache-Control': { schema: { type: 'string' as const, example: 'no-store' } } },
+    content: { 'application/json': { schema } },
+  },
+  400: processInstanceErrorResponse('Invalid batch request'), 401: processInstanceErrorResponse('Authentication required'),
+  403: processInstanceErrorResponse('Insufficient engine scope'), 409: processInstanceErrorResponse('Selection changed'),
+  502: processInstanceErrorResponse('Engine unavailable'),
+})
+for (const tenantScoped of [false, true]) {
+  registry.registerPath({
+    method: 'get', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management`,
+    summary: 'Inspect engine batches, jobs and local tracking', security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.batches.manage', 'GET', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management`),
+    request: { params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      query: BatchQuery,
+    },
+    responses: batchResponses(BatchInventory),
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/preview`,
+    summary: 'Resolve and review eligible batch targets', security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.batches.manage', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/preview`),
+    request: { params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: BatchPreview } } },
+    },
+    responses: batchResponses(Scope),
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/suspend`,
+    summary: 'Suspend process instances', security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.batches.process-instances.suspend', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/suspend`),
+    request: { params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: CreateBatch } } },
+    },
+    responses: batchResponses(BatchOutcome),
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/activate`,
+    summary: 'Activate process instances', security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.batches.process-instances.activate', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/activate`),
+    request: { params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: CreateBatch } } },
+    },
+    responses: batchResponses(BatchOutcome),
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/retries`,
+    summary: 'Change process job or external task retries', security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.batches.jobs.retry', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/retries`),
+    request: { params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: CreateBatch } } },
+    },
+    responses: batchResponses(BatchOutcome),
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/variables`,
+    summary: 'Set variables on selected instances', security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.process-instances.variables.update', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/variables`),
+    request: { params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: CreateBatch } } },
+    },
+    responses: batchResponses(BatchOutcome),
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/message`,
+    summary: 'Correlate a message on selected instances', security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.messages.correlate', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/message`),
+    request: { params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: CreateBatch } } },
+    },
+    responses: batchResponses(BatchOutcome),
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/cancel-instances`,
+    summary: 'Delete running process instances', security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.batches.process-instances.delete', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/cancel-instances`),
+    request: { params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: CreateBatch } } },
+    },
+    responses: batchResponses(BatchOutcome),
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/delete-instances`,
+    summary: 'Delete selected historic instances', security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.batches.history.delete', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/delete-instances`),
+    request: { params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: CreateBatch } } },
+    },
+    responses: batchResponses(BatchOutcome),
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/removal-time`,
+    summary: 'Update historic removal times', security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.batches.removal-time', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/removal-time`),
+    request: { params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: CreateBatch } } },
+    },
+    responses: batchResponses(BatchOutcome),
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/suspension`,
+    summary: 'Suspend or resume a runtime batch', security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.batches.suspension.update', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/suspension`),
+    request: { params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: BatchChange } } },
+    },
+    responses: batchResponses(BatchOutcome),
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/retry`,
+    summary: 'Retry failed batch jobs', security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.batches.jobs.retry', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/retry`),
+    request: { params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: BatchChange } } },
+    },
+    responses: batchResponses(BatchOutcome),
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/skip`,
+    summary: 'Skip one failed batch execution job', security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.batches.jobs.skip', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/skip`),
+    request: { params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: BatchChange } } },
+    },
+    responses: batchResponses(BatchOutcome),
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/cancel`,
+    summary: 'Cancel unfinished batch work', security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.batches.cancel', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/cancel`),
+    request: { params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: BatchChange } } },
+    },
+    responses: batchResponses(BatchOutcome),
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/remove`,
+    summary: 'Remove an EG tracking record', security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.batches.record.delete', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/remove`),
+    request: { params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: BatchChange } } },
+    },
+    responses: batchResponses(BatchOutcome),
+  })
+  registry.registerPath({
+    method: 'post', path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/delete-history`,
+    summary: 'Delete one historic batch', security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.batches.history.delete', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/batch-management/delete-history`),
+    request: { params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: BatchChange } } },
+    },
+    responses: batchResponses(BatchOutcome),
+  })
+}
+
 // The same handler is mounted at the explicit tenant path and the root-shaped
 // compatibility path. In pooled mode the latter requires a verified tenant host.
 for (const tenantScoped of [false, true]) {
+  registry.registerPath({
+    method: 'get',
+    path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/monitoring`,
+    summary: 'Read operational alerts, coverage and eligible history.',
+    description: 'No-store. Requires engine:edit and engine:instance:view on a dedicated engine in the resolved tenant.',
+    security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.monitoring.read', 'GET', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/monitoring`),
+    request: {
+      params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      query: MonitoringQuery,
+    },
+    responses: {
+      200: { description: 'Updated monitoring state', headers: { 'Cache-Control': { schema: { type: 'string', example: 'no-store' } } }, content: { 'application/json': { schema: MonitoringResponse } } },
+      400: processInstanceErrorResponse('Invalid request'),
+      401: processInstanceErrorResponse('Authentication required'),
+      403: processInstanceErrorResponse('Ineligible engine or permissions'),
+      409: processInstanceErrorResponse('Refresh and review the current state'),
+      404: processInstanceErrorResponse('Engine or tenant not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/monitoring/acknowledge`,
+    summary: 'Acknowledge one alert occurrence on the reviewed snapshot.',
+    description: 'No-store. Requires engine:edit, engine:instance:view and engine:instance:retry on a dedicated engine in the resolved tenant.',
+    security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.monitoring.acknowledge', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/monitoring/acknowledge`),
+    request: {
+      params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: AcknowledgeAlert } } },
+    },
+    responses: {
+      200: { description: 'Updated monitoring state', headers: { 'Cache-Control': { schema: { type: 'string', example: 'no-store' } } }, content: { 'application/json': { schema: MonitoringResponse } } },
+      400: processInstanceErrorResponse('Invalid request'),
+      401: processInstanceErrorResponse('Authentication required'),
+      403: processInstanceErrorResponse('Ineligible engine or permissions'),
+      409: processInstanceErrorResponse('Refresh and review the current state'),
+      404: processInstanceErrorResponse('Engine or tenant not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/history-cleanup/run`,
+    summary: 'Request immediate cleanup across the selected engine.',
+    security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.history-cleanup.run', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/history-cleanup/run`),
+    request: {
+      params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: RunCleanup } } },
+    },
+    responses: {
+      200: { description: 'Operation receipt. Acceptance does not establish completion.', content: { 'application/json': { schema: OperationReceipt } } },
+      400: processInstanceErrorResponse('Invalid request'),
+      401: processInstanceErrorResponse('Authentication required'),
+      403: processInstanceErrorResponse('Ineligible engine or permissions'),
+      409: processInstanceErrorResponse('Refresh and review the current state'),
+      502: processInstanceErrorResponse('Engine unavailable'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/history-cleanup/retry`,
+    summary: 'Restore one retry for an exhausted cleanup worker.',
+    security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.history-cleanup.retry', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/history-cleanup/retry`),
+    request: {
+      params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: RetryCleanup } } },
+    },
+    responses: {
+      200: { description: 'Operation receipt. Acceptance does not establish completion.', content: { 'application/json': { schema: OperationReceipt } } },
+      400: processInstanceErrorResponse('Invalid request'),
+      401: processInstanceErrorResponse('Authentication required'),
+      403: processInstanceErrorResponse('Ineligible engine or permissions'),
+      409: processInstanceErrorResponse('Refresh and review the current state'),
+      502: processInstanceErrorResponse('Engine unavailable'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/history-cleanup/retention`,
+    summary: 'Change retention on a single deployed process or decision version.',
+    security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.history-cleanup.retention', 'POST', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/history-cleanup/retention`),
+    request: {
+      params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      body: { required: true, content: { 'application/json': { schema: UpdateRetention } } },
+    },
+    responses: {
+      200: { description: 'Operation receipt. Acceptance does not establish completion.', content: { 'application/json': { schema: OperationReceipt } } },
+      400: processInstanceErrorResponse('Invalid request'),
+      401: processInstanceErrorResponse('Authentication required'),
+      403: processInstanceErrorResponse('Ineligible engine or permissions'),
+      409: processInstanceErrorResponse('Refresh and review the current state'),
+      502: processInstanceErrorResponse('Engine unavailable'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/history-cleanup/failure`,
+    summary: 'Read sanitized diagnostics for a failed cleanup worker.',
+    security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.history-cleanup.failure', 'GET', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/history-cleanup/failure`),
+    request: {
+      params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      query: CleanupFailureQuery,
+    },
+    responses: {
+      200: { description: 'Redacted failure details', content: { 'application/json': { schema: CleanupFailure } } },
+      400: processInstanceErrorResponse('Invalid request'),
+      401: processInstanceErrorResponse('Authentication required'),
+      403: processInstanceErrorResponse('Ineligible engine or permissions'),
+      409: processInstanceErrorResponse('Refresh and review the current state'),
+      502: processInstanceErrorResponse('Engine unavailable'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/history-cleanup`,
+    summary: 'Inspect history cleanup on a dedicated, engine-wide Camunda 7 or Operaton connection',
+    description: 'Requires engine:edit and engine:instance:view in the owning tenant. The compatibility path uses the resolved tenant. Pages contain up to 20 rows. UTC periods start at midnight, Monday or the first of the month. Null sections or counters are unavailable.',
+    security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+    ...authzExtension('engine.runtime.history-cleanup.read', 'GET', `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/history-cleanup`),
+    request: {
+      params: tenantScoped ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+      query: HistoryCleanupQuery,
+    },
+    responses: {
+      200: {
+        description: 'Read-only engine snapshot. A job due date does not confirm execution.',
+        headers: { 'Cache-Control': { schema: { type: 'string', example: 'no-store' } } },
+        content: { 'application/json': { schema: HistoryCleanupResponse } },
+      },
+      400: processInstanceErrorResponse('Invalid query or unsupported engine type'),
+      401: processInstanceErrorResponse('Authentication required'),
+      403: processInstanceErrorResponse('Missing engine permissions or ineligible tenancy or runtime scope'),
+      404: processInstanceErrorResponse('Engine or tenant not found'),
+      502: processInstanceErrorResponse('Cleanup configuration unavailable or invalid'),
+    },
+  });
   registry.registerPath({
     method: 'get',
     path: `${tenantScoped ? '/t/{tenantSlug}' : ''}/mission-control-api/history/process-instances/{id}`,
@@ -1979,7 +2404,7 @@ registry.registerPath({
   method: 'get',
   path: '/mission-control-api/batches/{id}',
   ...authzExtension('engine.runtime.batches.read', 'GET', '/mission-control-api/batches/{id}'),
-  request: { params: z.object({ id: z.string() }) },
+  request: { params: z.object({ id: z.string() }), query: z.object({ engineId: z.string(), failurePage: z.coerce.number().int().min(1).optional(), includeActionDecisions: z.string().optional() }) },
   responses: { 200: { description: 'Batch detail', content: { 'application/json': { schema: BatchDetailSchema } } }, 404: { description: 'Not found' } },
 })
 

@@ -1,4 +1,4 @@
-import type { AuthenticatedSessionContext } from '../schemas/auth/session.js';
+import type { AuthenticatedSessionContext, AuthenticatedSessionUser } from '../schemas/auth/session.js';
 
 export type { AuthenticatedSessionContext } from '../schemas/auth/session.js';
 
@@ -18,6 +18,7 @@ export interface User {
   firstName?: string;
   lastName?: string;
   platformRole: PlatformRole;
+  accountAccess?: AuthenticatedSessionUser['accountAccess'];
   capabilities?: UserCapabilities;
   authProvider?: string;
   isActive: boolean;

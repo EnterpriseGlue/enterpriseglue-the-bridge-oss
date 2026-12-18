@@ -63,7 +63,7 @@ export function ProtectedRoute({ children, requireAdmin = false, requiredPlatfor
   // proves setup is complete for that administrator.
   const verifiedPooledAdministrator = Boolean(
     tenantSlug && verifiedTenantSlug === tenantSlug && getTenancyCapabilities().mode === 'pooled'
-      && user?.isActive && user.platformRole === 'admin',
+      && user?.isActive && user?.accountAccess?.platformAdministrator === true,
   );
   const setupCheckSkipped = skipSetupCheck || verifiedPooledAdministrator;
 

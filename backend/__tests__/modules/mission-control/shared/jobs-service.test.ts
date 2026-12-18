@@ -17,7 +17,7 @@ import {
 
 vi.mock('@enterpriseglue/shared/services/bpmn-engine-client.js', () => ({
   getJobs: vi.fn().mockResolvedValue([]),
-  getJob: vi.fn().mockResolvedValue({ id: 'j1' }),
+  getJob: vi.fn().mockResolvedValue({ id: 'j1', processDefinitionId: 'invoice:1' }),
   executeJob: vi.fn().mockResolvedValue(undefined),
   setJobRetries: vi.fn().mockResolvedValue(undefined),
   getJobDefinitions: vi.fn().mockResolvedValue([{ id: 'jd1' }]),
@@ -39,8 +39,15 @@ describe('jobs-service', () => {
 
   it('gets job by id', async () => {
     const result = await getJobById('engine-1', 'j1');
-    expect(result).toEqual({ id: 'j1' });
+    expect(result).toEqual({ id: 'j1', processDefinitionId: 'invoice:1' });
   });
+
+  it('denies maintenance jobs through general job actions', async () => {
+    const { getJob, executeJob } = await import('@enterpriseglue/shared/services/bpmn-engine-client.js')
+    vi.mocked(getJob).mockResolvedValueOnce({ id: 'cleanup', processDefinitionId: null })
+    await expect(executeJobById('engine-1', 'cleanup')).rejects.toThrow('dedicated workflow')
+    expect(executeJob).not.toHaveBeenCalled()
+  })
 
   it('executes job by id', async () => {
     await expect(executeJobById('engine-1', 'j1')).resolves.toBeUndefined();

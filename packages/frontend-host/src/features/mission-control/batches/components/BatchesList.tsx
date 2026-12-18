@@ -1,6 +1,6 @@
 import React from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { DataTable, DataTableSkeleton, Table, TableHead, TableRow, TableHeader, TableBody, TableCell, InlineNotification, TableContainer } from '@carbon/react'
+import { Button, DataTable, DataTableSkeleton, Table, TableHead, TableRow, TableHeader, TableBody, TableCell, InlineNotification, TableContainer } from '@carbon/react'
 import { useParams } from 'react-router-dom'
 import { useTenantNavigate } from '../../../../shared/hooks/useTenantNavigate'
 import { Package } from '@carbon/icons-react'
@@ -14,6 +14,16 @@ import { useSelectedEngine } from '../../../../components/EngineSelector'
 import { GuardedOverflowMenu, GuardedOverflowMenuItem, useActionDecision } from '../../../../shared/auth/guards'
 import type { UiAuthzDecision } from '@enterpriseglue/shared/authz/permission-actions.js'
 import type { Batch, BatchRuntimeActionDecisions } from '@enterpriseglue/shared/schemas/mission-control/batch.js'
+
+function BatchLinks({ engineId }: { engineId?: string | null }) {
+  const { tenantNavigate } = useTenantNavigate()
+  const access = useActionDecision('engine.runtime.history-cleanup.read', { type: 'engine', id: engineId ?? null })
+  if (!engineId || !access.allowed) return null
+  return <Button kind="ghost" size="sm" onClick={() =>
+    tenantNavigate('/mission-control/history-cleanup?category=batch&engineId=' + encodeURIComponent(engineId))}>
+    Review batch history
+  </Button>
+}
 
 type RuntimeActionDecision = BatchRuntimeActionDecisions['suspension']
 
@@ -32,6 +42,7 @@ type BatchListItem = Batch & { runtimeActionDecisions?: BatchRuntimeActionDecisi
 
 export default function BatchesList() {
   const { tenantNavigate } = useTenantNavigate()
+
   const { batchId } = useParams()
   const selectedEngineId = useSelectedEngine()
   const selectedEngineResource = React.useMemo(
@@ -151,6 +162,7 @@ export default function BatchesList() {
       <PageHeader
         icon={Package}
         title="Batches"
+        actions={<BatchLinks engineId={selectedEngineId} />}
         subtitle="Track batch operations and background jobs"
         gradient={PAGE_GRADIENTS.green}
       />

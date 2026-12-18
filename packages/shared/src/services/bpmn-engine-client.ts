@@ -878,9 +878,14 @@ export const camundaDeleteWithConnection = <T = unknown>(engine: EngineConnectio
 // -----------------------------
 export const postProcessInstanceDeleteAsync = <T = Batch>(engineId: string, body: DeleteProcessInstancesRequest) => camundaPost<T>(engineId, '/process-instance/delete', body)
 export const postProcessInstanceSuspendedAsync = <T = Batch>(engineId: string, body: SuspendProcessInstancesRequest) => camundaPost<T>(engineId, '/process-instance/suspended-async', body)
-export const postJobRetriesAsync = <T = Batch>(engineId: string, body: SetJobRetriesAsyncRequest) => camundaPost<T>(engineId, '/job/retries-async', body)
+export const postJobRetriesAsync = <T = Batch>(engineId: string, body: SetJobRetriesAsyncRequest) => camundaPost<T>(engineId, '/job/retries', body)
 export const getBatchInfo = <T = Batch>(engineId: string, id: string) => camundaGet<T>(engineId, `/batch/${encodeURIComponent(id)}`)
-export const getBatchStatistics = <T = BatchStatistics>(engineId: string, id: string) => camundaGet<T>(engineId, `/batch/${encodeURIComponent(id)}/statistics`)
+export async function getBatchStatistics<T = BatchStatistics>(engineId: string, id: string): Promise<T | null> {
+  if (!id) return null
+  const rows = await camundaGet<Array<T & { id: string }>>(engineId, '/batch/statistics', { batchId: id })
+  if (!Array.isArray(rows)) throw new Error('Invalid batch statistics response')
+  return rows.find(row => row?.id === id) ?? null
+}
 export const deleteBatchById = <T = void>(engineId: string, id: string) => camundaDelete<T>(engineId, `/batch/${encodeURIComponent(id)}`)
 export const setBatchSuspensionState = <T = void>(engineId: string, id: string, body: SetSuspensionStateRequest) =>
   camundaPut<T>(engineId, `/batch/${encodeURIComponent(id)}/suspended`, body)

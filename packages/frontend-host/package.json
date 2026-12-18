@@ -1,6 +1,6 @@
 {
   "name": "@enterpriseglue/frontend-host",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "description": "OSS frontend host for EnterpriseGlue — routes, enterprise loader, extension registry, and feature components",
   "license": "Apache-2.0",
   "repository": {
@@ -50,6 +50,7 @@
   },
   "dependencies": {
     "@bpmn-io/properties-panel": "^3.33.0",
+    "@carbon/charts-react": "^1.27.0",
     "@carbon/icons-react": "11.80.0",
     "@carbon/react": "1.107.0",
     "@carbon/styles": "1.106.0",

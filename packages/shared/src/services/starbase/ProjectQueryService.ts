@@ -7,7 +7,7 @@ import { EngineHealth } from '@enterpriseglue/shared/db/entities/EngineHealth.js
 import { EngineProjectAccess } from '@enterpriseglue/shared/db/entities/EngineProjectAccess.js';
 import { EngineAccessRequest } from '@enterpriseglue/shared/db/entities/EngineAccessRequest.js';
 import { EnvironmentTag } from '@enterpriseglue/shared/db/entities/EnvironmentTag.js';
-import { In } from 'typeorm';
+import { In, Not } from 'typeorm';
 import { engineTenancyVisibilityWhere } from '@enterpriseglue/shared/engine-tenancy/visibility.js';
 import { generateId, unixTimestamp } from '@enterpriseglue/shared/utils/id.js';
 import { applyPreparedEngineImportToProject, type PreparedEngineImport } from '@enterpriseglue/shared/services/starbase/engine-import-service.js';
@@ -167,7 +167,7 @@ class ProjectQueryServiceImpl {
       }
 
       const healthRows = await engineHealthRepo.find({
-        where: { engineId: In(visibleEngineIds) },
+        where: { engineId: In(visibleEngineIds), status: Not('monitoring-v1') },
         order: { checkedAt: 'DESC' },
         select: ['engineId', 'status', 'latencyMs', 'checkedAt']
       });

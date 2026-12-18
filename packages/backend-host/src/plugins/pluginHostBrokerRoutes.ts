@@ -26,6 +26,7 @@ import {
 import type { PluginInvocationReplayStoreV1 } from '@enterpriseglue/plugin-runtime/gateway';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { Engine } from '@enterpriseglue/shared/infrastructure/persistence/entities/Engine.js';
+import { Not } from 'typeorm';
 import { EngineHealth } from '@enterpriseglue/shared/infrastructure/persistence/entities/EngineHealth.js';
 import { camundaGet } from '@enterpriseglue/shared/services/bpmn-engine-client.js';
 import { isTenantVisibleForAuthz } from '@enterpriseglue/shared/authz/tenant-scope.js';
@@ -296,7 +297,7 @@ export async function loadPluginResourceMetadataV1(
       return undefined;
     }
     const health = await dataSource.getRepository(EngineHealth).findOne({
-      where: { engineId: engine.id },
+      where: { engineId: engine.id, status: Not('monitoring-v1') },
       order: { checkedAt: 'DESC' },
     });
     return {

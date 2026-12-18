@@ -571,6 +571,9 @@ importers:
       '@bpmn-io/properties-panel':
         specifier: ^3.33.0
         version: 3.51.2(@bpmn-io/cm-theme@0.2.2(@codemirror/state@6.7.1)(@codemirror/view@6.43.9))
+      '@carbon/charts-react':
+        specifier: ^1.27.0
+        version: 1.27.18(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       '@carbon/icons-react':
         specifier: 11.80.0
         version: 11.80.0(react@19.2.6)

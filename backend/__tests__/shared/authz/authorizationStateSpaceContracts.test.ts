@@ -174,16 +174,24 @@ describe('authorization state-space contract', () => {
       actionCount: AUTHZ_ACTIONS.length,
     });
 
-    // The expanded authorization surface includes all 236 canonical actions,
-    // including managed-engine workload registration/decommission and self-onboarding
-    // identities. Keep both exact sentinels so an unreviewed catalog change
+    // Cleanup and Jobs add seven actions. Batch management adds four and Monitoring two.
+    // Keep both exact sentinels so an unreviewed catalog change
     // cannot silently alter the generated coverage denominator.
     expect(AUTHZ_ACTIONS.map((action) => action.actionId)).toEqual(expect.arrayContaining([
       'platform.tenants.workload.managed-engines.register',
       'platform.tenants.workload.managed-engines.decommission',
+      'engine.runtime.history-cleanup.read',
+      'engine.runtime.monitoring.read',
+      'engine.runtime.monitoring.acknowledge',
+      'engine.runtime.batches.manage',
+      'engine.runtime.batches.jobs.skip',
+      'engine.runtime.batches.history.delete',
+      'engine.runtime.batches.removal-time',
+      'engine.runtime.jobs.due-date.update',
+      'engine.runtime.job-definitions.priority.update',
     ]));
-    expect(AUTHZ_ACTIONS).toHaveLength(236);
-    expect(summary.rawTupleCount).toBe(166_521_600);
+    expect(AUTHZ_ACTIONS).toHaveLength(249);
+    expect(summary.rawTupleCount).toBe(175_694_400);
     expect(summary.compressedCellCount).toBe(105_840);
     expect(summary.applicableCellCount).toBeGreaterThan(0);
     expect(summary.invalidCompressedCellCount).toBeGreaterThan(0);

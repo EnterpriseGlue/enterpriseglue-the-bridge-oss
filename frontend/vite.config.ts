@@ -118,8 +118,16 @@ export default defineConfig(({ mode }) => {
     build: {
       chunkSizeWarningLimit: 1500,
       manifest: 'bundle-budget-manifest.json',
+      // Lazy chunks share bindings with the shell that already started them.
+      // Avoid issuing a second preload for that script in WebKit.
+      modulePreload: {
+        resolveDependencies: (_url, deps, { hostType }) => hostType === 'js'
+          ? deps.filter(dep => !/^assets\/eg-shell-[\w-]+\.js$/.test(dep))
+          : deps,
+      },
       rollupOptions: {
         output: {
+          entryFileNames: 'assets/eg-shell-[hash].js',
           manualChunks: enterpriseGlueManualChunk,
           // Keep shared build helpers out of on-demand vendor chunks.
           onlyExplicitManualChunks: true,

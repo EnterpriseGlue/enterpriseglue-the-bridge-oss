@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { In } from 'typeorm';
 
 vi.unmock('@enterpriseglue/shared/services/platform-admin/PolicyService.js');
 
@@ -49,7 +50,7 @@ let runtimeResourceSetId = '';
 let roleIds: string[] = [];
 
 describe('custom role scope matrix (database)', () => {
-  beforeAll(async () => {
+  beforeAll(async function initializeAuthorizationSchema() {
     const dataSource = await getDataSource();
     const queryRunner = dataSource.createQueryRunner();
     try {
@@ -63,6 +64,11 @@ describe('custom role scope matrix (database)', () => {
     if (skip) return;
 
     await permissionService.seedRbacFoundation(dataSource);
+  });
+
+  beforeAll(async function seedPrincipalsAndResources() {
+    if (skip) return;
+    const dataSource = await getDataSource();
     const [admin, directUser, groupUser] = await Promise.all([
       seedUser(`${prefix}-admin`),
       seedUser(`${prefix}-direct`),
@@ -105,7 +111,11 @@ describe('custom role scope matrix (database)', () => {
       dataSource.getRepository(Project).update({ id: projectId }, { tenantId }),
       dataSource.getRepository(Project).update({ id: siblingProjectId }, { tenantId }),
     ]);
+  });
 
+  beforeAll(async function seedScopedAssignments() {
+    if (skip) return;
+    const dataSource = await getDataSource();
     const group = await authzGroupService.createGroup({ tenantId, key: `${prefix}-operators`, name: `${prefix} operators`, createdById: adminUserId });
     groupId = group.id;
     await authzGroupService.addMembership({ tenantId, groupId, userId: groupUserId, createdById: adminUserId });
@@ -285,17 +295,17 @@ describe('custom role scope matrix (database)', () => {
   afterAll(async () => {
     if (skip) return;
     const dataSource = await getDataSource();
-    await dataSource.getRepository(RbacRoleAssignment).delete({ roleId: roleIds as any });
+    await dataSource.getRepository(RbacRoleAssignment).delete({ roleId: In(roleIds) });
     await dataSource.getRepository(RuntimeResourceSetMaterialization).delete({ runtimeResourceSetId });
     await dataSource.getRepository(RuntimeResourceSet).delete({ id: runtimeResourceSetId });
-    await dataSource.getRepository(RuntimeResource).delete({ id: [runtimeResourceId, runtimeSetResourceId, siblingRuntimeResourceId] as any });
+    await dataSource.getRepository(RuntimeResource).delete({ id: In([runtimeResourceId, runtimeSetResourceId, siblingRuntimeResourceId]) });
     await dataSource.getRepository(EngineSetMaterialization).delete({ engineSetId });
     await dataSource.getRepository(EngineSet).delete({ id: engineSetId });
     await dataSource.getRepository(AuthzGroupMembership).delete({ groupId });
     await dataSource.getRepository(AuthzGroup).delete({ id: groupId });
-    await dataSource.getRepository(AuthzAuditLog).delete({ userId: [directUserId, groupUserId] as any });
-    await dataSource.getRepository(RbacRolePermission).delete({ roleId: roleIds as any });
-    await dataSource.getRepository(RbacRole).delete({ id: roleIds as any });
+    await dataSource.getRepository(AuthzAuditLog).delete({ userId: In([directUserId, groupUserId]) });
+    await dataSource.getRepository(RbacRolePermission).delete({ roleId: In(roleIds) });
+    await dataSource.getRepository(RbacRole).delete({ id: In(roleIds) });
     await cleanupEngines([directEngineId, engineSetEngineId, runtimeEngineId]);
     await cleanupSeededData(prefix, [projectId, siblingProjectId], [adminUserId, directUserId, groupUserId]);
   });
