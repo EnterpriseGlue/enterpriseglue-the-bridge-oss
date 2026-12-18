@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const stores = vi.hoisted(() => ({
-  externalIdentity: { findOne: vi.fn(), insert: vi.fn(), update: vi.fn() },
+  externalIdentity: { findOne: vi.fn(), findOneBy: vi.fn(), insert: vi.fn(), update: vi.fn() },
+  memberships: { find: vi.fn() },
+  audit: { insert: vi.fn() },
   user: { findOneBy: vi.fn(), insert: vi.fn(), update: vi.fn() },
   identityProvider: { update: vi.fn() },
   reconciliationCheckpoint: { update: vi.fn() },
@@ -32,7 +34,10 @@ describe('IdentityProviderProvisioningService', () => {
         ? stores.identityProvider
         : entity.name === 'IdentityReconciliationCheckpoint'
           ? stores.reconciliationCheckpoint
-        : stores.user);
+        : entity.name === 'AuthzGroupMembership' ? stores.memberships
+        : entity.name === 'AuditLog' ? stores.audit : stores.user);
+    stores.memberships.find.mockResolvedValue([]);
+    stores.externalIdentity.findOneBy.mockResolvedValue(null);
     stores.identityProvider.update.mockResolvedValue({ affected: 1 });
     stores.reconciliationCheckpoint.update.mockResolvedValue({ affected: 1 });
     stores.externalIdentity.findOne.mockResolvedValue(null);
@@ -93,7 +98,7 @@ describe('IdentityProviderProvisioningService', () => {
     expect(stores.externalIdentity.update).toHaveBeenCalledWith({ id: 'identity-1' }, expect.objectContaining({ userId: 'user-1' }));
   });
 
-  it('rejects a new provider subject that tries to link an existing local account without explicit provider approval', async () => {
+  it('retains the disabled policy of a legacy provider without a saved linking flag', async () => {
     stores.user.findOneBy.mockResolvedValueOnce({ id: 'local-user-1', email: 'person@example.test', isEmailVerified: true });
     const provider = { id: 'provider-1', tenantId: 'tenant-1', directoryTenantId: 'directory-1', configurationJson: '{}' } as any;
 
@@ -103,7 +108,7 @@ describe('IdentityProviderProvisioningService', () => {
     expect(ssoNormalizedIdentityService.upsertIdentityWithManager).not.toHaveBeenCalled();
   });
 
-  it('allows verified email linking only when the selected provider explicitly enables it', async () => {
+  it('keeps the ID and password of an eligible local user when verified linking is enabled', async () => {
     const existingUser = { id: 'local-user-1', email: 'person@example.test', firstName: null, lastName: null, platformRole: 'user', authProvider: 'local', passwordHash: 'local-password-hash', isActive: true, isEmailVerified: true };
     stores.user.findOneBy.mockResolvedValueOnce(existingUser);
     const provider = { id: 'provider-1', tenantId: 'tenant-1', directoryTenantId: 'directory-1', configurationJson: JSON.stringify({ allowVerifiedEmailLinking: true }) } as any;
@@ -112,7 +117,48 @@ describe('IdentityProviderProvisioningService', () => {
       subjectId: 'subject-1', email: 'person@example.test', claims: { sub: 'subject-1', email: 'person@example.test' },
     });
     expect(stores.user.update).toHaveBeenCalledWith({ id: 'local-user-1' }, expect.objectContaining({ email: 'person@example.test', authProvider: 'local' }));
-    expect(ssoNormalizedIdentityService.upsertIdentityWithManager).toHaveBeenCalledWith(manager, expect.objectContaining({ userId: 'local-user-1' }));
+    expect(ssoNormalizedIdentityService.upsertIdentityWithManager).toHaveBeenCalledWith(manager, expect.objectContaining({ userId: 'local-user-1', combineRoles: true }));
+    expect(stores.user.insert).not.toHaveBeenCalled();
+    expect(stores.user.update.mock.calls[0][1]).not.toHaveProperty('passwordHash');
+  });
+
+  it.each(['disabled', 'unverified', 'pending', 'locked', 'reset', 'administrator', 'another subject', 'linking off'])(
+    'makes no identity or grant changes on a blocked password account (%s)', async (reason) => {
+      stores.user.findOneBy.mockResolvedValue({
+        id: 'existing', authProvider: 'local', email: 'person@example.test',
+        isActive: reason !== 'disabled', isEmailVerified: reason !== 'unverified',
+        passwordHash: reason === 'pending' ? null : 'hash', mustResetPassword: reason === 'reset',
+        lockedUntil: reason === 'locked' ? Date.now() + 60000 : null,
+      });
+      if (reason === 'administrator') stores.memberships.find.mockResolvedValue([{ userId: 'existing', expiresAt: null }]);
+      if (reason === 'another subject') stores.externalIdentity.findOneBy.mockResolvedValue({ subjectId: 'old' });
+      const provider = { id: 'p', tenantId: null, configurationJson: JSON.stringify({ allowVerifiedEmailLinking: reason !== 'linking off' }) } as any;
+      await expect(identityProviderProvisioningService.provisionOidcUser(provider, {
+        sub: 'new', email: 'person@example.test', email_verified: true,
+      } as any)).rejects.toThrow(/independent verification|linking is disabled/);
+      expect(stores.user.update).not.toHaveBeenCalled();
+      expect(stores.externalIdentity.insert).not.toHaveBeenCalled();
+      expect(stores.audit.insert).not.toHaveBeenCalled();
+      expect(ssoNormalizedIdentityService.upsertIdentityWithManager).not.toHaveBeenCalled();
+    });
+
+  it('keeps SAML login and account linking independent of role mapping', async () => {
+    stores.user.findOneBy.mockResolvedValue({ id: 'local', authProvider: 'local', email: 'person@example.test',
+      isActive: true, isEmailVerified: true, passwordHash: 'hash' });
+    const provider = { id: 'p', tenantId: null, configurationJson: '{"allowVerifiedEmailLinking":true,"roleMappingMode":"existing_only"}' } as any;
+    await identityProviderProvisioningService.provisionSamlUser(provider, {
+      subjectId: 'saml-subject', email: 'PERSON@example.test', claims: { groups: ['operators'] },
+    });
+    expect(stores.externalIdentity.insert).toHaveBeenCalledWith(expect.objectContaining({ userId: 'local', subjectId: 'saml-subject' }));
+    expect(ssoNormalizedIdentityService.upsertIdentityWithManager).toHaveBeenCalledWith(manager, expect.objectContaining({ combineRoles: false }));
+  });
+
+  it('does not use email verification evidence for preferred_username', async () => {
+    const provider = { id: 'p', tenantId: null, configurationJson: '{"allowVerifiedEmailLinking":true}' } as any;
+    await expect(identityProviderProvisioningService.provisionOidcUser(provider, {
+      sub: 'new', preferred_username: 'person@example.test', email_verified: true,
+    } as any)).rejects.toThrow('email must be verified');
+    expect(stores.user.findOneBy).not.toHaveBeenCalled();
   });
 
   it('never uses an unverified OIDC email for an account link, even when the provider enables verified-email linking', async () => {

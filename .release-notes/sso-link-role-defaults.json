@@ -1,0 +1,84 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "sso-link-role-defaults",
+  "type": "feature",
+  "scope": "identity",
+  "breaking": false,
+  "audiences": [
+    "administrators",
+    "operators",
+    "developers",
+    "security"
+  ],
+  "summary": "New single-tenant providers default to verified account linking. Providers combine existing access with mapped SSO roles by default and can use existing access only.",
+  "userImpact": [
+    "Eligible password users can sign in through a new trusted provider while retaining their account ID, history and existing grants."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": [
+      "Review provider email ownership guarantees before enabling SSO. Existing providers retain their linking policy."
+    ]
+  },
+  "configuration": [
+    "Set allowVerifiedEmailLinking and roleMappingMode in the provider membership form, API configuration or identity-providers.json."
+  ],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "Provider configuration accepts roleMappingMode with combine or existing_only."
+    ]
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": [
+      "Both controls use existing identity provider configuration JSON."
+    ]
+  },
+  "security": [
+    "Pooled accounts still require independent proof of account control. Automatic linking excludes platform administrators and requires verified provider evidence.",
+    "Browser schema validation and optional plugin loading avoid dynamic code generation under the production Content Security Policy."
+  ],
+  "documentation": [
+    "docs/how-to/auth-sso.md",
+    "docs/concepts/authentication-and-authoritative-provisioning.md",
+    "docs/how-to/common-configuration-use-case.md",
+    "docs/examples/identity-providers.json"
+  ],
+  "customerDocumentation": {
+    "impact": "required",
+    "owner": "documentation-maintainers",
+    "pages": ["configure-sso", "access-control"]
+  },
+  "knownLimitations": [
+    "An OIDC email without email_verified=true cannot establish an automatic link."
+  ],
+  "rollback": [
+    "Disable new links, review existing links and mappings, and remove roleMappingMode before downgrading. Older hosts always reconcile provider mappings."
+  ],
+  "validation": [
+    "Provider configuration, verified identity linking, membership reconciliation, bundle and portal regression tests."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.31.3",
+      "newVersion": "0.31.4",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.28.1",
+      "newVersion": "0.29.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.37.1",
+      "newVersion": "0.38.0",
+      "impact": "minor"
+    }
+  ]
+}

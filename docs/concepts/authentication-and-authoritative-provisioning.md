@@ -58,16 +58,23 @@ profile. The message stays until the person acts, the other sign-in options stay
 visible, and the page never names the method the account uses. This avoids both
 unsafe email-only linking and a generic server-error response.
 
-In a self-hosted `single`-organization installation, the provider can explicitly
-opt in to verified-email linking with `allowVerifiedEmailLinking=true`.
-EnterpriseGlue then accepts a new provider subject for an existing active
-account only after a fresh provider sign-in supplies accepted email-verification
-evidence and the matching account email. A false or missing setting rejects
-the collision. The existing local password is preserved, so the person can use
-both methods while ordinary local passwords remain enabled. It does not create
-a password for an SSO-only account or transfer an already bound subject.
+In a self-hosted `single` installation new providers default to
+`allowVerifiedEmailLinking=true`. Older providers without a stored flag remain
+disabled for linking. An eligible account must be active, have a verified email
+and a local password, and have no lock, required password reset, platform
+administrator membership or previous subject for that provider. A trusted
+provider must supply the same verified email. After linking, the tenant,
+provider and stable subject identify the original user. The password, user ID,
+ownership and independent grants remain intact. Setting the flag to false
+blocks new automatic links and leaves existing links in place.
 Platform-scoped providers in `single` mode are not offered in the authenticated
-profile Connect flow; the single-organization opt-in is a distinct linking path.
+profile Connect flow. The single-organization policy is a distinct linking path.
+
+The independent `roleMappingMode` defaults to `combine`. Successful reconciliation
+applies configured mappings alongside existing grants and retains each source.
+`existing_only` suppresses SSO membership grants from this provider, including
+snapshot replay. Mandatory sign-in checks, baseline access, independent SCIM
+provisioning and project or engine membership authority remain separate.
 
 Account creation, linking, login policy, and authorization are separate.
 `login.localPassword=enabled` allows existing local credentials alongside SSO;

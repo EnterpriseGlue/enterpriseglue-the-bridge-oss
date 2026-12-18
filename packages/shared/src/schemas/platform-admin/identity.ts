@@ -76,12 +76,17 @@ export function normalizeIdentityProviderSyncForMandatoryLogin(value: unknown): 
   };
 }
 
-const IdentityProviderAuthorizationConfigurationSchema = z.object({
+// Omission is significant on update: keep the previously saved policy.
+export const IdentityProviderMembershipPolicySchema = z.object({
+  allowVerifiedEmailLinking: z.boolean().optional().describe('Automatically link eligible local password users on verified email. Defaults to true for new single-tenant providers. Pooled accounts always require independent proof of control.'),
+  roleMappingMode: z.enum(['combine', 'existing_only']).optional().describe('Combine existing access with mapped SSO memberships (default), or authenticate without applying this provider’s SSO mappings.'),
+});
+
+const IdentityProviderAuthorizationConfigurationSchema = IdentityProviderMembershipPolicySchema.extend({
   // This is optional in a protocol configuration because config bundles keep
   // it at the provider root and apply it when persisting the provider.  A
   // default here would add the key back to exported nested protocol settings
   // and make an export/diff round trip report a spurious update.
-  allowVerifiedEmailLinking: z.boolean().optional().describe('Single-tenant compatibility option. In pooled mode, verified email alone never links an existing shared account; independent account-control verification is required.'),
   authorizationAttributeKeys: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_.-]{0,127}$/)).max(20).optional(),
 });
 

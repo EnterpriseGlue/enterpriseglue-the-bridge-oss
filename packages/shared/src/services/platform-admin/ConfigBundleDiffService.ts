@@ -1,5 +1,6 @@
 import { normalizeEngineGatewaySettings, readEngineGatewaySettings } from './EngineGatewaySettingsService.js';
 import { config } from '../../config/index.js';
+import { bundleProviderConfiguration, providerConfigurationChanged, resolveProviderConfiguration } from './identity-provider-policy.js';
 import { ssoConnectionService } from './SsoConnectionService.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { AuthzGroup } from '@enterpriseglue/shared/infrastructure/persistence/entities/AuthzGroup.js';
@@ -264,14 +265,6 @@ function runtimeResourceChangeSummary(
     noLongerMatched: noLongerMatched.slice(0, RUNTIME_RESOURCE_DIFF_DETAIL_LIMIT).map(runtimeResourceReference),
     unmatchedSelectors: unmatchedSelectors.slice(0, RUNTIME_RESOURCE_DIFF_DETAIL_LIMIT),
     detailsTruncated: currentlyMaterialized.length > RUNTIME_RESOURCE_DIFF_DETAIL_LIMIT || newlyMatched.length > RUNTIME_RESOURCE_DIFF_DETAIL_LIMIT || noLongerMatched.length > RUNTIME_RESOURCE_DIFF_DETAIL_LIMIT || unmatchedSelectors.length > RUNTIME_RESOURCE_DIFF_DETAIL_LIMIT,
-  };
-}
-
-function providerConfiguration(provider: any): Record<string, unknown> {
-  return {
-    ...(provider[provider.type] || {}),
-    allowVerifiedEmailLinking: provider.allowVerifiedEmailLinking === true,
-    ...(provider.authorizationAttributeKeys?.length ? { authorizationAttributeKeys: provider.authorizationAttributeKeys } : {}),
   };
 }
 
@@ -1304,7 +1297,7 @@ class ConfigBundleDiffService {
 
     for (const provider of desiredIdentityProviders) {
       const existing = identityProvidersByKey.get(provider.key);
-      const configurationJson = JSON.stringify(providerConfiguration(provider));
+      const desiredConfiguration = resolveProviderConfiguration(bundleProviderConfiguration(provider), existing);
       const syncJson = JSON.stringify(provider.sync);
       const loginDomainsJson = JSON.stringify(provider.loginDomains);
       if (!existing) {
@@ -1320,7 +1313,8 @@ class ConfigBundleDiffService {
         existing.loginDomainsJson !== loginDomainsJson ||
         existing.authenticationMode !== provider.authenticationMode ||
         existing.directoryTenantId !== (provider.directoryTenantId || null) ||
-        existing.configurationJson !== configurationJson || existing.syncJson !== syncJson ||
+        providerConfigurationChanged(existing.configurationJson, JSON.stringify(desiredConfiguration)) ||
+        existing.syncJson !== syncJson ||
         existing.ownershipMode !== (provider.ownershipMode || 'config_locked')
       ) {
         changes.push({ objectType: 'identity_provider', key: provider.key, operation: 'update', currentId: existing.id, reason: 'Config-owned identity provider differs from the desired login presentation, protocol, configuration, sync, or ownership state' });

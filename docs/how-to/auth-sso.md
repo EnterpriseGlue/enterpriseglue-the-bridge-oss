@@ -432,11 +432,37 @@ scope. See [the common local configuration pattern](./common-configuration-use-c
 
 Separate local and SSO user populations need no account linking. If one person
 must use both methods on the same account, establish the local credential and
-use an approved linking path. For `single` mode, a provider's explicit
-`allowVerifiedEmailLinking=true` opt-in permits a fresh verified provider
-sign-in to link a new subject to an existing active account with the same
-email. A false/missing setting rejects that collision. A linked local account
-keeps its password; ordinary password login still depends on login policy.
+use an approved linking path. Configure these controls in **Identity providers →
+Membership**, inside the admin API's `configuration` object, or on each provider
+in [identity-providers.json](../examples/identity-providers.json) alongside
+`type`. For an update, omitted controls
+retain their saved values. Providers created before these defaults without a
+linking flag retain disabled linking.
+
+| Provider control | Default on creation | Effect |
+|---|---|---|
+| `allowVerifiedEmailLinking` | `true` in single mode, always off in pooled mode | Links an eligible local password user to a new subject with the same verified email. Set `false` to block new automatic links. |
+| `roleMappingMode` | `combine` | Adds mapped SSO memberships alongside existing access. Choose `existing_only` to authenticate without this provider's mapped grants. |
+
+Use automatic linking only with a trusted directory that verifies ownership and
+controls reassignment of email addresses. OIDC requires `email_verified=true`
+for the actual `email` claim. A username or matching domain is insufficient.
+SAML and LDAP rely on the configured, authoritative directory email attribute.
+Keep linking off for providers whose users can edit that attribute freely.
+The local account must have completed verification and password setup. Locked,
+inactive, reset-required and platform administrator accounts are ineligible.
+A linked local account retains its password subject to login policy. The link
+transaction records `identity.provider.account_linked` with the provider and
+user IDs, protocol and linking method. It omits email and raw claims.
+
+Changing the policy on an enabled provider revokes its sessions and clears
+its mapped memberships. With `combine`, the next successful sign-in reapplies
+matching grants. Authoritative mappings remove their own stale grants and
+additive mappings keep theirs. With `existing_only`, sign-in still refreshes
+identity evidence but neither sign-in nor replay grants mapped memberships.
+Manual, independent provisioning and other-provider grants remain intact.
+This setting does not change who may edit project or engine assignments.
+
 For tenant-scoped OIDC providers offered by **My Profile → Sign-in methods**,
 the authenticated Connect flow supplies separate account-control evidence.
 It is not offered for a platform-scoped provider in `single` mode. See
@@ -557,7 +583,7 @@ The unlinked subject fails closed. An administrator can use the provider's
 subject/account pair; that action is audited and cannot transfer the subject to
 another account. Recovery then requires a fresh provider sign-in with a
 verified email equal to the recorded provider email, and the provider's
-**Allow verified email account linking** setting must be enabled. Any different
+**Automatically link accounts by verified email** setting must be enabled. Any different
 email, unverified claim, disabled policy, or missing active local account stays
 blocked.
 
@@ -696,7 +722,8 @@ use [Local SSO, Administrator, and Engine Configuration](./common-configuration-
       "enabled": true,
       "authenticationMode": "direct",
       "directoryTenantId": "corporate-directory",
-      "allowVerifiedEmailLinking": false,
+      "allowVerifiedEmailLinking": true,
+      "roleMappingMode": "combine",
       "authorizationAttributeKeys": ["department"],
       "sync": {
         "triggers": ["login", "manual"],

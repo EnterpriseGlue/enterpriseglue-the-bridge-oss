@@ -194,11 +194,11 @@ Creating an account does not grant a Payments engine role. Assign platform and e
 
 Mixed login can serve separate local and Entra users without linking their accounts. If the same person needs both methods on one account, first complete their local account setup, then configure the intended Entra link.
 
-The example Entra provider has `allowVerifiedEmailLinking=false`. A new Entra subject whose email already belongs to an existing account is therefore rejected by the ordinary SSO callback; a matching email alone does not merge the accounts.
+The example pins both new single-organization provider defaults. With `allowVerifiedEmailLinking=true`, a fresh sign-in can link an eligible password account by verified email. An Entra token must include the actual `email` claim and `email_verified=true`. Without that proof the automatic link fails. Set the flag to `false` to prevent automatic linking. Existing providers keep their saved choices when the controls are omitted.
 
-For this single-organization installation, an operator can explicitly set `allowVerifiedEmailLinking=true` on the trusted Entra provider. A fresh, verified provider sign-in with the same email can then link to the existing active account. The application must accept the provider's email-verification evidence; an unverified claim still fails. The existing local password is preserved. Both methods remain usable only while ordinary local passwords are enabled and the account and provider remain active.
+With `roleMappingMode=combine`, mapped SSO memberships supplement existing grants. Set `roleMappingMode=existing_only` to keep independent access and suppress this provider's SSO mappings. Review the [provider policy and session effects](./auth-sso.md#one-account-with-local-credentials-and-sso) before changing an enabled provider.
 
-Use this option only where your organization trusts that provider to assert the existing account's email. It does not create a password for an SSO-only account, move a subject already linked to another account, or replace reviewed conflict recovery. See [existing-account linking](../concepts/authentication-and-authoritative-provisioning.md#existing-account-linking) for the separate authenticated linking path offered by compatible tenant-scoped OIDC providers.
+Enable automatic linking only when your organization trusts the provider to verify email ownership. Linking preserves the existing password, subject to the local sign-in policy. It does not create a password for an SSO-only account or transfer a linked subject to a different account. See [existing-account linking](../concepts/authentication-and-authoritative-provisioning.md#existing-account-linking) for the separate authenticated linking path offered by compatible tenant-scoped OIDC providers.
 
 ### 3.4 Register EnterpriseGlue in Entra
 
@@ -723,7 +723,8 @@ The schema name `enterpriseglue.ai/v1beta1` is the configuration format identifi
           "enabled": true,
           "authenticationMode": "direct",
           "directoryTenantId": "<ENTRA_TENANT_ID>",
-          "allowVerifiedEmailLinking": false,
+          "allowVerifiedEmailLinking": true,
+          "roleMappingMode": "combine",
           "sync": {
             "triggers": [
               "login"

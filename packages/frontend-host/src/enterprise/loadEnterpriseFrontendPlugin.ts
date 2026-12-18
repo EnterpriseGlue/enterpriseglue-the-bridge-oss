@@ -111,8 +111,8 @@ function isNavItemCandidate(value: unknown): value is NavExtension {
 }
 
 async function dynamicImport(specifier: string): Promise<unknown> {
-  const importer = new Function('s', 'return import(s)') as (s: string) => Promise<unknown>;
-  return importer(specifier);
+  // Resolve the optional module at runtime under the host's script policy.
+  return import(/* @vite-ignore */ specifier);
 }
 
 let cached: Promise<EnterpriseFrontendPlugin> | null = null;

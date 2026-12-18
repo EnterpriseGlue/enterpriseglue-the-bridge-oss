@@ -47,6 +47,7 @@ import { operatorSafeConfigBundleFailure } from './ConfigBundleSafeDiagnostics.j
 import { configBundleIdentityReplayTaskService } from './ConfigBundleIdentityReplayTaskService.js';
 import { configBundleRuntimeReconciliationTaskService } from './ConfigBundleRuntimeReconciliationTaskService.js';
 import { archiveIdentityProviderInStore, identityProviderService } from './IdentityProviderService.js';
+import { bundleProviderConfiguration } from './identity-provider-policy.js';
 import { identityProvisioningDirectoryService } from './IdentityProvisioningDirectoryService.js';
 import { identityEntitlementMappingService } from './IdentityEntitlementMappingService.js';
 import { authzGroupService } from './AuthzGroupService.js';
@@ -156,14 +157,6 @@ function engineCredentialFields(auth: any): Record<string, string | null> {
   if (auth.type === 'bearer') return { authType: 'bearer', username: null, passwordEnc: `ref:${auth.tokenRef}`, oauthTokenUrl: null, oauthScopes: null, oauthAudience: null };
   if (auth.type === 'oauth2-client-credentials') return { authType: 'oauth2-client-credentials', username: auth.username, passwordEnc: `ref:${auth.passwordRef}`, oauthTokenUrl: auth.tokenUrl, oauthScopes: auth.scopes || null, oauthAudience: auth.audience || null };
   return { authType: 'none', username: null, passwordEnc: null, oauthTokenUrl: null, oauthScopes: null, oauthAudience: null };
-}
-
-function providerConfiguration(provider: any): Record<string, unknown> {
-  return {
-    ...(provider[provider.type] || {}),
-    allowVerifiedEmailLinking: provider.allowVerifiedEmailLinking === true,
-    ...(provider.authorizationAttributeKeys?.length ? { authorizationAttributeKeys: provider.authorizationAttributeKeys } : {}),
-  };
 }
 
 function fail(message: string, statusCode: number): never {
@@ -867,7 +860,7 @@ class ConfigBundleApplyService {
               isEnabled: desired.enabled,
               authenticationMode: desired.authenticationMode,
               directoryTenantId: desired.directoryTenantId || null,
-              configuration: providerConfiguration(desired),
+              configuration: bundleProviderConfiguration(desired),
               sync: desired.sync,
               ownershipMode: desired.ownershipMode || 'config_locked',
               sourceRef: `config_bundle:${manifest.metadata.key}`,
@@ -890,7 +883,7 @@ class ConfigBundleApplyService {
               isEnabled: desired.enabled,
               authenticationMode: desired.authenticationMode,
               directoryTenantId: desired.directoryTenantId || null,
-              configuration: providerConfiguration(desired),
+              configuration: bundleProviderConfiguration(desired),
               sync: desired.sync,
               ownershipMode: desired.ownershipMode || 'config_locked',
               sourceRef: `config_bundle:${manifest.metadata.key}`,
