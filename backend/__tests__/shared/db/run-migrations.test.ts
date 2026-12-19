@@ -847,6 +847,12 @@ describe('runMigrations bootstrap behavior', () => {
         .mockReturnValueOnce(integrityRunner),
       getMetadata: vi.fn((entity: any) => ({
         tablePath: String(entity.name).toLowerCase(),
+        columns: [
+          { propertyName: 'engineOnboardingMode', default: 'manual_allowed' },
+          { propertyName: 'piiRedactionStyle', default: '<TYPE>' },
+          { propertyName: 'syncPullEnabled', default: false },
+          { propertyName: 'titleVerticalOffset', default: 0 },
+        ],
       })),
       synchronize: vi.fn().mockResolvedValue(undefined),
       showMigrations: vi.fn().mockResolvedValue(true),
@@ -866,7 +872,10 @@ describe('runMigrations bootstrap behavior', () => {
     (getDataSource as unknown as Mock).mockResolvedValue(dataSource);
 
     await runMigrations();
-    expect(insertSettings).toHaveBeenCalledWith(expect.objectContaining({ id: 'default', engineOnboardingMode: 'self_service' }));
+    expect(insertSettings).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'default', engineOnboardingMode: 'self_service', piiRedactionStyle: '<TYPE>',
+      syncPullEnabled: false, titleVerticalOffset: 0,
+    }));
 
     expect(dataSource.runMigrations).not.toHaveBeenCalled();
     expect(ledgerRunner.release).toHaveBeenCalledTimes(1);

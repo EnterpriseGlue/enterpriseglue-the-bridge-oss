@@ -32,6 +32,11 @@ describe('Engine registration for new platform users', () => {
     alice = await seedUser(prefix);
     bob = await seedUser(`${prefix}-bob`);
     admin = await seedUser(`${prefix}-admin`, { platformRole: 'admin' });
+    // Exercise both ownership states independently of which configuration
+    // fixtures ran before this suite. Restore the original in afterAll.
+    await settings.save({ id: 'default', updatedAt: Date.now(), accessGovernanceOwnershipMode: 'config_locked' });
+    await changeMode(admin, 'self_service').expect(403);
+    await settings.update({ id: 'default' }, { accessGovernanceOwnershipMode: 'manual' });
     await request(app).put('/api/admin/settings').set('Authorization', `Bearer ${admin.token}`)
       .send({ engineOnboardingMode: 'self_service', engineConnectionPolicy: { connectionModes: ['direct', 'customer_sidecar'], authTypes: ['basic', 'bearer', 'oauth2-client-credentials', 'none'] }, credentiallessCustomerSidecarsEnabled: false }).expect(200);
   }, 60000);
