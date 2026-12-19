@@ -121,7 +121,10 @@ test('production NGINX validates upstream TLS and mTLS across the frontend API b
 
   // Frontend liveness is independent of the upstream. Make the first proxy
   // request only after the fixture has bound all three listeners.
-  await t.waitFor(() => run('docker', 'logs', gatewayName).includes('Gateway ready'), { timeout: 10_000 })
+  // waitFor retries a thrown assertion. A false return value still resolves.
+  await t.waitFor(() => {
+    assert.match(run('docker', 'logs', gatewayName), /^Gateway ready$/m)
+  }, { timeout: 10_000 })
 
   const frontendArgs = (env) => [
     '--network', network, '--mount', 'type=bind,src=' + secretDirectory + ',dst=' + mount + ',readonly',
