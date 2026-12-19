@@ -174,7 +174,7 @@ describe('authorization state-space contract', () => {
       actionCount: AUTHZ_ACTIONS.length,
     });
 
-    // Cleanup and Jobs add seven actions. Batch management adds four and Monitoring two.
+    // Retiring saved filters removes the read and manage actions.
     // Keep both exact sentinels so an unreviewed catalog change
     // cannot silently alter the generated coverage denominator.
     expect(AUTHZ_ACTIONS.map((action) => action.actionId)).toEqual(expect.arrayContaining([
@@ -190,8 +190,9 @@ describe('authorization state-space contract', () => {
       'engine.runtime.jobs.due-date.update',
       'engine.runtime.job-definitions.priority.update',
     ]));
-    expect(AUTHZ_ACTIONS).toHaveLength(249);
-    expect(summary.rawTupleCount).toBe(175_694_400);
+    expect(AUTHZ_ACTIONS.filter(action => action.actionId.startsWith('engine.saved-filters.'))).toEqual([]);
+    expect(AUTHZ_ACTIONS).toHaveLength(247);
+    expect(summary.rawTupleCount).toBe(174_283_200);
     expect(summary.compressedCellCount).toBe(105_840);
     expect(summary.applicableCellCount).toBeGreaterThan(0);
     expect(summary.invalidCompressedCellCount).toBeGreaterThan(0);

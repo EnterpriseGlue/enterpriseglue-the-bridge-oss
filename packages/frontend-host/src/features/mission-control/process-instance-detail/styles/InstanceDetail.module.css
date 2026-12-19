@@ -49,107 +49,87 @@
   display: flex;
   flex-direction: column;
   height: 100%;
-  overflow: hidden;
+  overflow: auto;
   width: 100%;
 }
 
-/* Info bar (header) */
+.bottomPaneContainer > :global(.jobs-context), .activityPanes { min-height: 12rem; }
+
+/* Keep instance controls and metadata quieter than the diagram and incident. */
 .infoBar {
-  border-bottom: 1px solid var(--color-border-primary);
-  background: var(--cds-interactive-01);
-  color: var(--cds-text-on-color);
-  width: 100%;
-  height: 36px;
-  min-height: 36px;
-  max-height: 36px;
+  background: var(--cds-layer-01);
+  color: var(--cds-text-primary);
+  border-block-end: 1px solid var(--cds-border-subtle-01);
+  display: flex;
+  align-items: center;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  padding: 0.375rem 1rem;
+  min-height: 2.75rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  container-type: inline-size;
 }
 
-.infoBarContent {
-  padding-left: var(--spacing-4);
-  padding-right: var(--spacing-4);
-  height: 100%;
+.summaryIdentity, .summaryState, .summaryMeta, .instanceActions, .instanceLink {
   display: flex;
   align-items: center;
 }
 
-.infoBarGrid {
-  display: grid;
-  grid-template-columns: 1.3fr auto 1.1fr auto 0.45fr auto 2.3fr auto 1.3fr auto auto;
-  gap: var(--spacing-3);
-  align-items: center;
-  width: 100%;
+.summaryIdentity {
+  min-width: 0;
+  gap: 0.625rem;
 }
 
-.infoBarGridHistory {
-  grid-template-columns: minmax(0, 1.7fr) auto minmax(0, 0.85fr) auto minmax(0, 3.1fr) auto minmax(0, 0.9fr) auto auto;
+.summaryName {
+  font-size: 1rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
-/* Info bar items */
-.infoBarText {
-  font-size: var(--text-14);
-  font-weight: 500;
-  color: var(--cds-text-on-color);
+.summaryState {
+  gap: 0.25rem;
+  color: var(--cds-text-secondary);
 }
 
-.infoBarTextWithFlex {
-  font-size: var(--text-14);
-  font-weight: 500;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
+.summaryMeta {
+  gap: 0.25rem 1.25rem;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Divider */
-.divider {
-  width: 1px;
-  height: 20px;
-  background: rgba(255, 255, 255, 0.3);
+.metaLabel {
+  color: var(--cds-text-secondary);
+  margin-inline-end: 0.25rem;
 }
 
-/* Badge (glassmorphism effect) */
-.badge {
-  background: rgba(255, 255, 255, 0.15);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  color: var(--cds-text-on-color);
-  padding: 1px 4px;
-  border-radius: 3px;
+.instanceActions {
+  margin-inline-start: auto;
+  border-inline-start: 1px solid var(--cds-border-subtle-01);
+  padding-inline-start: 0.5rem;
 }
 
-/* Buttons */
 .linkButton {
-  border: none;
+  color: var(--cds-link-primary);
   background: transparent;
-  padding: 0;
-  color: var(--cds-text-on-color);
-  font-size: var(--text-14);
-  font-weight: 500;
-}
-
-.iconButton {
   border: none;
-  background: transparent;
   padding: 0;
+  font: inherit;
   cursor: pointer;
-  display: flex;
-  align-items: center;
 }
 
-.iconButtonWhite {
-  fill: var(--cds-icon-on-color) !important;
-}
+.linkButton:hover { text-decoration: underline; }
+.linkButton:focus-visible { outline: 2px solid var(--cds-focus); }
 
-/* For Carbon Button renderIcon - needs !important to override Carbon's styles */
-.iconButtonWhite svg {
-  fill: var(--cds-icon-on-color) !important;
-}
-
-/* Parent ID inline flex */
-.inlineFlexContainer {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-2);
+@container (max-width: 60rem) {
+  .summaryMeta {
+    flex-basis: 100%;
+    order: 1;
+    gap: 0.25rem 1rem;
+    font-size: 0.8125rem;
+  }
+  .summaryIdentity { flex: 1 1 8rem; }
 }
 
 /* Diagram container */
@@ -192,62 +172,60 @@
   line-height: 1.4;
 }
 
-/* Incident banner (below info bar) */
+/* Persistent incident context, including native plugin actions. */
 .incidentBanner {
-  background: var(--cds-support-error);
-  color: var(--cds-text-on-color);
-  min-height: var(--cds-spacing-09, 3rem);
+  background: var(--cds-notification-background-error, #fff1f1);
+  color: var(--cds-text-primary);
+  border-inline-start: 3px solid var(--cds-support-error);
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  column-gap: var(--cds-spacing-05, 1rem);
-  row-gap: var(--cds-spacing-03, 0.5rem);
-  padding: var(--cds-spacing-03, 0.5rem) var(--cds-spacing-05, 1rem);
-  border-top: 1px solid var(--color-border-primary);
+  gap: 0.25rem 1rem;
+  padding: 0.25rem 1rem 0.25rem calc(1rem - 3px);
+  min-height: 2.75rem;
 }
 
 .incidentBannerText {
-  font-size: var(--text-14);
-  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
   line-height: 1.25rem;
   min-width: 0;
   flex: 1 1 20rem;
 }
 
+.incidentBannerText > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  min-width: 0;
+}
+
+.incidentBannerText strong { font-weight: 600; }
+.incidentBannerText span {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .incidentBannerActions {
   display: flex;
-  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--spacing-2);
+  gap: 0.25rem;
   margin-inline-start: auto;
-}
-
-.incidentBannerButton {
-  color: var(--cds-text-on-color);
-  text-decoration: none;
-}
-
-.incidentBannerButton:hover,
-.incidentBannerButton:focus-visible {
-  color: var(--cds-text-on-color) !important;
-  background-color: rgba(255, 255, 255, 0.12) !important;
-  text-decoration: underline;
-}
-
-.incidentBannerButton:focus-visible {
-  outline: 2px solid var(--cds-focus-inset, #ffffff);
-  outline-offset: -2px;
+  max-width: 100%;
 }
 
 @media (max-width: 42rem) {
-  .incidentBannerActions {
-    flex-basis: 100%;
-    justify-content: flex-start;
-    margin-inline-start: 0;
-  }
+  .incidentBanner { padding-block: 0.5rem; }
+  .incidentBannerActions { margin-inline-start: 0; justify-content: flex-start; }
 }
 
 /* Modification mode banner */
@@ -271,15 +249,17 @@
   gap: var(--spacing-2);
 }
 
-/* Bottom pane container */
-.bottomPaneContainer {
-  display: flex;
-  height: 100%;
-  overflow: hidden;
-}
-
-
 /* Hide scrollbars in Instance History timeline */
 :global(.timeline-scroll-container::-webkit-scrollbar) {
   display: none;
+}
+
+@media (max-width: 64rem) {
+  .activityPanes { min-width: 32rem; }
+  .activityPanes .splitPane > :first-child { min-width: min(16rem, 75vw); }
+}
+
+@container execution-trail (max-width: 17rem) {
+  .countsLabel { display: none; }
+  .trailRows { --trail-duration: 4rem; }
 }

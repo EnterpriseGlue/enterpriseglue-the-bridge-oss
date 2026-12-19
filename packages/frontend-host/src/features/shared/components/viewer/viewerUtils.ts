@@ -35,6 +35,12 @@ export function applyZoomWithPadding(canvas: any, paddingFactor: number = PADDIN
   try {
     canvas.zoom('fit-viewport', 'auto')
     const vb = canvas.viewbox()
+    // diagram-js expects screen pixels for the zoom pivot. At low scale a
+    // diagram-space pivot can push the far end of the process off screen.
+    if (vb.outer?.width && vb.outer.width < 600) {
+      canvas.zoom(vb.scale * Math.min(paddingFactor, 0.84), { x: vb.outer.width / 2, y: vb.outer.height / 2 })
+      return
+    }
     const center = {
       x: vb.x + vb.width / 2,
       y: vb.y + vb.height / 2,

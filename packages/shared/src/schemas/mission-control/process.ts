@@ -99,15 +99,28 @@ export const ProcessInstanceDetailSchema = ProcessInstanceSchema.extend({
 
 export const ActivityCountByActivityIdSchema = z.record(z.string(), z.number().nonnegative());
 
+const statusMode = z.literal('instance').optional().describe('Count each process instance once per activity, with incidents taking priority over active or suspended work.')
+
 export const ActivityCountsByStateSchema = z.object({
   active: ActivityCountByActivityIdSchema,
   incidents: ActivityCountByActivityIdSchema,
   suspended: ActivityCountByActivityIdSchema,
   canceled: ActivityCountByActivityIdSchema,
   completed: ActivityCountByActivityIdSchema,
+  summary: z.object({
+    active: z.number().int().nonnegative(),
+    suspended: z.number().int().nonnegative(),
+    incidents: z.number().int().nonnegative(),
+    completed: z.number().int().nonnegative(),
+    canceled: z.number().int().nonnegative(),
+    openIncidents: z.number().int().nonnegative(),
+    propagated: ActivityCountByActivityIdSchema,
+    direct: ActivityCountByActivityIdSchema.optional(),
+  }).optional(),
 });
 
 export const ActivityCountsByStateQueryParamsSchema = z.object({
+  statusMode,
   engineId: z.string().optional(),
   startedAfter: z.iso.datetime({ offset: true }).describe('Inclusive lower bound on the process instance start time.').optional(),
   startedBefore: z.iso.datetime({ offset: true }).describe('Inclusive upper bound on the process instance start time.').optional(),
@@ -262,6 +275,7 @@ export const PreviewCountResponseSchema = z.object({
 // representation so the shared route validation does not alter the
 // Camunda-compatible adapter request. Unknown adapter filters remain intact.
 export const ProcessInstanceCollectionQueryParamsSchema = z.object({
+  statusMode,
   engineId: z.string().optional(),
   processDefinitionKey: z.string().optional(),
   processDefinitionId: z.string().optional(),

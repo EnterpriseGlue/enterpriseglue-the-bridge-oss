@@ -1,7 +1,7 @@
 import React from 'react'
 import AlertModal from '../../../../shared/components/AlertModal'
 import { EditVariableModal, AddVariableModal, BulkUploadVariablesModal, VariableHistoryModal } from './VariableModals'
-import type { VariableHistoryEntry, VariableHistoryTarget } from './types'
+import type { Incident, VariableHistoryEntry, VariableHistoryTarget } from './types'
 import type { UiAuthzDecision } from '@enterpriseglue/shared/authz/permission-actions.js'
 import {
   IncidentDetailsModal,
@@ -13,6 +13,8 @@ import {
 
 interface ProcessInstanceModalsProps {
   incidentDetails: any | null
+  incidents?: Incident[]
+  onSelectIncident?: (id: string) => void
   engineRef?: string
   jobById: Map<string, any>
   onCloseIncident: () => void
@@ -92,6 +94,8 @@ interface ProcessInstanceModalsProps {
 
 export function ProcessInstanceModals({
   incidentDetails,
+  incidents,
+  onSelectIncident,
   engineRef,
   jobById,
   onCloseIncident,
@@ -164,6 +168,8 @@ export function ProcessInstanceModals({
     <>
       <IncidentDetailsModal
         incidentDetails={incidentDetails}
+        incidents={incidents}
+        onSelectIncident={onSelectIncident}
         engineRef={engineRef}
         jobById={jobById}
         onClose={onCloseIncident}

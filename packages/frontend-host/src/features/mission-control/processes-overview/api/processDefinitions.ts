@@ -2,10 +2,6 @@ import { ProcessInstancePageSchema, type ProcessInstancePage } from '@enterprise
 import { apiClient } from '../../../../shared/api/client'
 import { fetchList } from '../../../../shared/api/fetchList';
 import type {
-  SavedFilter as SharedSavedFilter,
-  SavedFilterCreateRequest as SharedSavedFilterCreateRequest,
-} from '@enterpriseglue/shared/schemas/mission-control/saved-filter.js'
-import type {
   ActivityCountByActivityId,
   ActivityCountsByState as SharedActivityCountsByState,
   ActivityCountsByStateQueryParams,
@@ -28,9 +24,6 @@ export type ProcessInstance = SharedProcessInstance
 
 export type ActivityCountsByState = SharedActivityCountsByState
 
-export type SavedProcessFilter = SharedSavedFilter
-export type CreateSavedProcessFilterRequest = SharedSavedFilterCreateRequest
-
 // API Functions
 export async function listProcessDefinitions(engineId?: string): Promise<ProcessDefinition[]> {
   const params = new URLSearchParams()
@@ -45,10 +38,11 @@ export async function getActiveActivityCounts(definitionId: string, engineId?: s
 
 export async function fetchActivityCountsByState(
   definitionId: string,
-  { engineId, startedAfter, startedBefore }: ActivityCountsByStateQueryParams = {},
+  { engineId, startedAfter, startedBefore, statusMode }: ActivityCountsByStateQueryParams = {},
 ): Promise<ActivityCountsByState> {
   const params = new URLSearchParams()
   if (engineId) params.set('engineId', engineId)
+  if (statusMode) params.set('statusMode', statusMode)
   if (startedAfter) params.set('startedAfter', startedAfter)
   if (startedBefore) params.set('startedBefore', startedBefore)
   const query = params.size ? `?${params}` : ''
@@ -61,6 +55,7 @@ export type GetProcessInstancesParams = Omit<
     | 'engineId'
     | 'processDefinitionId'
     | 'processDefinitionKey'
+    | 'statusMode'
     | 'activityId'
     | 'startedAfter'
     | 'startedBefore'
@@ -77,6 +72,7 @@ export type GetProcessInstancesParams = Omit<
 
 function processInstanceQuery(params: GetProcessInstancesParams) {
   const searchParams = new URLSearchParams()
+  if (params.statusMode) searchParams.set('statusMode', params.statusMode)
   if (params.engineId) searchParams.set('engineId', params.engineId)
   if (params.active) searchParams.set('active', 'true')
   if (params.completed) searchParams.set('completed', 'true')
@@ -112,18 +108,6 @@ export async function listProcessInstancePage(params: GetProcessInstancesParams 
 
 export async function fetchPreviewCount(body: PreviewCountRequest): Promise<PreviewCountResponse> {
   return apiClient.post<PreviewCountResponse>('/mission-control-api/process-instances/preview-count', body, { credentials: 'include' })
-}
-
-export async function listSavedProcessFilters(): Promise<SavedProcessFilter[]> {
-  return fetchList<SavedProcessFilter>('/engines-api/saved-filters', undefined, { credentials: 'include' })
-}
-
-export async function createSavedProcessFilter(body: CreateSavedProcessFilterRequest): Promise<SavedProcessFilter> {
-  return apiClient.post<SavedProcessFilter>('/engines-api/saved-filters', body, { credentials: 'include' })
-}
-
-export async function deleteSavedProcessFilter(filterId: string): Promise<void> {
-  await apiClient.delete(`/engines-api/saved-filters/${encodeURIComponent(filterId)}`, { credentials: 'include' })
 }
 
 // Instance-specific APIs

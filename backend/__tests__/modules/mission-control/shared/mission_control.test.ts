@@ -191,6 +191,20 @@ describe('mission-control shared mission_control routes', () => {
     expect(getActivityCountsByState).toHaveBeenCalledWith('engine-77', 'pd-1', expect.objectContaining(bounds));
   });
 
+  it('passes instance status mode through validation and returns aggregated origins without exposing child IDs', async () => {
+    const summary = { active: 0, incidents: 1, suspended: 0, completed: 0, canceled: 0,
+      openIncidents: 2, propagated: { review: 1 }, direct: { review: 1 } };
+    vi.mocked(getActivityCountsByState).mockResolvedValueOnce({
+      active: {}, incidents: { review: 1 }, suspended: {}, canceled: {}, completed: {}, summary,
+    });
+    const response = await request(app)
+      .get('/mission-control-api/process-definitions/pd-1/activity-counts-by-state')
+      .query({ engineId: 'engine-77', statusMode: 'instance' });
+    expect(response.status).toBe(200);
+    expect(response.body.summary).toEqual(summary);
+    expect(getActivityCountsByState).toHaveBeenCalledWith('engine-77', 'pd-1', expect.objectContaining({ statusMode: 'instance' }));
+  });
+
   it('rejects invalid activity count dates instead of returning unfiltered totals', async () => {
     const response = await request(app)
       .get('/mission-control-api/process-definitions/pd-1/activity-counts-by-state')

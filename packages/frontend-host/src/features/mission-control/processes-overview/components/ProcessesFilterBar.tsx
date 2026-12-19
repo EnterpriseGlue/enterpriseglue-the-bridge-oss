@@ -4,8 +4,8 @@ import {
   ComboBox,
   Button,
 } from '@carbon/react'
-import { Reset, PlayFilled, PauseFilled, Checkmark, Warning, Error as ErrorIcon } from '@carbon/icons-react'
-import { STATE_COLORS, InstanceState } from '../../../shared/components/viewer/viewerConstants'
+import { Reset } from '@carbon/icons-react'
+import { processStatuses, statusAppearance, StatusIcon } from '../../../shared/components/viewer/ProcessStatus'
 import { EngineSelector } from '../../../../components/EngineSelector'
 import './Processes.module.css'
 
@@ -90,31 +90,6 @@ export function ProcessesFilterBar({
     setVarValue('')
   }
 
-  const getStateBadgeColors = (stateId: string) => {
-    const state = stateId as InstanceState
-    if (STATE_COLORS[state]) {
-      return STATE_COLORS[state]
-    }
-    return { bg: 'var(--cds-tag-background-white, #ffffff)', fg: 'var(--cds-text-primary, #000000)' }
-  }
-
-  const getStateIcon = (stateId: string) => {
-    switch (stateId) {
-      case 'active':
-        return PlayFilled
-      case 'incidents':
-        return Warning
-      case 'suspended':
-        return PauseFilled
-      case 'completed':
-        return Checkmark
-      case 'canceled':
-        return ErrorIcon
-      default:
-        return null
-    }
-  }
-
   return (
     <div className="filter-bar-container" style={{ 
       padding: 'var(--spacing-0)', 
@@ -174,17 +149,9 @@ export function ProcessesFilterBar({
         />
       </div>
       <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-        {[
-          { id: 'active', label: 'Active' },
-          { id: 'incidents', label: 'Incidents' },
-          { id: 'suspended', label: 'Suspended' },
-          { id: 'completed', label: 'Completed' },
-          { id: 'canceled', label: 'Canceled' }
-        ].map(state => {
+        {processStatuses.map(state => {
           const isSelected = selectedStates.some(s => s.id === state.id)
-          const { bg, fg } = getStateBadgeColors(state.id)
-          const Icon = getStateIcon(state.id)
-          
+          const { bg, text: fg } = statusAppearance[state.id]
           const handleToggle = () => {
             if (isSelected) {
               setSelectedStates(selectedStates.filter(s => s.id !== state.id))
@@ -213,37 +180,7 @@ export function ProcessesFilterBar({
                 transition: 'all 0.15s ease',
               }}
             >
-              {Icon && (
-                state.id === 'active' || state.id === 'completed' ? (
-                  <span
-                    style={{
-                      width: 16,
-                      height: 16,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <Icon size={14} style={{ color: isSelected ? '#ffffff' : bg }} />
-                  </span>
-                ) : (
-                  <span
-                    style={{
-                      width: 16,
-                      height: 16,
-                      borderRadius: 9999,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0,
-                      background: bg,
-                    }}
-                  >
-                    <Icon size={12} style={{ color: '#ffffff' }} />
-                  </span>
-                )
-              )}
+              <StatusIcon state={state.id} dark={!isSelected} badge={isSelected} />
               {state.label}
             </button>
           )

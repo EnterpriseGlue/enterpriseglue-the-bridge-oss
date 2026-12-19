@@ -46,6 +46,33 @@
   background: var(--cds-field-01);
 }
 
+.timeAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.timeRange {
+  padding-block: 8px;
+  column-gap: 16px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.timeRows {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.timeRows > span {
+  color: var(--cds-text-secondary);
+  font-size: 12px;
+}
+
 .trigger:disabled {
   color: var(--cds-text-disabled);
   cursor: not-allowed;

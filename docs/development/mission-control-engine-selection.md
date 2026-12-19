@@ -41,6 +41,20 @@ deployment list by `deploymentId`. Its query cache is scoped to the engine
 and the current engine selection scope. Undated rows sort last by name. If
 no dates are available the picker reports the fallback to name order.
 
+Both overviews use `TimeRangeFilter` and the same Carbon dialog. Each
+overview reads and clears only its own date and time fields. The process
+queries use `startedAfter` and `startedBefore`. Decision history uses
+`evaluatedAfter` and `evaluatedBefore`. The client converts local dates and
+times to UTC for the request, omits bounds without dates and defaults
+missing times to 00:00 and 23:59. The upper bound includes the final
+millisecond of its minute.
+
+The process overview holds the current criteria in memory during navigation.
+A reload starts with the default criteria unless a definition link provides
+a selection. The host no longer registers `/engines-api/saved-filters` or its
+item routes. Existing `saved_filters` rows remain in place. The overview
+does not read or write those rows or the old browser storage key.
+
 ## Variable transport
 
 Runtime variable reads verify the same engine's live process identity before
@@ -437,3 +451,52 @@ The shared browser client settles an HTTP 204 response's empty stream before
 returning its acknowledgement. Stream failure rejects the call; it does not
 become success merely because response headers arrived. This also prevents a
 completed disconnect from leaving an unread browser transport that later aborts.
+
+## Process status queries
+
+The overview requests `statusMode=instance` on two authenticated GET endpoints.
+Both also mount under `/t/{tenantSlug}`. The tenant slug, session, engine
+selector (`engineId`) and runtime grants are checked on each request.
+
+| Path under `/mission-control-api` | Required runtime action | Response |
+| --- | --- | --- |
+| `/process-definitions/{id}/activity-counts-by-state` | `engine.runtime.process-definitions.read` | Five maps keyed by BPMN activity ID and an optional `summary` |
+| `/process-instances` | `engine.runtime.process-instances.read` | Existing collection or `{ items, total }` with `includeTotal=true` |
+
+Omitting `statusMode` preserves the original aggregation and filtering behavior.
+In instance mode the definition ID fixes the version. Optional `startedAfter`
+and `startedBefore` bounds apply to the process start time. The five summary
+totals classify each instance once. Open incidents take precedence over active
+and suspended states. The instance row retains its engine state for operation
+eligibility. `summary.openIncidents` counts distinct root incident IDs, falling
+back to the incident ID. `summary.propagated` counts distinct parents per
+activity where a cause or root points to another incident. `summary.direct`
+counts confirmed local origins. A parent can appear in both origin maps
+while contributing only once to the incident badge.
+
+Count maps deduplicate the pair of instance ID and activity ID. A process
+can visit several nodes in parallel. Never derive the definition total by
+adding the node counts. Finished counts use terminal end events within one
+second of process completion. Badge selection supplies `processDefinitionId`,
+`activityId` and one requested state. Incident filtering includes suspended
+parents and failures recorded before the activity started. The table applies
+its own text search and pagination after filtering. The diagram and the table
+read independently and can briefly differ as an engine advances. Missing
+history limits the available activity and start-time data.
+
+The overview and instance detail use the same unscaled `DiagramStatus`
+overlays. `layoutStatusBadges` reserves 48 × 24 CSS pixels for one or two
+digits, with a 16 px Carbon icon and 14 px tabular numerals. Longer values
+can widen a column or the full group if nearby labels and BPMN markers
+remain clear. Compact counts and the breakdown dialog retain exact values
+in their accessible names.
+
+React Query keys separate engines, definition versions, start bounds and
+instance filters. Refreshing the list also refreshes the counts. The sidebar
+summary lives only for the mounted overview. Child navigation uses recorded
+`calledProcessInstanceId` values in the current engine and tenant. Each
+child detail read is independently authorized.
+
+Invalid query or context returns 400, unauthenticated access 401, denied
+access 403 and missing resources 404. Engine and host failures follow the
+existing operation error responses.

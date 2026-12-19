@@ -14,6 +14,7 @@ import { useAlert } from '../../../shared/hooks/useAlert'
 import { PageLoader } from '../../../shared/components/PageLoader'
 import { useInstanceData } from './components/hooks/useInstanceData'
 import { useEngineSelection } from '../../../components/EngineSelector'
+import { DiagramStatus } from '../../shared/components/viewer/DiagramStatus'
 import { useDiagramOverlays } from './components/hooks/useDiagramOverlays'
 import { useVariableEditor } from './components/hooks/useVariableEditor'
 import { useInstanceRetry } from './components/hooks/useInstanceRetry'
@@ -148,7 +149,6 @@ export default function ProcessInstanceDetailPage() {
   const {
     histQ,
     runtimeQ,
-    defsQ,
     xmlQ,
     varsQ,
     histVarsQ,
@@ -211,7 +211,12 @@ export default function ProcessInstanceDetailPage() {
       if (activity.endTime) return true
       return !liveKeys.has(activity.activityInstanceId || activity.id)
     })
-    return [...historicRows, ...runtimeActivityInstances]
+    const historyById = new Map((actQ.data || []).map(a => [a.activityInstanceId || a.id, a]))
+    const liveRows = runtimeActivityInstances.map(a => {
+      const history = historyById.get(a.activityInstanceId || a.id)
+      return { ...a, startTime: history?.startTime, executionId: a.executionId || history?.executionId }
+    })
+    return [...historicRows, ...liveRows]
   }, [actQ.data, runtimeActivityInstances])
   const activityOverlayQ = React.useMemo(
     () => ({
@@ -254,7 +259,7 @@ export default function ProcessInstanceDetailPage() {
 
   // 2. Diagram Overlays Hook
   // Check if process instance is suspended (from runtime data)
-  const isSuspended = !!(runtimeQ.data as any)?.suspended
+  const isSuspended = Boolean(runtimeQ.data?.suspended ?? (status === 'SUSPENDED'))
   const [diagramImportRevision, setDiagramImportRevision] = React.useState(0)
   const [showTokenPassCounts, setShowTokenPassCounts] = React.useState(() => {
     try {
@@ -270,7 +275,7 @@ export default function ProcessInstanceDetailPage() {
       window.localStorage.setItem(INSTANCE_COUNTS_STORAGE_KEY, showTokenPassCounts ? '1' : '0')
     } catch {}
   }, [showTokenPassCounts])
-  const { viewerApi, setViewerApi, bpmnRef, applyOverlays } = useDiagramOverlays(activityOverlayQ, incidentsQ, { isSuspended, showTokenPassCounts })
+  const { viewerApi, setViewerApi, bpmnRef, applyOverlays, counts, direct, propagated, incidentExecutions } = useDiagramOverlays(activityOverlayQ, incidentsQ, { isSuspended, showTokenPassCounts })
   const handleDiagramImported = React.useCallback(() => {
     applyOverlays()
     setDiagramImportRevision((revision) => revision + 1)
@@ -434,9 +439,7 @@ export default function ProcessInstanceDetailPage() {
 
   // Local state (not from hooks)
   const [rightTab, setRightTab] = React.useState<'variables' | 'io'>('variables')
-  const [incidentDetails, setIncidentDetails] = React.useState<any | null>(null)
-  const [filterFlowNode, setFilterFlowNode] = React.useState('')
-  const [filterIncidentType, setFilterIncidentType] = React.useState('')
+  const [incidentId, setIncidentId] = React.useState<string | null>(null)
   const [terminateConfirmOpen, setTerminateConfirmOpen] = React.useState(false)
   const [terminateEngineId, setTerminateEngineId] = React.useState<string | null>(null)
   const [hoveredActivityId, setHoveredActivityId] = React.useState<string | null>(null)
@@ -461,7 +464,7 @@ export default function ProcessInstanceDetailPage() {
   const previousInteractionEngineIdRef = React.useRef(selectedEngineId)
   React.useEffect(() => {
     if (previousInteractionEngineIdRef.current === selectedEngineId) return
-    setIncidentDetails(null)
+    setIncidentId(null)
     setHistoryContext(null)
     setHoveredActivityId(null)
     setVariableHistoryTarget(null)
@@ -608,33 +611,6 @@ export default function ProcessInstanceDetailPage() {
       if (isCurrentRequest()) setBulkUploadBusy(false)
     }
   }, [instanceId, bulkUploadEngineId, bulkUploadValue, mergeKnownVariables, selectedEngineId, varsQ])
-
-  // Incident filtering (keeping local for now - could be extracted later)
-  const flowNodeOptions = React.useMemo(() => {
-    const set = new Set<string>()
-    for (const inc of incidentsQ.data || []) {
-      if (inc?.activityId) set.add(inc.activityId)
-    }
-    return Array.from(set.values()).sort()
-  }, [incidentsQ.data])
-
-  const incidentTypeOptions = React.useMemo(() => {
-    const set = new Set<string>()
-    for (const inc of incidentsQ.data || []) {
-      const key = inc?.incidentType || inc?.type
-      if (key) set.add(key)
-    }
-    return Array.from(set.values()).sort()
-  }, [incidentsQ.data])
-
-  const filteredIncidents = React.useMemo(() => {
-    return (incidentsQ.data || []).filter((inc: any) => {
-      if (filterFlowNode && inc.activityId !== filterFlowNode) return false
-      const type = inc.incidentType || inc.type || ''
-      if (filterIncidentType && type !== filterIncidentType) return false
-      return true
-    })
-  }, [incidentsQ.data, filterFlowNode, filterIncidentType])
 
   const selectedNodeVariables = React.useMemo(() => {
     if (!selectedActivityId) return null
@@ -835,7 +811,15 @@ export default function ProcessInstanceDetailPage() {
     }
   }, [selectedActivityId, selectedActivityInstanceId])
 
-  const incidentCount = (incidentsQ.data || []).length
+  const instanceIncidents = incidentsQ.data || []
+  const incidentCount = instanceIncidents.length
+  const currentHistory = selectedActivityId && historyContext?.activityId === selectedActivityId ? historyContext : null
+  const selectedIncident = selectedActivityId
+    ? instanceIncidents.find(i => i.activityId === selectedActivityId &&
+        (!currentHistory?.executionId || !i.executionId || i.executionId === currentHistory.executionId))
+    : undefined
+  const incidentInChild = !!selectedIncident && [selectedIncident.causeIncidentId, selectedIncident.rootCauseIncidentId]
+    .some(cause => !!cause && cause !== selectedIncident.id)
   const showIncidentBanner = incidentCount > 0
 
   const processVersion = React.useMemo(() => {
@@ -878,27 +862,28 @@ export default function ProcessInstanceDetailPage() {
     definitionKey: defKey, definitionId: defId, version: processVersion,
     editTarget: processEditTarget, isFetching: processEditTargetQ.isFetching, viewKey: instanceId || undefined });
 
+  const [childChoices, setChildChoices] = React.useState<string[]>([])
+  React.useEffect(() => setChildChoices([]), [instanceId, selectedEngineId])
+  const openChild = React.useCallback((id: string) => {
+    setChildChoices([])
+    const params = new URLSearchParams({ fromInstance: instanceId })
+    navigateWithSelectedEngine(`/mission-control/processes/instances/${encodeURIComponent(id)}?${params}`)
+  }, [instanceId, navigateWithSelectedEngine])
+  const childrenAt = React.useCallback((activityId: string, affectedOnly = false) => {
+    const calls = (actQ.data || []).filter(a => a.activityId === activityId && a.calledProcessInstanceId)
+    const affected = affectedOnly ? calls.filter(a => a.executionId && incidentExecutions.get(activityId)?.has(a.executionId)) : []
+    return Array.from(new Set((affected.length ? affected : calls).map(a => a.calledProcessInstanceId!)))
+  }, [actQ.data, incidentExecutions])
+
   // Handle navigation to linked resources
   const handleElementNavigate = React.useCallback((linkInfo: ElementLinkInfo) => {
     switch (linkInfo.linkType) {
       case 'process':
         {
-        const acts = (actQ.data || []) as any[]
-        const candidates = acts
-          .filter((a: any) => a?.activityId === linkInfo.elementId && a?.calledProcessInstanceId)
-          .sort((a: any, b: any) => {
-            const ta = a?.startTime ? new Date(a.startTime).getTime() : 0
-            const tb = b?.startTime ? new Date(b.startTime).getTime() : 0
-            return tb - ta
-          })
-
-        const calledPid = candidates[0]?.calledProcessInstanceId as string | undefined
-
-        // If Camunda provides the called subprocess instance id, navigate directly to it.
-        if (calledPid) {
-          const params = new URLSearchParams()
-          params.set('fromInstance', instanceId)
-          navigateWithSelectedEngine(`/mission-control/processes/instances/${encodeURIComponent(calledPid)}?${params.toString()}`)
+        const ids = childrenAt(linkInfo.elementId)
+        if (ids.length) {
+          if (ids.length === 1) openChild(ids[0])
+          else setChildChoices(ids)
           break
         }
 
@@ -948,13 +933,14 @@ export default function ProcessInstanceDetailPage() {
         showAlert(`Script (${linkInfo.metadata?.scriptFormat}): ${linkInfo.targetKey}`, 'info')
         break
     }
-  }, [actQ.data, defKey, instanceId, navigateWithSelectedEngine, processLabel, selectedDecisionInstanceQ.data, showAlert, toTenantPath, withSelectedEngine])
+  }, [childrenAt, openChild, defKey, instanceId, navigateWithSelectedEngine, processLabel, selectedDecisionInstanceQ.data, showAlert, toTenantPath, withSelectedEngine])
 
   // Show a bottom-center clickable link pill on navigable elements when selected
   useElementLinkPillOverlay({
     bpmnRef,
     selectedActivityId,
     onNavigate: handleElementNavigate,
+    hasCalledInstance: !!selectedActivityId && childrenAt(selectedActivityId).length > 0,
     linkInfoOverride:
       selectedActivityId && (selectedDecisionInstanceQ.data || selectedNodeMeta?.decisionRef)
         ? {
@@ -1060,6 +1046,12 @@ export default function ProcessInstanceDetailPage() {
       </BreadcrumbBar>
       <BridgeAccessNotice title="Starbase edit unavailable" decision={starbaseBridge.decision} error={starbaseBridge.error} />
 
+      {childChoices.length > 0 && <Modal open passiveModal size="sm" modalHeading="Called instances"
+        onRequestClose={() => setChildChoices([])}>
+        {childChoices.map(id => <button type="button" className="eg-status-option" key={id}
+          onClick={() => openChild(id)}>{id}</button>)}
+      </Modal>}
+
       {/* SplitPane wrapper - needed because react-split-pane uses absolute positioning */}
       <div style={{ flex: 1, position: 'relative', minHeight: 0 }}>
         <SplitPane
@@ -1070,6 +1062,12 @@ export default function ProcessInstanceDetailPage() {
           className={styles.splitPane}
         >
         <Pane size={splitSize} minSize={200} style={{ overflow: 'hidden' }}>
+        {!isModMode && <DiagramStatus api={viewerApi} revision={diagramImportRevision} detail
+          counts={counts} direct={direct} propagated={propagated}
+          onSelect={(id) => {
+            setSelectedActivityInstanceId(null)
+            setSelectedActivityId(id)
+          }} />}
         <ProcessInstanceDiagramPane
           instanceId={instanceId}
           xml={xmlQ.data as string}
@@ -1083,12 +1081,11 @@ export default function ProcessInstanceDetailPage() {
 
         <Pane minSize={200} style={{ overflow: 'auto' }}>
         <ProcessInstanceBottomPane
-          historyContext={historyContext}
+          historyContext={currentHistory ?? (selectedIncident ? { activityName: selectedActivityName || selectedActivityId } : null)}
           defName={defName}
           instanceId={instanceId}
           engineRef={selectedEngineId}
-          defs={defsQ.data || []}
-          defKey={defKey}
+          processVersion={processVersion}
           histData={histQ.data as any}
           parentId={parentId}
           status={status}
@@ -1123,10 +1120,15 @@ export default function ProcessInstanceDetailPage() {
             openRetryModal()
           }}
           retryDecision={retryDecision}
-          onViewIncident={() => {
-            const first = (incidentsQ.data || [])[0] || null
-            if (first) setIncidentDetails(first)
-          }}
+          selectedIncident={selectedIncident}
+          incidentInChild={incidentInChild}
+          onViewChild={selectedActivityId && incidentInChild && childrenAt(selectedActivityId).length
+            ? () => {
+                const ids = childrenAt(selectedActivityId, true)
+                if (ids.length === 1) openChild(ids[0])
+                else setChildChoices(ids)
+              } : undefined}
+          onViewIncident={() => setIncidentId((selectedIncident ?? instanceIncidents[0])?.id ?? null)}
           isModMode={isModMode}
           moveSourceActivityId={moveSourceActivityId}
           selectedActivityId={selectedActivityId}
@@ -1142,6 +1144,7 @@ export default function ProcessInstanceDetailPage() {
             sortedActs,
             processName: defName,
             incidentActivityIds,
+            incidentExecutions,
             clickableActivityIds,
             bpmnRef,
             diagramImportRevision,
@@ -1214,10 +1217,12 @@ export default function ProcessInstanceDetailPage() {
       </div>
 
       <ProcessInstanceModals
-        incidentDetails={incidentDetails}
+        incidentDetails={instanceIncidents.find(i => i.id === incidentId) ?? null}
+        incidents={instanceIncidents}
+        onSelectIncident={setIncidentId}
         engineRef={selectedEngineId}
         jobById={jobById}
-        onCloseIncident={() => setIncidentDetails(null)}
+        onCloseIncident={() => setIncidentId(null)}
         editingVarKey={editingVarKey}
         editingVarType={editingVarType}
         editingVarValue={editingVarValue}

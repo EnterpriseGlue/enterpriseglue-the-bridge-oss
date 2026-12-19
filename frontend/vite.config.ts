@@ -118,12 +118,16 @@ export default defineConfig(({ mode }) => {
     build: {
       chunkSizeWarningLimit: 1500,
       manifest: 'bundle-budget-manifest.json',
-      // Lazy chunks share bindings with the shell that already started them.
-      // Avoid issuing a second preload for that script in WebKit.
       modulePreload: {
-        resolveDependencies: (_url, deps, { hostType }) => hostType === 'js'
-          ? deps.filter(dep => !/^assets\/eg-shell-[\w-]+\.js$/.test(dep))
-          : deps,
+        resolveDependencies: (url, deps, { hostType }) => {
+          if (hostType !== 'js') return deps
+          // Preload the instance route itself and let its static imports load the
+          // shared chunks. Late drill-downs otherwise issue unused preloads in WebKit.
+          // Vite adds the route's CSS separately.
+          if (url.startsWith('assets/ProcessInstanceDetailRoute-')) return deps.filter(dep => dep === url)
+          // The shell that started the lazy import is already loaded.
+          return deps.filter(dep => !/^assets\/eg-shell-[\w-]+\.js$/.test(dep))
+        },
       },
       rollupOptions: {
         output: {
