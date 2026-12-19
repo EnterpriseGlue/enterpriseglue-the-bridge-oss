@@ -409,6 +409,13 @@ test.describe.serial('Governance administration with the real local API', () => 
     await captureManualScreenshot(page, 'dashboard-scoped-process-access-mobile.jpg', { stabilize: false });
     const counter = controls.locator('.eg-work-status');
     await expect(counter).toBeVisible();
+    const groups = await responseJson<{ items: { process: string }[] }>(
+      await page.request.get('/mission-control-api/incident-groups', {
+        params: { engineId: fixture.runtimeScopedEngineId, maxResults: 3 },
+      }), 'read scoped incident groups',
+    );
+    expect(groups.items.length).toBeLessThanOrEqual(3);
+    expect(groups.items.every(group => group.process === 'invoice-process')).toBe(true);
     const history = page.waitForResponse(response => {
       const url = new URL(response.url());
       return url.pathname.endsWith('/mission-control-api/process-instances') && url.searchParams.has('startedAfter');

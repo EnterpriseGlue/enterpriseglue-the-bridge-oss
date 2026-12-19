@@ -22,6 +22,14 @@ vi.mock('@src/shared/hooks/useTenantNavigate', () => ({
 }));
 
 describe('InstanceHeader', () => {
+  it('omits invalid durations when runtime history is unavailable', () => {
+    render(<InstanceHeader instanceId="inst-1" defName="Orders" defKey="orders" defVersion={3}
+      status="ACTIVE" startTime="" incidentCount={0} onSuspend={vi.fn()} onResume={vi.fn()}
+      onModify={vi.fn()} onTerminate={vi.fn()} onRetry={vi.fn()} />);
+    expect(screen.getByText(/duration unavailable/)).toBeVisible();
+    expect(screen.queryByText(/NaN/)).toBeNull();
+  });
+
   it('renders instance metadata and incident banner', () => {
     Object.assign(navigator, { clipboard: { writeText: vi.fn() } });
 

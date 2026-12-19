@@ -17,6 +17,7 @@
     "Creating an engine grants ownership of that engine. Access to other engines still requires a grant.",
     "Users without engine access or registration permission see projects and files on the dashboard. Engine controls and deployment options appear only when applicable.",
     "Resume recent models and switch work with Ctrl or Command plus K. Operators can inspect groups of affected instances and compare a recent file with a verified deployment.",
+    "The dashboard prioritizes up to three actions. Open a state count for matching instances or filter incident groups by process, version, activity and age in Mission Control.",
     "Expand Process metrics for 7, 30 or 90 days of starts, states, average duration and outcome rates. Cancellation rate replaces the former failure label because the engine records cancellations."
   ],
   "upgrade": {
@@ -34,6 +35,7 @@
     "compatibility": "additive",
     "changes": [
       "Platform settings and configuration bundles accept self_service and hybrid_self_service. Partial governance updates preserve an omitted registration policy.",
+      "GET /mission-control-api/incident-groups and its tenant alias return authorized summary pages or the members of a selected group.",
       "Route and authentication restrictions apply to new registrations and changes to connection settings. Declare customer_sidecar explicitly under a sidecar-only policy."
     ]
   },
@@ -63,7 +65,7 @@
   },
   "knownLimitations": [
     "The registration policy applies across the platform.",
-    "Recent files are local to the browser tab. Incident groups cover up to 50 affected instances. Comparison previews cover named BPMN elements and DMN rows.",
+    "Recent files are local to the browser tab. Incident groups refresh from the live engine and may change between pages. Comparison previews cover named BPMN elements and DMN rows.",
     "Average duration uses up to 100 completed instances with valid start and end times. State counts and rates use the full authorized period.",
     "For shared gateway ownership and upstream identity, use the external registry. Manual registration cannot identify arbitrary aliases of the same upstream."
   ],

@@ -1,3 +1,4 @@
+import { instanceDuration } from './activityDetailUtils'
 import React from 'react'
 import { useTenantNavigate } from '../../../../shared/hooks/useTenantNavigate'
 import { Button } from '@carbon/react'
@@ -66,7 +67,7 @@ export function InstanceHeader({
   const terminateDeniedReason = getDeniedReason(terminateDecision)
 
   const formatTimestamp = (ts: string) => {
-    if (!ts) return ''
+    if (!ts || !Number.isFinite(Date.parse(ts))) return 'Unavailable'
     const d = new Date(ts)
     return d.toLocaleString('en-US', {
       month: 'short',
@@ -78,21 +79,7 @@ export function InstanceHeader({
     })
   }
 
-  const calculateDuration = () => {
-    const startDate = new Date(startTime)
-    const endDate = endTime ? new Date(endTime) : new Date()
-    const diffMs = endDate.getTime() - startDate.getTime()
-    const diffMins = Math.floor(diffMs / 60000)
-    const days = Math.floor(diffMins / 1440)
-    const hours = Math.floor((diffMins % 1440) / 60)
-    const minutes = diffMins % 60
-
-    let duration = ''
-    if (days > 0) duration += `${days}d `
-    if (hours > 0 || days > 0) duration += `${hours}h `
-    duration += `${minutes}m`
-    return duration.trim()
-  }
+  const duration = instanceDuration(startTime, endTime)
 
   const showIncidentBanner = incidentCount > 0
 
@@ -144,14 +131,14 @@ export function InstanceHeader({
                 <span style={{ background: 'rgba(255, 255, 255, 0.15)', backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)', border: '1px solid rgba(255, 255, 255, 0.3)', color: 'white', padding: '1px 4px', borderRadius: '3px' }}>
                   Started
                 </span>
-                {' '}{formatTimestamp(startTime)} to {formatTimestamp(endTime)} ({calculateDuration()})
+                {' '}{formatTimestamp(startTime)} to {formatTimestamp(endTime)} ({duration})
               </>
             ) : (
               <>
                 <span style={{ background: 'rgba(255, 255, 255, 0.15)', backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)', border: '1px solid rgba(255, 255, 255, 0.3)', color: 'white', padding: '1px 4px', borderRadius: '3px' }}>
                   Started
                 </span>
-                {' '}{formatTimestamp(startTime)} ({calculateDuration()})
+                {' '}{formatTimestamp(startTime)} ({duration})
               </>
             )}
           </div>

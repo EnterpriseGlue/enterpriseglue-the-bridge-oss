@@ -28,9 +28,9 @@ import { evaluateActionSnapshot } from '../shared/auth/guards'
 import type { ProjectOverviewProject } from '@enterpriseglue/shared/schemas/starbase/project.js'
 import { PageHeader, PageLayout, PAGE_GRADIENTS } from '../shared/components/PageLayout'
 
-import { elapsed, filePath, instancePath, investigation, readableEngine, rememberInvestigation, useRecentFiles, workScope } from '../features/dashboard/workHistory'
+import { elapsed, filePath, instancePath, investigation, readableEngine, useRecentFiles, workScope } from '../features/dashboard/workHistory'
 import { getEngineEnvironmentTags } from '../features/mission-control/engines/api/engines'
-import { engineActivity } from '../features/dashboard/engineActivity'
+import { engineActivity, incidentsPath, instancesPath } from '../features/dashboard/engineActivity'
 import { ProcessMetricsPanel } from '../features/dashboard/ProcessMetricsPanel'
 import { DeploymentChanges } from '../features/dashboard/DeploymentChanges'
 import { withEngineContext } from '../features/mission-control/shared/engineContext'
@@ -231,8 +231,6 @@ export default function Dashboard() {
     refetchInterval: 60_000, retry: false,
   })
   const live = activity.isSuccess && !enginesFailed && !isResolving ? activity.data : undefined
-  const [allGroups, setAllGroups] = React.useState(false)
-  React.useEffect(() => setAllGroups(false), [scope, selectedEngineId])
   const totalProjects = statsQuery.data?.totalProjects || 0
   const needsProject = statsQuery.isSuccess && totalProjects === 0
   const needsEngine = canAddEngine && !isResolving && !enginesFailed && connectedEngines === 0
@@ -436,38 +434,39 @@ export default function Dashboard() {
               </> : <>
                 <div className="eg-engine-overview">
                   <div className="eg-work-status" aria-live="polite">
-                    <span><strong>{live.running}</strong> Running now</span>
-                    <span><strong className={live.affected ? 'eg-metrics-alert' : undefined}>{live.affected}</strong> With incidents</span>
+                    <button type="button" onClick={() => safeNavigate(toTenantPath(instancesPath(selectedEngineId, 'running')))}>
+                      <strong>{live.running}</strong> Running now
+                    </button>
+                    <button type="button" onClick={() => safeNavigate(toTenantPath(incidentsAllowed
+                      ? incidentsPath(selectedEngineId) : instancesPath(selectedEngineId, 'incidents')))}>
+                      <strong className={live.affected ? 'eg-metrics-alert' : undefined}>{live.affected}</strong> With incidents
+                    </button>
                   </div>
                   {ctx?.canViewMetrics && <ProcessMetricsPanel key={JSON.stringify([scope, selectedEngineId, permissions?.authorizationVersion])}
                     engineId={selectedEngineId} scope={scope} revision={permissions?.authorizationVersion} />}
                 </div>
-                {live.sampled < live.affected && <p>Showing {live.sampled} of {live.affected} affected instances.</p>}
-                {live.groups.slice(0, allGroups ? undefined : 3).map((group, i) => {
-                  const definition = group.process + (group.version ? ' v' + group.version : '')
-                  const last = previous?.engine === selectedEngineId ? group.ids.indexOf(previous.ids[previous.at]) : -1
-                  return <button key={i} className="eg-work-row" type="button" onClick={() => {
-                    const index = Math.max(0, last)
-                    if (work) rememberInvestigation(work, selectedEngineId, group.ids, index)
-                    safeNavigate(toTenantPath(instancePath(selectedEngineId, group.ids[index])))
-                  }}>
+                {live.unavailable && <p role="status">Incident groups are unavailable.</p>}
+                {live.groups.map(group => {
+                  const definition = group.process + ' v' + group.version
+                  const resume = previous?.engine === selectedEngineId && previous.groupId === group.id ? previous : null
+                  return <button key={group.id} className="eg-work-row" type="button" onClick={() =>
+                    safeNavigate(toTenantPath(resume ? instancePath(selectedEngineId, resume.ids[resume.at]) : incidentsPath(selectedEngineId, group.id)))}>
                     <Warning size={22} aria-hidden className="eg-work-warning" />
                     <span>{group.activity || definition}
-                      <small>{group.ids.length} affected {group.ids.length === 1 ? 'instance' : 'instances'}
+                      <small>{group.affected} affected {group.affected === 1 ? 'instance' : 'instances'}
                         {group.oldest != null && <> · <span>Oldest {elapsed(group.oldest, 'duration')}</span></>}
-                        {group.activity && <span className={live.groups.length === 1 ? 'cds--visually-hidden' : undefined}> · {definition}</span>}
+                        {group.activity && <span> · {definition}</span>}
                       </small></span>
-                    <strong>{last >= 0 ? 'Resume' : 'Inspect'} <ArrowRight size={18} aria-hidden /></strong>
+                    <strong>{resume ? 'Resume' : 'Inspect'} <ArrowRight size={18} aria-hidden /></strong>
                   </button>
                 })}
-                {live.groups.length > 3 && <Button kind="ghost" size="sm" onClick={() => setAllGroups(!allGroups)}>
-                  {allGroups ? 'Show less' : 'Show all groups'}
-                </Button>}
-                <DeploymentChanges key={selectedEngineId} files={files} engineId={selectedEngineId} scope={work} />
+                {live.groups.length < 3 && <DeploymentChanges key={selectedEngineId} files={files} engineId={selectedEngineId} scope={work} />}
                 <footer>
                   <time dateTime={new Date(activity.dataUpdatedAt).toISOString()}>
                     Updated {new Date(activity.dataUpdatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
                   </time>
+                  {incidentsAllowed && live.affected > 0 && <Button kind="ghost" size="sm"
+                    onClick={() => safeNavigate(toTenantPath(incidentsPath(selectedEngineId)))}>View all incidents</Button>}
                   <Button kind="ghost" size="sm" onClick={() => safeNavigate(toTenantPath(withEngineContext('/mission-control/processes', selectedEngineId)))}>View processes</Button>
                 </footer>
               </>}

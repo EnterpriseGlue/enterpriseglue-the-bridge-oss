@@ -313,7 +313,7 @@ type InstanceBatch = (rows: ProcessInstance[]) => Promise<void>
 
 // The legacy array response uses the caller's single engine request. For a merged
 // page, advance each source by its raw row count, even if every row is filtered out.
-async function* engineBatches(engineId: string, path: string, params: EngineQuery, scan: boolean, sortBy = 'instanceId') {
+export async function* engineBatches(engineId: string, path: string, params: EngineQuery, scan: boolean, sortBy = 'instanceId') {
   if (!scan) {
     const rows = await camundaGet<any[]>(engineId, path, params)
     for (let i = 0; i < rows.length; i += MAX_RUNTIME_RESOURCE_PAGE_SIZE) {
@@ -346,7 +346,7 @@ export function isHistoryReadForbidden(error: unknown) {
 }
 
 export async function listProcessInstancesDetailed(engineId: string, query: any, onBatch?: InstanceBatch,
-  sources: { finishedHistory?: AsyncIterable<any[]>; liveHistory?: any[] } = {}) {
+  sources: { finishedHistory?: AsyncIterable<any[]>; liveHistory?: any[]; incidentInventory?: boolean } = {}) {
   const {
     processDefinitionKey,
     processDefinitionId,
@@ -443,6 +443,7 @@ export async function listProcessInstancesDetailed(engineId: string, query: any,
         const definition = await definitionIdentity(r.definitionId, processDefinitionKey, r.tenantId)
         rows.push({
           id: r.id, processDefinitionKey: definition.key, version: definition.version,
+          ...(sources.incidentInventory && { processDefinitionId: r.definitionId }),
           ...(definition.name ? { processDefinitionName: definition.name } : {}),
           businessKey: r.businessKey, superProcessInstanceId: r.superProcessInstanceId || null,
           rootProcessInstanceId: r.rootProcessInstanceId || null, startTime: null, endTime: null,
@@ -450,6 +451,11 @@ export async function listProcessInstancesDetailed(engineId: string, query: any,
         })
       }
       if (!rows.length) continue
+      // A withIncident inventory already establishes membership and doesn't need history.
+      if (sources.incidentInventory && params.withIncident) {
+        await emit(rows)
+        continue
+      }
       const ids = rows.map(row => row.id).join(',')
       // Both Camunda collection endpoints accept processInstanceIds. Querying
       // instances withIncident also bounds the result to one record per instance.
@@ -471,7 +477,7 @@ export async function listProcessInstancesDetailed(engineId: string, query: any,
         }
         if (params.withIncident || incidentIds.has(row.id)) row.hasIncident = true
       }
-      await emit(wantIncidents ? rows : rows.filter(row => !row.hasIncident))
+      await emit(wantIncidents || params.suspended ? rows : rows.filter(row => !row.hasIncident))
     }
   }
 

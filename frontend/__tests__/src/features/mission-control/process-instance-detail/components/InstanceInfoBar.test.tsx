@@ -14,7 +14,7 @@ describe('InstanceInfoBar', () => {
     reason: `Missing permission ${permissionId}`,
   });
 
-  it('renders instance info when no history context', () => {
+  it.each([undefined, 'invalid', '2024-01-01T00:00:00Z'])('renders instance info for history start %s', startTime => {
     render(
       <InstanceInfoBar
         historyContext={null}
@@ -22,7 +22,7 @@ describe('InstanceInfoBar', () => {
         instanceId="inst-1"
         defs={[{ key: 'order', version: 2 }]}
         defKey="order"
-        histData={{ startTime: new Date('2024-01-01T00:00:00Z').toISOString() }}
+        histData={{ startTime }}
         parentId={null}
         status="ACTIVE"
         showModifyAction={true}
@@ -39,6 +39,8 @@ describe('InstanceInfoBar', () => {
     expect(screen.getByText('Order Process')).toBeInTheDocument();
     expect(screen.getByText('inst-1')).toBeInTheDocument();
     expect(screen.getByText('ver.')).toBeInTheDocument();
+    expect(screen.queryByText(/NaNm/)).toBeNull();
+    if (startTime !== '2024-01-01T00:00:00Z') expect(screen.getByText(/duration unavailable/)).toBeVisible();
   });
 
   it('disables runtime mutation actions when the engine-scoped decisions are denied', () => {

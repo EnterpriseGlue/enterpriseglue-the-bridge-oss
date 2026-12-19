@@ -1221,9 +1221,27 @@ export const ENGINE_AUTHZ_ACTIONS = [
       risk: 'high',
       audit: false,
       category: 'Mission Control Process Instances',
-      description: 'Read incidents for a process instance.',
+      description: 'Read authorized incident groups and process instance incidents.',
       ui: [{ surfaceId: 'mission-control.process-instances.incidents', behavior: 'redact', coverage: 'runtime-enforced' }],
       routes: [
+        {
+          method: 'GET',
+          route: '/mission-control-api/incident-groups',
+          resourceResolver: 'engine.byId',
+          additionalChecks: [
+            'engineId is resolved from query string by action middleware',
+            'response payload is passed through the PII redaction service',
+          ],
+        },
+        {
+          method: 'GET',
+          route: '/t/{tenantSlug}/mission-control-api/incident-groups',
+          resourceResolver: 'engine.byId',
+          additionalChecks: [
+            'engineId is resolved from query string by action middleware',
+            'response payload is passed through the PII redaction service',
+          ],
+        },
         {
           method: 'GET',
           route: '/mission-control-api/process-instances/{id}/incidents',

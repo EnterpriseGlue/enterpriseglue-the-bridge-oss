@@ -46,7 +46,7 @@ export async function processMetrics(engineId: string, days: typeof periods[numb
         default: throw new Error('Missing process state')
       }
     }
-    return { total, ...counts, ...completionTimes(items) }
+    return { range, total, ...counts, ...completionTimes(items) }
   }
 
   // Never extrapolate rates from a page. The collection returns authorized
@@ -61,6 +61,6 @@ export async function processMetrics(engineId: string, days: typeof periods[numb
   const suspended = total - running.total - ended.total
   const canceled = ended.total - finished.total
   if (Math.min(active, suspended, canceled) < 0) throw new Error('Process totals changed during refresh')
-  return { total, active, incidents: affected.total, suspended, completed: finished.total, canceled,
+  return { range, total, active, incidents: affected.total, suspended, completed: finished.total, canceled,
     ...completionTimes(finished.items) }
 }

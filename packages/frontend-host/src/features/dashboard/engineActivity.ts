@@ -1,50 +1,48 @@
-import type { ProcessInstance, ProcessInstanceIncident, ProcessInstancePage } from '@enterpriseglue/shared/schemas/mission-control/process.js'
+import type { IncidentGroupPage, ProcessInstancePage } from '@enterpriseglue/shared/schemas/mission-control/process.js'
 import { apiClient } from '../../shared/api/client'
-import { fetchList } from '../../shared/api/fetchList'
-import { validId } from './workHistory'
+import { withEngineContext } from '../mission-control/shared/engineContext'
 
-export type IncidentGroup = { process: string; version?: number; activity?: string; oldest?: number; ids: string[] }
+export const processesPath = '/mission-control/processes'
+export const states = {
+  running: { active: true, withIncidents: true },
+  active: { active: true },
+  incidents: { withIncidents: true },
+  completed: { completed: true },
+  canceled: { canceled: true },
+  suspended: { suspended: true },
+  all: { active: true, suspended: true, withIncidents: true, completed: true, canceled: true },
+}
+export type MetricState = keyof typeof states
 
-export function groupIncidents(rows: ProcessInstance[], details: Map<string, ProcessInstanceIncident[]>) {
-  const groups = new Map<string, IncidentGroup>()
-  for (const row of rows) {
-    const process = (typeof row.processDefinitionName === 'string' && row.processDefinitionName) || row.processDefinitionKey || 'Process'
-    const incidents = details.get(row.id)
-    for (const item of incidents?.length ? incidents : [null]) {
-      const activity = item?.activityId || undefined
-      const key = JSON.stringify([row.tenantId, row.processDefinitionKey || row.id, row.version, activity])
-      const group: IncidentGroup = groups.get(key) || { process, version: row.version, activity, ids: [] }
-      if (!group.ids.includes(row.id)) group.ids.push(row.id)
-      const time = Date.parse(item?.incidentTimestamp || '')
-      if (Number.isFinite(time) && (group.oldest === undefined || time < group.oldest)) group.oldest = time
-      groups.set(key, group)
-    }
+export function instancesPath(engine: string, state: MetricState, range?: { startedAfter: string; startedBefore: string }) {
+  const params = new URLSearchParams({ view: 'instances', state })
+  if (range) {
+    params.set('from', range.startedAfter)
+    params.set('to', range.startedBefore)
   }
-  return [...groups.values()].sort((a, b) => b.ids.length - a.ids.length || (a.oldest ?? Infinity) - (b.oldest ?? Infinity))
+  return withEngineContext(processesPath + '?' + params, engine)
 }
 
-// Use the same tenant/resource-filtered collection as Mission Control. No
-// startedAfter cutoff: an older process may have a new open incident.
+export function incidentsPath(engine: string, group?: string) {
+  return withEngineContext(processesPath + '?view=incidents' + (group ? '&group=' + encodeURIComponent(group) : ''), engine)
+}
+
+// Live counts are independent of the optional period breakdown. The group
+// endpoint ranks across the full authorized inventory before slicing the page.
 export async function engineActivity(engineId: string, canReadIncidents: boolean) {
-  const url = '/mission-control-api/process-instances'
-  const [running, affected] = await Promise.all([
-    apiClient.get<ProcessInstancePage>(url, { engineId, active: true, withIncidents: true, includeTotal: true, maxResults: 1 }),
-    apiClient.get<ProcessInstancePage>(url, { engineId, withIncidents: true, includeTotal: true, maxResults: 50, sortOrder: 'asc' }),
-  ])
-  if (!Array.isArray(affected.items) || !Number.isSafeInteger(affected.total) || affected.total < affected.items.length ||
-      !Number.isSafeInteger(running.total) || running.total < 0) throw new Error('Invalid activity totals')
-  const rows = affected.items.filter(row => validId(row.id) && (row.hasIncident || row.state === 'INCIDENT'))
-  const details = new Map<string, ProcessInstanceIncident[]>()
-  // Avoid an unbounded request per instance. For large queues group by process
-  // and version alone. Never substitute a process start time for incident age.
-  if (canReadIncidents && rows.length <= 5) {
-    const results = await Promise.allSettled(rows.map(async row => {
-      const list = await fetchList<ProcessInstanceIncident>(url + '/' + encodeURIComponent(row.id) + '/incidents', { engineId })
-      details.set(row.id, list)
-    }))
-    // A resolved incident can disappear between the list and detail calls.
-    // Keep authorized totals, but avoid partially grouping by activity.
-    if (results.some(result => result.status === 'rejected')) details.clear()
+  async function count(filters: Record<string, boolean>) {
+    const page = await apiClient.get<ProcessInstancePage>('/mission-control-api/process-instances',
+      { engineId, ...filters, includeTotal: true, maxResults: 1 })
+    if (!Number.isSafeInteger(page.total) || page.total < 0) throw new Error('Invalid activity total')
+    return page.total
   }
-  return { running: running.total, affected: affected.total, groups: groupIncidents(rows, details), sampled: rows.length }
+  const [running, groups] = await Promise.all([
+    count(states.running),
+    canReadIncidents ? apiClient.get<IncidentGroupPage>('/mission-control-api/incident-groups', { engineId, maxResults: 3 })
+      .catch(() => undefined) : undefined,
+  ])
+  if (groups && Array.isArray(groups.items) && Number.isSafeInteger(groups.affected) && groups.affected >= 0) {
+    return { running, affected: groups.affected, groups: groups.items.slice(0, 3), unavailable: false }
+  }
+  return { running, affected: await count(states.incidents), groups: [], unavailable: canReadIncidents }
 }

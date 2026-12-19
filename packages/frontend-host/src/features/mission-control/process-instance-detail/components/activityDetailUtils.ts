@@ -135,6 +135,23 @@ function sortableTs(value: number | null, fallback: number) {
   return value === null ? fallback : value
 }
 
+export function instanceDuration(startTime?: string | null, endTime?: string | null) {
+  const startDate = new Date(startTime || '')
+  const endDate = endTime ? new Date(endTime) : new Date()
+  const diffMs = endDate.getTime() - startDate.getTime()
+  if (!startTime || !Number.isFinite(diffMs) || diffMs < 0) return 'duration unavailable'
+  const diffMins = Math.floor(diffMs / 60000)
+  const days = Math.floor(diffMins / 1440)
+  const hours = Math.floor((diffMins % 1440) / 60)
+  const minutes = diffMins % 60
+
+  let duration = ''
+  if (days > 0) duration += `${days}d `
+  if (hours > 0 || days > 0) duration += `${hours}h `
+  duration += `${minutes}m`
+  return duration.trim()
+}
+
 export function formatDurationMs(durationMs?: number | null, startTime?: string | null, endTime?: string | null) {
   const resolved = getDurationMs(durationMs, startTime, endTime)
   if (resolved === null || !Number.isFinite(resolved) || resolved < 0) return ''

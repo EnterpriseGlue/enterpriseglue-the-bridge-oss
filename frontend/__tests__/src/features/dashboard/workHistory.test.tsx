@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { CurrentUserPermissions, User } from '@src/shared/types/auth'
 import { compareElements } from '@src/features/dashboard/DeploymentChanges'
-import { groupIncidents } from '@src/features/dashboard/engineActivity'
 import { elapsed, investigation, recordFile, rememberInvestigation, selectionLabel, selectionStorageKey, workRefs, workScope } from '@src/features/dashboard/workHistory'
 import { advanceBrowserSessionRevision } from '@src/utils/browserSession'
 
@@ -66,19 +65,6 @@ describe('Workspace continuation', () => {
     expect(selectionLabel(scope(), 'model', 'dmn', xml)).toBe('Rule 2')
     expect(selectionLabel(scope(), 'other', 'dmn', xml)).toBeUndefined()
     expect(selectionLabel(scope(), 'model', 'dmn', '<invalid')).toBeUndefined()
-  })
-
-  it('groups unique affected instances by tenant, process version and activity and uses incident timestamps', () => {
-    const base = { processDefinitionKey: 'Orders', version: 1, tenantId: 'a' }
-    const payment = { id: 'i', activityId: 'Pay', incidentTimestamp: '2026-01-01T00:00:00Z' }
-    const groups = groupIncidents([
-      { ...base, id: '1' }, { ...base, id: '2' }, { ...base, id: '3', version: 2 }, { ...base, id: '4', tenantId: 'b' },
-    ], new Map([
-      ['1', [payment, payment, { ...payment, activityId: 'Notify' }]],
-      ['2', [{ ...payment, incidentTimestamp: '2025-12-01T00:00:00Z' }]], ['3', [payment]], ['4', [payment]],
-    ]))
-    expect(groups).toHaveLength(4)
-    expect(groups[0]).toMatchObject({ activity: 'Pay', ids: ['1', '2'], oldest: Date.parse('2025-12-01T00:00:00Z') })
   })
 
   it('previews changed labels and navigable decision rows by stable element id', () => {

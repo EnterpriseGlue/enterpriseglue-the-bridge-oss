@@ -16,6 +16,7 @@ describe('Engine process metrics', () => {
       { id: 'f', state: 'INCIDENT' }, { id: 'g', state: 'ACTIVE' }, { id: 'h', state: 'CANCELED' }]
     get.mockResolvedValueOnce({ items, total: items.length })
     await expect(processMetrics('orders', 7, signal)).resolves.toEqual({
+      range: expect.objectContaining({ engineId: 'orders', startedAfter: expect.any(String), startedBefore: expect.any(String) }),
       active: 1, incidents: 2, suspended: 1, completed: 3, canceled: 1, total: 8, averageMs: 600000, measured: 1,
     })
     expect(get).toHaveBeenCalledTimes(1)
@@ -28,6 +29,7 @@ describe('Engine process metrics', () => {
       .mockResolvedValueOnce({ items: [completed], total: 2000 })
       .mockResolvedValueOnce({ items: Array.from({ length: 100 }, (_, i) => ({ ...completed, id: String(i) })), total: 1700 })
     await expect(processMetrics('orders', 30, signal)).resolves.toEqual({
+      range: expect.objectContaining({ engineId: 'orders', startedAfter: expect.any(String), startedBefore: expect.any(String) }),
       active: 82, incidents: 8, suspended: 10, completed: 1700, canceled: 300, total: 2100, averageMs: 600000, measured: 100,
     })
     for (const [url, params, options] of get.mock.calls) {

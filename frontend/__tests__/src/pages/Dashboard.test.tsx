@@ -281,7 +281,8 @@ describe('Dashboard', () => {
           items: [{ id: 'past-week', processDefinitionKey: 'Orders', version: 3, hasIncident: true }], total: 1,
         });
       }
-      if (url.endsWith('/incidents')) return Promise.resolve([{ id: 'failed', activityId: 'Take payment' }]);
+      if (url.endsWith('/incident-groups')) return Promise.resolve({ affected: 1, total: 1,
+        items: [{ id: 'failed', process: 'Orders', version: 3, activity: 'Take payment', affected: 1 }] });
       return Promise.resolve([]);
     });
     renderDashboard();

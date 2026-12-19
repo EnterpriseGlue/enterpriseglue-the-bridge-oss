@@ -118,14 +118,28 @@ does not authorize a registration or transfer an existing owner.
 
 ### Dashboard and editor navigation
 
-The dashboard reads process activity through the Mission Control instance
-collection for the selected engine. Both counts use the authorized total.
-One query includes all active instances and one requests only active
-instances with incidents. Neither applies a start-date cutoff. The dashboard
-groups up to 50 affected instances by tenant, process and version. For up
-to five affected instances it also requests authorized incident details to
-group by activity and report incident age. A failed collection read shows
-an unavailable state. A failed detail read leaves the coarser groups intact.
+Live process counts have no start-date cutoff. The running count includes
+active instances with incidents. The dashboard renders at most three action
+rows. Incident groups take priority over a deployment comparison.
+
+`GET /mission-control-api/incident-groups` and its tenant-prefixed alias use
+`engine.runtime.process-instances.incidents.read`. The host pages through
+active instances with incidents, validates process definition and runtime
+tenant scope, then joins incident details by definition and instance ID.
+It counts distinct affected instances per runtime tenant, process key,
+version and activity. An instance can contribute to multiple groups but
+counts once in the overall affected total. Unavailable timestamps have no
+age. A failed group read falls back to the authorized instance count.
+
+The default order is descending affected count, oldest incident first for
+ties, then a stable group ID. The service applies process, version, activity
+and minimum group age filters before paging. A group ID selects a page of
+members and conveys no authority. Each request rechecks the current engine
+scope. Responses omit incident messages, variables and business keys.
+Each engine request reads at most 100 records. Complete aggregation still
+scans the current affected inventory, so pages can shift as incidents
+change. Mission Control displays ten results per page and keeps selections
+in the URL independently of saved filters.
 
 The expandable process metrics require both dashboard metric visibility and
 instance read access to the selected engine. They use the same authorized
@@ -137,7 +151,8 @@ Completion and cancellation rates divide each outcome by all ended instances.
 Cancellation does not establish a technical failure. The average duration
 uses valid timestamps from at most the 100 most recently started completed
 instances. The panel reports limited coverage and withholds inconsistent
-totals. Changing the period leaves live activity and incident navigation intact.
+totals. A metric link carries the original start and end instants and state.
+Changing the period leaves live activity and incident navigation intact.
 
 The browser keeps the three most recent file references in tab storage,
 scoped to the signed-in account, tenant, route and authorization revision.

@@ -1,3 +1,4 @@
+import { ProcessResults, ProcessTabs } from './ProcessResults'
 import React from 'react'
 import { ContextJobs } from '../jobs/ContextJobs'
 import { useLocation, useSearchParams } from 'react-router-dom'
@@ -220,6 +221,12 @@ export function getBulkProcessActionEligibility(
 }
 
 export default function ProcessesOverviewPage() {
+  const [params] = useSearchParams()
+  const view = params.get('view')
+  return view === 'incidents' || view === 'instances' ? <ProcessResults incidents={view === 'incidents'} /> : <InstancesWorkspace />
+}
+
+function InstancesWorkspace() {
   const { tenantNavigate, toTenantPath } = useTenantNavigate()
   const location = useLocation() as any
   const [searchParams, setSearchParams] = useSearchParams()
@@ -1175,6 +1182,7 @@ export default function ProcessesOverviewPage() {
           </BreadcrumbItem>
         )}
       </BreadcrumbBar>
+      <ProcessTabs incidents={false} />
       <BridgeAccessNotice title="Starbase edit unavailable" decision={starbaseBridge.decision} error={starbaseBridge.error} />
       {defsQ.error && !engineAccessError && (
         <InlineNotification

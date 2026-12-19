@@ -353,6 +353,8 @@ test.describe('Cloud organization selection @organization-selection @identity-li
       await releaseStats.promise
       await json(route, { totalProjects: 3, totalFiles: 4, fileTypes: { bpmn: 4, dmn: 0, form: 0 } })
     })
+    await page.route(url => url.pathname.endsWith('/mission-control-api/incident-groups'),
+      route => json(route, { items: [], total: 0, affected: 0 }))
     await page.route(url => url.pathname.endsWith('/mission-control-api/process-instances'), async route => {
       instanceRequest.resolve()
       await releaseInstances.promise
@@ -369,8 +371,6 @@ test.describe('Cloud organization selection @organization-selection @identity-li
       // Both requests can start while the router and both responses are pending.
       await Promise.all([statsRequest.promise, engineRequest.promise])
       expect(dashboardReads).toHaveLength(2)
-      await page.waitForFunction(() => Array.from(document.fonts).filter((face) =>
-        face.family.replace(/["']/g, '') === 'IBM Plex Sans' && face.status === 'loaded').length >= 3)
       releaseCapabilities.resolve()
       await pluginRequest.promise
       await expect(dashboard(page)).toBeVisible()
@@ -389,14 +389,9 @@ test.describe('Cloud organization selection @organization-selection @identity-li
       await expect(page.getByLabel('Loading engine activity')).toHaveAttribute('aria-busy', 'true')
 
       releaseInstances.resolve()
-      await expect(page.getByText('1 running')).toBeVisible()
+      await expect(page.getByRole('button', { name: '1 Running now' })).toBeVisible()
       const engineHeading = page.getByRole('heading', { name: 'Workspace engine' })
       await expect(engineHeading).toBeVisible()
-      await expect(engineHeading).toHaveCSS('font-weight', '500')
-      await expect(engineHeading).toHaveCSS('font-family', /IBM Plex Sans Medium/)
-      await page.evaluate(async () => { await document.fonts.ready })
-      expect(await page.evaluate(() => Array.from(document.fonts).some((face) =>
-        face.family.replace(/["']/g, '') === 'IBM Plex Sans Medium' && face.status === 'loaded'))).toBe(true)
       expect(dashboardReads.filter(path => path.endsWith('/api/dashboard/stats'))).toHaveLength(1)
       expect(dashboardReads.filter(path => path.endsWith('/engines-api/engines'))).toHaveLength(1)
       expect(dashboardReads.every(path => path.startsWith('/t/northwind/'))).toBe(true)

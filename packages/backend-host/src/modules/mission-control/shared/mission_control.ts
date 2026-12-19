@@ -1,5 +1,6 @@
 import { Router, Request, Response, type RequestHandler } from 'express'
 import { z } from 'zod'
+import { pageIncidentGroups } from './incident-groups.js'
 import { pageProcessInstances } from './process-instance-page.js'
 import {
   listProcessDefinitions,
@@ -46,6 +47,8 @@ import {
   ActivityCountsByStateSchema,
   ActivityCountsByStateQueryParamsSchema,
   ActivityInstanceListSchema,
+  IncidentGroupPageSchema,
+  IncidentGroupQuerySchema,
   ProcessDefinitionSchema,
   ProcessInstanceIncidentListSchema,
   ProcessInstanceJobListSchema,
@@ -216,6 +219,13 @@ r.post('/mission-control-api/process-instances/preview-count', requireRuntimeCol
     throw Errors.internal(e?.message || 'Failed to preview count')
   }
 }))
+r.get('/mission-control-api/incident-groups', requireRuntimeCollectionAction('engine.runtime.process-instances.incidents.read', { resourceKind: 'process_definition' }), validateQuery(IncidentGroupQuerySchema), asyncHandler(async (req: Request, res: Response) => {
+  const query = IncidentGroupQuerySchema.parse(req.query)
+  const page = await pageIncidentGroups((req as any).engineId, query, req.authorizedRuntimeResourceKeys, req.authorizedRuntimeResourceScopes)
+  const details = await piiRedactionService.redactPayload(req, page, 'processDetails')
+  res.json(IncidentGroupPageSchema.parse(await piiRedactionService.redactPayload(req, details, 'errors')))
+}))
+
 r.get('/mission-control-api/process-instances', requireRuntimeCollectionAction('engine.runtime.process-instances.read', { resourceKind: 'process_definition' }), validateQuery(ProcessInstanceCollectionQueryParamsSchema), asyncHandler(async (req: Request, res: Response) => {
   try {
     const engineId = (req as any).engineId as string

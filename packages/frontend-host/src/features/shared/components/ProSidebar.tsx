@@ -41,7 +41,7 @@ import { useNativePluginNavigationV1 } from '../../../plugins/nativePluginRuntim
 
 export default function ProSidebar() {
   const navigate = useNavigate()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const { sidebarOpen, sidebarCollapsed, setSidebarOpen, setSidebarCollapsed } = useLayoutStore()
   const { futuristicMode } = useDashboardThemeStore()
   const { user, permissions } = useAuth()
@@ -138,7 +138,8 @@ export default function ProSidebar() {
   const onProcessesPage = effectivePathname.startsWith('/mission-control/processes')
   const onDecisionsPage = effectivePathname.startsWith('/mission-control/decisions')
   // Overview pages (filters should only be visible here, not on detail routes)
-  const onProcessesOverviewPage = effectivePathname === '/mission-control/processes'
+  const processView = new URLSearchParams(search).get('view')
+  const onProcessesOverviewPage = effectivePathname === '/mission-control/processes' && processView !== 'incidents' && processView !== 'instances'
   const onDecisionsOverviewPage = effectivePathname === '/mission-control/decisions'
   const definitionOverview = onProcessesOverviewPage || onDecisionsOverviewPage
 

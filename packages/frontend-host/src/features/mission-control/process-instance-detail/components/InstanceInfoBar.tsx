@@ -3,7 +3,7 @@ import { Button } from '@carbon/react'
 import { Pause, Play, TrashCan, Copy, Renew } from '@carbon/icons-react'
 import styles from '../styles/InstanceDetail.module.css'
 import { WrenchIcon } from './Icons'
-import { formatDurationMs } from './activityDetailUtils'
+import { formatDurationMs, instanceDuration } from './activityDetailUtils'
 import type { UiAuthzDecision } from '@enterpriseglue/shared/authz/permission-actions.js'
 
 type HistoryContext = {
@@ -158,30 +158,20 @@ export function InstanceInfoBar({
               <div className={styles.infoBarText}>
                 {(() => {
                   const startTime = fmt(histData?.startTime)
-                  const startDate = new Date(histData?.startTime || '')
                   const endTime = histData?.endTime ? fmt(histData?.endTime) : null
-                  const endDate = histData?.endTime ? new Date(histData?.endTime) : new Date()
-                  const diffMs = endDate.getTime() - startDate.getTime()
-                  const diffMins = Math.floor(diffMs / 60000)
-                  const days = Math.floor(diffMins / 1440)
-                  const hours = Math.floor((diffMins % 1440) / 60)
-                  const minutes = diffMins % 60
-                  let duration = ''
-                  if (days > 0) duration += `${days}d `
-                  if (hours > 0 || days > 0) duration += `${hours}h `
-                  duration += `${minutes}m`
+                  const duration = instanceDuration(histData?.startTime, histData?.endTime)
                   if (endTime) {
                     return (
                       <>
                         <span className={styles.badge}>Started</span>
-                        {' '}{startTime} to {endTime} ({duration.trim()})
+                        {' '}{startTime} to {endTime} ({duration})
                       </>
                     )
                   }
                   return (
                     <>
                       <span className={styles.badge}>Started</span>
-                      {' '}{startTime} ({duration.trim()})
+                      {' '}{startTime} ({duration})
                     </>
                   )
                 })()}

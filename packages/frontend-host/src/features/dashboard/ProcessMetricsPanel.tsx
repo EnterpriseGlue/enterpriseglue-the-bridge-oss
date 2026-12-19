@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Button, SkeletonText } from '@carbon/react'
 import { ChevronDown, ChevronUp } from '@carbon/icons-react'
 import { useDashboardFilterStore } from '../../stores/dashboardFilterStore'
+import { useTenantNavigate } from '../../shared/hooks/useTenantNavigate'
+import { instancesPath, type MetricState } from './engineActivity'
 import { metricPageSize, periods, processMetrics } from './processMetrics'
 
 function duration(ms: number | null) {
@@ -14,6 +16,11 @@ function duration(ms: number | null) {
 }
 
 function Breakdown({ data }: { data: Awaited<ReturnType<typeof processMetrics>> }) {
+  const { tenantNavigate } = useTenantNavigate()
+  function drill(state: MetricState, label: React.ReactNode, description: string) {
+    return <button type="button" className="eg-metric-link" aria-label={'View ' + description}
+      onClick={() => tenantNavigate(instancesPath(data.range.engineId, state, data.range))}>{label}</button>
+  }
   const ended = data.completed + data.canceled
   const rate = (count: number) => ended ? (count * 100 / ended).toLocaleString(undefined, { maximumFractionDigits: 1 }) + '%' : '—'
   const states = [
@@ -23,18 +30,18 @@ function Breakdown({ data }: { data: Awaited<ReturnType<typeof processMetrics>> 
   if (!data.total) return <p>No processes started in this period.</p>
   return <>
     <dl className="eg-process-rates">
-      <div><dt>Avg. duration</dt><dd>{duration(data.averageMs)}</dd></div>
-      <div><dt>Success rate</dt><dd>{rate(data.completed)}</dd></div>
-      <div><dt>Cancellation rate</dt><dd>{rate(data.canceled)}</dd></div>
+      <div><dt>Avg. duration</dt><dd>{data.measured ? drill('completed', duration(data.averageMs), 'completion times') : '—'}</dd></div>
+      <div><dt>Success rate</dt><dd>{ended ? drill('completed', rate(data.completed), 'successful instances') : '—'}</dd></div>
+      <div><dt>Cancellation rate</dt><dd>{ended ? drill('canceled', rate(data.canceled), 'cancellations') : '—'}</dd></div>
     </dl>
-    <div className="eg-process-total">{data.total.toLocaleString()} {data.total === 1 ? 'instance' : 'instances'} started</div>
+    <div className="eg-process-total">{drill('all', data.total.toLocaleString() + (data.total === 1 ? ' instance' : ' instances') + ' started', 'all instances started')}</div>
     <div className="eg-process-strip" aria-hidden="true">
       {states.map(([label, count, tone]) => <span key={label} className={'eg-dashboard-chart__bar--' + tone} style={{ flex: count }} />)}
     </div>
     <dl className="eg-process-states" aria-label="Process states">
       {states.map(([label, count, tone]) => <div key={label}>
         <dt><span className={'eg-dashboard-chart__bar--' + tone} />{label}</dt>
-        <dd>{count.toLocaleString()}</dd>
+        <dd>{drill(label === 'With incidents' ? 'incidents' : label.toLowerCase() as MetricState, count.toLocaleString(), label.toLowerCase() + ' in period')}</dd>
       </div>)}
     </dl>
     <p>{ended ? 'Rates use completed and canceled instances.' : 'No instances have ended yet.'}

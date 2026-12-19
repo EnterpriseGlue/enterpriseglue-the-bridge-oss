@@ -125,6 +125,15 @@ describe('mission-control-service', () => {
     });
   });
 
+  it('includes a suspended instance with an incident in the suspended metric drill-down', async () => {
+    vi.mocked(camundaGet)
+      .mockResolvedValueOnce([{ id: 'stopped', definitionId: 'invoice:3:definition-1', suspended: true }])
+      .mockResolvedValueOnce([{ id: 'stopped' }])
+      .mockResolvedValueOnce([]);
+    const rows = await listProcessInstancesDetailed('engine-1', { suspended: 'true' });
+    expect(rows).toEqual([expect.objectContaining({ id: 'stopped', state: 'SUSPENDED', hasIncident: true })]);
+  });
+
   it('preserves runtime tenant lineage while normalizing process-instance rows', async () => {
     vi.mocked(camundaGet)
       .mockResolvedValueOnce([{

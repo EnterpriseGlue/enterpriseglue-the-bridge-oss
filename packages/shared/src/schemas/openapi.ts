@@ -164,7 +164,7 @@ const {
   ProcessInstanceSchema: MissionControlProcessInstanceSchema,
   ProcessInstanceVariablesModifyRequestSchema,
   ProcessInstanceCollectionQueryParamsSchema,
-  ProcessInstancePageSchema,
+  ProcessInstancePageSchema, IncidentGroupQuerySchema, IncidentGroupPageSchema,
   ProcessInstanceRetryRequestSchema,
   ProcessInstanceDetailSchema: MissionControlProcessInstanceDetailSchema,
   ProcessInstanceIncidentListSchema,
@@ -1183,6 +1183,16 @@ function registerProcessInstanceRead(config: Parameters<typeof registry.register
     });
   }
 }
+
+registerProcessInstanceRead({
+  method: 'get',
+  path: '/mission-control-api/incident-groups',
+  ...authzExtension('engine.runtime.process-instances.incidents.read', 'GET', '/mission-control-api/incident-groups'),
+  request: { query: IncidentGroupQuerySchema },
+  responses: {
+    200: { description: 'Active incidents grouped by runtime tenant, process, version and activity. With groupId, pages the affected instances within that group.', content: { 'application/json': { schema: IncidentGroupPageSchema } } },
+  },
+});
 
 // GET /mission-control-api/process-instances and its mounted tenant alias.
 registerProcessInstanceRead({
