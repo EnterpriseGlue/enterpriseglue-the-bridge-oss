@@ -14,13 +14,13 @@ import {
   StructuredListWrapper,
   Tile,
 } from '@carbon/react'
-import { UserAvatar, Document, FolderOpen, Chip, Activity, ArrowRight, FlowModeler, Table, Warning } from '@carbon/icons-react'
+import { Add, UserAvatar, Document, FolderOpen, Chip, Activity, ArrowRight, FlowModeler, Table, Warning } from '@carbon/icons-react'
 import { apiClient } from '../shared/api/client'
 import { configuredDocumentationOrigin } from '../utils/documentationAccess'
 import { fetchList } from '../shared/api/fetchList';
 import { engineDisplayName, EngineSelector, useEngineSelection } from '../components/EngineSelector'
 import { useAuth } from '../shared/hooks/useAuth'
-import { AccountPanel } from '../enterprise/accountPanels'
+import { getWorkspacePanel } from '../enterprise/accountPanels'
 import { canReadDashboard, dashboardContextQuery, dashboardStatsQuery } from '../features/dashboard/dashboardQueries'
 import { hasAssignedEngineAccess, hasEnginesUiAccess, hasMissionControlUiAccess, hasStarbaseUiAccess, PlatformPermission } from '../shared/auth/permissions'
 import { getTenancyCapabilities } from '../services/tenancy'
@@ -31,6 +31,7 @@ import { PageHeader, PageLayout, PAGE_GRADIENTS } from '../shared/components/Pag
 import { elapsed, filePath, readableEngine, useRecentFiles, workScope } from '../features/dashboard/workHistory'
 import { getEngineEnvironmentTags } from '../features/mission-control/engines/api/engines'
 import { engineActivity, openProcesses } from '../features/dashboard/engineActivity'
+import { WorkspaceStart } from '../features/dashboard/WorkspaceStart'
 import { ProcessMetricsPanel } from '../features/dashboard/ProcessMetricsPanel'
 import { DeploymentChanges } from '../features/dashboard/DeploymentChanges'
 import { withEngineContext } from '../features/mission-control/shared/engineContext'
@@ -258,9 +259,14 @@ export default function Dashboard() {
   const canManageTenantSettings = evaluateActionSnapshot(permissions, 'tenant.settings.manage', {
     type: 'tenant', id: user?.session?.tenant.id || null,
   }).allowed
-  const offerProject = needsProject && canCreateProject
-  const offerEngine = needsEngine
-  const showDefaultGettingStarted = offerProject || offerEngine
+  const WorkspacePanel = getWorkspacePanel()
+  const showProjectSetup = !WorkspacePanel && starbase && needsProject
+  const showEngineSetup = !WorkspacePanel && needsEngine
+  const openProjects = () => safeNavigate(toTenantPath('/starbase'))
+  const openEngines = () => safeNavigate(toTenantPath('/engines'))
+  const openCreateProject = (connectToGit = false) => safeNavigate(toTenantPath('/starbase'), {
+    state: { openCreateProject: true, connectToGit },
+  })
 
   if (!canViewDashboard) {
     return <DashboardUnauthorized />
@@ -285,7 +291,7 @@ export default function Dashboard() {
         title="Dashboard"
         subtitle={projectDashboard ? 'Your Starbase projects and files' : undefined}
         actions={canCreateProject && statsQuery.isSuccess && totalProjects > 0 && (
-          <Button size="sm" kind={files.length ? 'tertiary' : 'primary'} onClick={() => safeNavigate(toTenantPath('/starbase'), { state: { openCreateProject: true } })}>New project</Button>
+          <Button size="sm" kind={files.length ? 'tertiary' : 'primary'} onClick={() => openCreateProject()}>New project</Button>
         )}
         gradient={PAGE_GRADIENTS.blue}
         variant="productive"
@@ -309,87 +315,51 @@ export default function Dashboard() {
           <Button kind="tertiary" size="sm" disabled={usersQuery.isFetching} onClick={() => { void usersQuery.refetch() }}>Retry user total</Button>
           </div>
         )}
-      {(showDefaultGettingStarted || (tenantSlug && statsQuery.isSuccess)) && (
-        <AccountPanel
-          name="workspace"
-          props={{
-            tenantSlug,
-            needsProject,
-            needsEngine,
-            accountId: user?.id,
-            tenantId: user?.session?.tenant.id,
-            firstName: user?.firstName,
-            projectCount: statsQuery.isSuccess ? totalProjects : undefined,
-            diagramCount: statsQuery.isSuccess ? fileTypes.bpmn : undefined,
-            guideUrl: firstProjectGuide.data,
-            openProjects: () => safeNavigate(toTenantPath('/starbase')),
-            canCreateProject,
-            canConnectProject: evaluateActionSnapshot(permissions, 'project.create.git.create', { type: 'platform' }).allowed,
-            canManageTenantSettings,
-            openCreateProject: (connectToGit = false) => safeNavigate(toTenantPath('/starbase'), {
-              state: { openCreateProject: true, connectToGit },
-            }),
-          }}
-          fallback={showDefaultGettingStarted && (
-            <Tile className="eg-dashboard-get-started">
-              <div className="eg-dashboard-get-started__content">
-                <div>
-                  <h2>Get started</h2>
-                  <p>
-                    {offerProject && offerEngine
-                      ? 'Create a project to organize your processes, then add an engine to run them.'
-                      : offerProject ? 'Create your first project to organize your processes and decisions.'
-                        : 'Add an engine to run and monitor your processes.'}
-                  </p>
-                </div>
-                <div className="eg-dashboard-get-started__actions">
-                  {offerProject && (
-                    <Button
-                      kind="primary"
-                      size="sm"
-                      onClick={() => safeNavigate(toTenantPath('/starbase'), { state: { openCreateProject: true } })}
-                    >
-                      Create project
-                    </Button>
-                  )}
-                  {offerProject && firstProjectGuide.data && (
-                    <Button as="a" href={firstProjectGuide.data} target="_blank" rel="noopener noreferrer" kind="ghost" size="sm">
-                      Read the first-project guide
-                    </Button>
-                  )}
-                  {offerEngine && (
-                    <Button
-                      kind="secondary"
-                      size="sm"
-                      onClick={() => safeNavigate(toTenantPath('/engines'), { state: { openNewEngine: true } })}
-                    >
-                      Add engine
-                    </Button>
-                  )}
-                  {connectedEngines > 0 && !canViewProcessData && (
-                    <Button kind="tertiary" size="sm" onClick={() => safeNavigate(toTenantPath('/engines'))}>
-                      Request access
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </Tile>
-          )}
-        />
-      )}
-
-      {selectedEngineHasScopedRuntimeAccess && (
-        <InlineNotification
-          kind="info"
-          lowContrast
-          hideCloseButton
-          title="Showing the processes you can access"
-          subtitle="Your dashboard includes activity for the processes shared with you on this engine."
-        />
-      )}
-
+        {WorkspacePanel && ((needsProject && canCreateProject) || needsEngine || (tenantSlug && statsQuery.isSuccess)) && (
+          <WorkspacePanel
+            tenantSlug={tenantSlug}
+            needsProject={needsProject}
+            needsEngine={needsEngine}
+            accountId={user?.id}
+            tenantId={user?.session?.tenant.id}
+            firstName={user?.firstName}
+            projectCount={statsQuery.isSuccess ? totalProjects : undefined}
+            diagramCount={statsQuery.isSuccess ? fileTypes.bpmn : undefined}
+            guideUrl={firstProjectGuide.data}
+            openProjects={openProjects}
+            canCreateProject={canCreateProject}
+            canConnectProject={evaluateActionSnapshot(permissions, 'project.create.git.create', { type: 'platform' }).allowed}
+            canManageTenantSettings={canManageTenantSettings}
+            openCreateProject={openCreateProject}
+          />
+        )}
+        {selectedEngineHasScopedRuntimeAccess && (
+          <InlineNotification
+            kind="info"
+            lowContrast
+            hideCloseButton
+            title="Showing the processes you can access"
+            subtitle="Your dashboard includes activity for the processes shared with you on this engine."
+          />
+        )}
 
       <div className="eg-work-grid">
+        {showProjectSetup && <WorkspaceStart resource="Projects" onOpen={openProjects}
+          description={canCreateProject
+            ? 'Create your first project to organize your processes and decisions.'
+            : 'Projects shared with you will appear here.'}>
+          {canCreateProject && <>
+            <Button kind="primary" renderIcon={Add} onClick={() => openCreateProject()}>Create project</Button>
+            {firstProjectGuide.data && (
+              <Button as="a" href={firstProjectGuide.data} target="_blank" rel="noopener noreferrer" kind="ghost">
+                Read the first-project guide
+              </Button>
+            )}
+          </>}
+          {connectedEngines > 0 && !canViewProcessData && canOpenEngines && (
+            <Button kind="tertiary" onClick={openEngines}>Request access</Button>
+          )}
+        </WorkspaceStart>}
         {starbase && totalProjects > 0 && (
           <Tile className="eg-work-panel">
             <header><h2>{files.length ? 'Continue working' : 'Recent projects'}</h2>
@@ -407,7 +377,9 @@ export default function Dashboard() {
               </button>
             )) : recentProjects.isLoading ? <SkeletonText paragraph lineCount={3} /> : recentProjects.isError ? (
               <Button kind="ghost" size="sm" onClick={() => void recentProjects.refetch()}>Retry projects</Button>
-            ) : recentProjects.data?.map(project => (
+            ) : !recentProjects.data?.length ? (
+              <p>No recent projects to show.</p>
+            ) : recentProjects.data.map(project => (
               <button type="button" className="eg-work-row" key={project.id}
                 onClick={() => safeNavigate(toTenantPath('/starbase/project/' + encodeURIComponent(project.id)), { state: { name: project.name } })}>
                 <FolderOpen size={22} aria-hidden /><span>{project.name}</span>
@@ -415,11 +387,18 @@ export default function Dashboard() {
               </button>
             ))}
             <footer>
-              <Button kind="ghost" size="sm" onClick={() => safeNavigate(toTenantPath('/starbase'))}>View all projects</Button>
+              <Button kind="ghost" size="sm" onClick={openProjects}>View all projects</Button>
             </footer>
           </Tile>
         )}
-        {hasRuntime && !enginesFailed && (
+        {showEngineSetup && <WorkspaceStart resource="Engines" onOpen={openEngines}
+          description="Connect an engine to run processes and monitor incidents.">
+          <Button kind={showProjectSetup && canCreateProject ? 'tertiary' : 'primary'} renderIcon={Add}
+            onClick={() => safeNavigate(toTenantPath('/engines'), { state: { openNewEngine: true } })}>
+            Add engine
+          </Button>
+        </WorkspaceStart>}
+        {hasRuntime && !enginesFailed && (isResolving || connectedEngines > 0) && (
           <Tile className="eg-work-panel eg-dashboard-controls">
             <header role="group" aria-label="Process activity filters">
               {engines.length === 1 && currentEngine ? <h2>{engineDisplayName(currentEngine)}</h2> : <>
@@ -478,12 +457,15 @@ export default function Dashboard() {
           incidentsAllowed={incidentsAllowed && diagramAllowed} revision={permissions?.authorizationVersion} />
       )}
       <div className="eg-work-links">
-        {starbase && <DashboardTile onClick={() => safeNavigate(toTenantPath('/starbase'))}><DashboardKpi label="Projects" loading={statsQuery.isLoading} value={statsQuery.data?.totalProjects ?? '—'} icon={FolderOpen} /></DashboardTile>}
-        {showEngineSummary && canOpenEngines && <DashboardTile onClick={() => safeNavigate(toTenantPath('/engines'))}><DashboardKpi label="Engines" loading={isResolving} value={enginesFailed ? '—' : connectedEngines} icon={Chip} /></DashboardTile>}
+        {starbase && !showProjectSetup && <DashboardTile onClick={openProjects}><DashboardKpi label="Projects" loading={statsQuery.isLoading} value={statsQuery.data?.totalProjects ?? '—'} icon={FolderOpen} /></DashboardTile>}
+        {showEngineSummary && canOpenEngines && !showEngineSetup && <DashboardTile onClick={openEngines}><DashboardKpi label="Engines" loading={isResolving} value={enginesFailed ? '—' : connectedEngines} icon={Chip} /></DashboardTile>}
         {canViewActiveUsers && <DashboardTile onClick={() => safeNavigate(toTenantPath('/admin/users'))}><DashboardKpi label="Active Users" loading={usersQuery.isLoading} value={usersQuery.isError ? '—' : totalUsers} icon={UserAvatar} /></DashboardTile>}
       </div>
       {!starbase && !hasRuntime && !showEngineSummary && !canViewActiveUsers && (
-        <p>You don’t have access to any workspace resources yet.</p>
+        <Tile className="eg-work-panel">
+          <header><h2>No workspace access yet</h2></header>
+          <p>Ask your workspace administrator to give you access.</p>
+        </Tile>
       )}
       {starbase && hasFilesToReport && <details className="eg-work-files">
         <summary>File types · {totalFiles} files</summary>

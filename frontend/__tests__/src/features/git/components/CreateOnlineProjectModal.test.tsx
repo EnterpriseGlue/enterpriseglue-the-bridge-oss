@@ -105,6 +105,7 @@ describe('CreateOnlineProjectModal', () => {
         },
       },
       importPreviewErrorMessage: null,
+      hasImportAccess: true,
       canImportFromEngine: true,
       connectToGit: false,
       setConnectToGit: vi.fn(),

@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Dashboard from '@src/pages/Dashboard';
+import { installAccountPanels } from '@src/enterprise/accountPanels';
 import { apiClient } from '@src/shared/api/client';
 import { PlatformPermission } from '@src/shared/auth/permissions';
 
@@ -143,6 +144,39 @@ describe('Dashboard', () => {
     expect(screen.getByText('Engines').closest('button, a, [role="button"]')).not.toBeNull();
   });
 
+  it('preserves a registered workspace panel without duplicating setup actions', async () => {
+    mockDashboardApi({ totalFiles: 0 });
+    installAccountPanels({ workspace: ({ needsProject, projectCount }) =>
+      needsProject && projectCount === 0 ? <h2>Workspace onboarding</h2> : null });
+    try {
+      renderDashboard();
+      expect(await screen.findByText('Workspace onboarding')).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Create project' })).not.toBeInTheDocument();
+      expect(screen.getByText('Projects')).toBeVisible();
+    } finally { installAccountPanels(undefined); }
+  });
+
+  it('explains empty project access without offering creation to a viewer', async () => {
+    Object.assign(authMocks.permissions, {
+      platform: ['platform:dashboard:view'],
+      projects: [{ resourceId: 'viewer', permissions: ['project:files:view'] }],
+    });
+    mockDashboardApi({ totalFiles: 0 });
+    renderDashboard();
+    expect(await screen.findByText('Projects shared with you will appear here.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Create project|Add engine/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('Recent projects')).not.toBeInTheDocument();
+  });
+
+  it('explains the next step when the dashboard is the only accessible page', async () => {
+    authMocks.permissions.platform = ['platform:dashboard:view'];
+    mockDashboardApi({ totalFiles: 0 });
+    renderDashboard();
+    expect(await screen.findByText('No workspace access yet')).toBeVisible();
+    expect(screen.getByText(/Ask your workspace administrator/)).toBeVisible();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
   it('does not fetch dashboard data when dashboard read permission is missing', async () => {
     authMocks.permissions = {
       platform: [],
@@ -218,7 +252,8 @@ describe('Dashboard', () => {
     renderDashboard();
 
     expect(await screen.findByText('Project statistics are unavailable')).toBeInTheDocument();
-    expect(screen.queryByText('Get started')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create project' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Projects shared with you will appear here.')).not.toBeInTheDocument();
   });
 
   it('shows the file structure section when files exist', async () => {

@@ -43,7 +43,12 @@ function Breakdown({ data, days, incidentsAllowed }: { data: Data; days: Period;
   const maximum = Math.max(...data.starts)
   const largest = Math.max(...states.map(item => item[1]))
   const success = ended ? (data.completed * 100 / ended).toLocaleString(undefined, { maximumFractionDigits: 1 }) + '%' : '—'
-  if (!data.total) return <p>No processes started in this period.</p>
+  if (!data.total) return (
+    <p role="status">
+      <span>No processes started in this period.</span>
+      {days < 90 && ' Select a longer period to see earlier activity.'}
+    </p>
+  )
   return <>
     <dl className="eg-process-rates">
       <div><dt>Instances started</dt><dd><button type="button" className="eg-metric-link" onClick={() => drill('all')}

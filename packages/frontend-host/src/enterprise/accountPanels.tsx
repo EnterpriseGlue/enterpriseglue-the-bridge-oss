@@ -1,5 +1,5 @@
 import React from 'react';
-import { ExtensionSlot } from './ExtensionSlot';
+import { getComponentOverride } from './extensionRegistry';
 
 type Panel = React.ComponentType<Record<string, unknown>>;
 // Optional display options on the existing signed contribution. Older modules
@@ -47,12 +47,13 @@ export function validateAccountPanels(plugin: unknown): AccountPanels | undefine
   return Object.freeze({ ...panels });
 }
 
+export function getWorkspacePanel() {
+  return active?.workspace ?? getComponentOverride('dashboard-getting-started');
+}
+
 export function AccountPanel({ name, props, fallback }: {
   name: 'workspace' | 'project'; props: Record<string, unknown>; fallback?: React.ReactNode
 }) {
-  const Panel = active?.[name];
-  if (Panel) return <Panel {...props} />;
-  return name === 'workspace'
-    ? <ExtensionSlot name="dashboard-getting-started" props={props} fallback={fallback} />
-    : null;
+  const Panel = name === 'workspace' ? getWorkspacePanel() : active?.project;
+  return Panel ? <Panel {...props} /> : name === 'workspace' ? <>{fallback}</> : null;
 }

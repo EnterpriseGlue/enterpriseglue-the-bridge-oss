@@ -85,7 +85,23 @@ test.describe('Engine selector layout', () => {
     await page.goto('/');
     await expect(page.getByRole('button', { name: 'Add engine', exact: true })).toBeVisible();
     await expect(page.getByRole('group', { name: 'Process activity filters' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Create project' })).toBeVisible();
+    await expect(page.locator('.eg-work-links .eg-dashboard-tile')).toHaveCount(0);
+    await expect(page.locator('.eg-setup')).toHaveCount(2);
+    const [projects, engines] = await page.locator('.eg-setup').evaluateAll(cards => cards.map(card => card.getBoundingClientRect()));
+    expect(projects.right).toBeLessThan(engines.left);
+    expect(projects.height).toBe(engines.height);
+    for (const selector of ['h2', '.cds--btn']) {
+      const [left, right] = await page.locator('.eg-setup ' + selector).evaluateAll(items => items.map(el => el.getBoundingClientRect().top));
+      expect(left).toBe(right);
+    }
     await capture(page, '03-first-engine-dashboard');
+    await page.setViewportSize({ width: 390, height: 844 });
+    const [first, second] = await page.locator('.eg-setup').evaluateAll(cards => cards.map(card => card.getBoundingClientRect()));
+    expect(second.top).toBeGreaterThan(first.bottom);
+    expect(second.right).toBeLessThanOrEqual(390);
+    await capture(page, 'empty-workspace', true);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByRole('button', { name: 'Add engine', exact: true }).click();
     await expect(page.getByText('You will own this engine', { exact: false })).toBeVisible();
     await expect(page.getByText('Who will use this engine?')).toHaveCount(0);
@@ -115,6 +131,79 @@ test.describe('Engine selector layout', () => {
     await expect(page.getByText('Access Denied', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /add your first engine/i })).toHaveCount(0);
   });
+
+  for (const assigned of [false, true]) {
+    test('empty projects with ' + (assigned ? 'an idle engine' : 'modeling only') + ' @access-control-layout', async ({ page }) => {
+      await new MockBrowserIdentityStack().install(page, process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:5173');
+      const errors: string[] = [];
+      const engineRequests: string[] = [];
+      page.on('pageerror', error => errors.push(error.message));
+      page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+      page.on('response', response => { if (response.status() >= 400) errors.push(response.status() + ' ' + response.url()); });
+      page.on('request', request => {
+        if (/\/(engines-api|mission-control-api)\//.test(request.url())) engineRequests.push(request.url());
+      });
+      await page.route('**/api/authz/me/permissions', route => route.fulfill({ json: {
+        userId: 'browser-admin-user', tenantId: null, projects: [],
+        engines: assigned ? [{ resourceId: 'orders', permissions: ['engine:instance:view'] }] : [],
+        platform: ['platform:dashboard:view', 'project:create'], generatedAt: Date.now(), authorizationVersion: 'empty',
+      } }));
+      await page.route('**/api/auth/platform-settings', route => route.fulfill({ json: { engineOnboardingMode: 'manual_allowed' } }));
+      await page.route('**/api/dashboard/context', route => route.fulfill({ json: {
+        canViewMetrics: assigned, canViewProcessData: assigned, canViewEngines: assigned, runtimeScopedEngineIds: [],
+      } }));
+      await page.route('**/engines-api/engines*', route => route.fulfill({ json: [
+        { id: 'orders', name: 'Order processing', type: 'operaton', baseUrl: 'https://orders.example.test/engine-rest' },
+      ] }));
+      await page.route('**/mission-control-api/process-instances?*', route => route.fulfill({ json: { items: [], total: 0 } }));
+      await page.route('**/mission-control-api/incident-groups?*', route => route.fulfill({ json: { items: [], affected: 0 } }));
+      await page.route('**/mission-control-api/process-overview?*', route => {
+        const days = Number(new URL(route.request().url()).searchParams.get('days'));
+        const now = Date.now();
+        return route.fulfill({ json: {
+          startedAfter: new Date(now - days * 86_400_000).toISOString(), startedBefore: new Date(now).toISOString(),
+          starts: Array(days === 7 ? 7 : days === 30 ? 6 : 9).fill(0),
+          active: 0, incidents: 0, suspended: 0, completed: 0, canceled: 0, measured: 0, averageMs: null,
+        } });
+      });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto('/');
+      const create = page.getByRole('button', { name: 'Create project', exact: true });
+      await expect(create).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Add engine' })).toHaveCount(0);
+      await expect(page.locator('.eg-work-files, .eg-work-row, .eg-starts-chart')).toHaveCount(0);
+      await expect(page.locator('.eg-work-links')).not.toContainText('Projects');
+      if (assigned) {
+        await expect(page.getByRole('button', { name: '0 Running now' })).toBeVisible();
+        await expect(page.getByText('No processes started in this period.')).toBeVisible();
+        await expect(page.getByRole('button', { name: 'View processes' })).toBeVisible();
+      } else {
+        await expect(page.locator('body')).not.toContainText(/engine|mission control|instances/i);
+        expect(engineRequests).toEqual([]);
+      }
+      const view = assigned ? 'empty-with-engine' : 'empty-projects';
+      await capture(page, view);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(create).toBeInViewport();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      await capture(page, view, true);
+      if (assigned) {
+        await page.getByRole('button', { name: '90 days' }).click();
+        await expect(page.getByText('No processes started in this period.')).toBeVisible();
+        await expect(page.getByText(/Select a longer period/)).toHaveCount(0);
+      } else {
+        await page.route('**/starbase-api/projects', route => route.fulfill({ json: [] }));
+        await page.route(/\/git-api\/(providers|credentials)(?:\?.*)?$/, route => route.fulfill({ json: [] }));
+        await page.route('**/vcs-api/projects/uncommitted-status*', route => route.fulfill({ json: { statuses: {} } }));
+        await create.click();
+        const dialog = page.getByRole('dialog');
+        await expect(dialog.getByLabel(/project name/i)).toBeVisible();
+        await expect(dialog).not.toContainText(/engine/i);
+        expect(engineRequests).toEqual([]);
+      }
+      expect(errors).toEqual([]);
+    });
+  }
 
   for (const mode of ['modeler', 'assigned member', 'large queue']) {
     const member = mode !== 'modeler';
