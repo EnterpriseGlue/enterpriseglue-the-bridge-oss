@@ -119,8 +119,8 @@ does not authorize a registration or transfer an existing owner.
 ### Dashboard and editor navigation
 
 Live process counts have no start-date cutoff. The running count includes
-active instances with incidents. The dashboard renders at most three action
-rows. Incident groups take priority over a deployment comparison.
+active instances with incidents. The dashboard renders up to three incident
+groups in order of impact.
 
 `GET /mission-control-api/incident-groups` and its tenant-prefixed alias use
 `engine.runtime.process-instances.incidents.read`. The host pages through
@@ -154,9 +154,12 @@ engine's available definitions before selecting the node. Diagram access
 requires the separate process-definition read action. With no diagram grant,
 the dashboard links to the incident filter without a definition selection.
 
-The live incident count selects the highest-impact group. The incident
-bar requests the highest-impact group within the selected start window.
-View all incidents clears the process, activity and time selection.
+The live incident count selects affected instances across processes. The
+incident bar applies the same status within the selected start window.
+Only an individual group selects a process, version and activity. Aggregate
+links carry the engine ID, state and optional ISO start bounds. The overview
+ignores duplicate, invalid or mismatched selectors and removes the aggregate
+parameters when the operator changes the selection.
 These actions replace the active browser filters and leave server-side
 saved filters unchanged. Editing a date or time replaces the chart's exact
 millisecond bounds with the overview's normal minute-based filters.
@@ -182,11 +185,12 @@ It resolves names and file content through the existing authorized file
 endpoint. Editor selections and viewports use the same scope. The instance
 and file routes authorize each read independently.
 
-The comparison preview requires an unambiguous deployment for the selected
-engine and a content hash. Before fetching definition XML, the client
-rechecks the deployment identity and the Starbase to Mission Control bridge
-decision. It compares named BPMN elements or decision rows by ID. A clean
-preview cannot establish semantic equivalence.
+A recent file can display a change indicator for the selected engine. The
+client requires file and deployment access, a single matching deployment,
+different content hashes and a verified Starbase to Mission Control bridge
+decision. The indicator requires no deployed definition XML. Resume opens
+the file directly in Starbase. A changed hash does not establish a change
+in process behavior.
 
 ## Decision order
 

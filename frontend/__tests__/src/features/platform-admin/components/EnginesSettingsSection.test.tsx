@@ -98,8 +98,10 @@ describe('EnginesSettingsSection', () => {
   it('renders engine onboarding mode from platform settings', () => {
     renderSection();
 
-    expect(screen.getByText('Changes save automatically.')).toBeInTheDocument();
-    expect(screen.getByText('No pending changes')).toBeInTheDocument();
+    expect(screen.getByText(/Connection changes save automatically/)).toBeVisible();
+    expect(screen.getByText(/Registration changes take effect after/)).toBeVisible();
+    expect(screen.queryByText('Changes save automatically.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Unsaved registration change')).not.toBeInTheDocument();
     expect(screen.getByText('Registration ownership')).toBeInTheDocument();
     expect(screen.getByText('Access ownership')).toBeInTheDocument();
     expect(screen.getByText('Runtime enforcement')).toBeInTheDocument();
@@ -117,6 +119,13 @@ describe('EnginesSettingsSection', () => {
     await user.click(screen.getByRole('radio', { name: /Require explicit permission/ }));
     expect(props.onEngineOnboardingModeChange).not.toHaveBeenCalled();
     expect(screen.getByText(/Existing owners and access grants/)).toBeVisible();
+    expect(screen.getByText('Unsaved registration change')).toBeVisible();
+    expect(screen.getByText(/Current policy · Manual and API registration · All workspace members/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(props.onEngineOnboardingModeChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('radio', { name: /All workspace members/ })).toBeChecked();
+    expect(screen.queryByText('Unsaved registration change')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: /Require explicit permission/ }));
     await user.click(screen.getByRole('button', { name: 'Save registration' }));
     expect(props.onEngineOnboardingModeChange).toHaveBeenCalledWith('manual_allowed');
   });

@@ -2,9 +2,9 @@ import React from 'react'
 import { CamundaPlatformModeler as DmnModeler } from 'camunda-dmn-js'
 import 'camunda-dmn-js/dist/assets/camunda-platform-modeler.css'
 
-export default function DMNCanvas({ xml, onModelerReady, onPendingDirty, onDirty, readOnly = false, selectionKey, focusCellId }: {
+export default function DMNCanvas({ xml, onModelerReady, onPendingDirty, onDirty, readOnly = false, selectionKey }: {
   xml: string; onModelerReady?: (modeler: any) => void; onPendingDirty?: () => void
-  onDirty?: () => void; readOnly?: boolean; selectionKey?: string | null; focusCellId?: string
+  onDirty?: () => void; readOnly?: boolean; selectionKey?: string | null
 }) {
   const containerRef = React.useRef<HTMLDivElement | null>(null)
   const wrapperRef = React.useRef<HTMLDivElement | null>(null)
@@ -34,14 +34,14 @@ export default function DMNCanvas({ xml, onModelerReady, onPendingDirty, onDirty
     }
     bus.on('selection.changed', remember)
     try {
-      const id = focusCellId || sessionStorage.getItem(selectionKey)
+      const id = sessionStorage.getItem(selectionKey)
       if (id && registry.get(id)) {
         selection.select(registry.get(id))
         containerRef.current?.querySelector('[data-element-id="' + CSS.escape(id) + '"]')?.scrollIntoView({ block: 'nearest' })
       }
     } catch { /* The selected cell may no longer exist. */ }
     return () => bus.off('selection.changed', remember)
-  }, [dmnReady, selectionKey, focusCellId])
+  }, [dmnReady, selectionKey])
   React.useEffect(() => {
     const modeler = modelerRef.current
     if (!modeler || !dmnReady) return

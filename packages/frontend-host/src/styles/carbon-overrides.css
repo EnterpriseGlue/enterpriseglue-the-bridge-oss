@@ -2545,7 +2545,7 @@
 @media (pointer: coarse) {
   .eg-process-states button, .eg-metrics-period button { min-block-size: 2.75rem; }
 }
-.eg-work-row, .eg-work-change {
+.eg-work-row {
   display: flex;
   align-items: center;
   gap: .875rem;
@@ -2558,11 +2558,10 @@
   font: inherit;
   text-align: start;
 }
-.eg-work-change { flex-wrap: wrap; }
 .eg-work-row { cursor: pointer; min-block-size: 4.875rem; }
 .eg-work-row:hover { background: var(--cds-layer-hover); }
 .eg-work-row:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
-.eg-work-row > span, .eg-work-change > span {
+.eg-work-row > span {
   flex: 1;
   overflow-wrap: anywhere;
   min-inline-size: 0;
@@ -2602,7 +2601,6 @@
   .eg-work-panel .eg-work-row > span { font-size: 1rem; }
   .eg-work-panel .eg-work-row strong { font-size: .9375rem; }
 }
-.eg-switch-list .eg-work-row { padding-inline: .5rem; min-block-size: 3.75rem; }
 .eg-work-files summary { cursor: pointer; color: var(--cds-link-primary); padding-block: .75rem; }
 .eg-work-files > section { max-inline-size: 32rem; padding: 1rem; background: var(--cds-layer); }
 .eg-work-links .eg-dashboard-tile { min-block-size: 2.75rem; padding: .65rem 1rem; }

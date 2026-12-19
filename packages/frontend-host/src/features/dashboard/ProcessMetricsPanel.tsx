@@ -3,8 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Button, SkeletonText } from '@carbon/react'
 import { useDashboardFilterStore } from '../../stores/dashboardFilterStore'
 import { useTenantNavigate } from '../../shared/hooks/useTenantNavigate'
-import { useGuardedEngineTask } from '../mission-control/shared/engineContext'
-import { firstIncident, openProcesses, type MetricState } from './engineActivity'
+import { openProcesses, type MetricState } from './engineActivity'
 import { metricPageSize, periods, processMetrics, type Period } from './processMetrics'
 
 function duration(ms: number | null) {
@@ -17,23 +16,10 @@ function duration(ms: number | null) {
 
 const date = (value: string) => new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 type Data = Awaited<ReturnType<typeof processMetrics>>
-function Breakdown({ data, days, incidentsAllowed }: { data: Data; days: Period; incidentsAllowed: boolean }) {
+function Breakdown({ data, days }: { data: Data; days: Period }) {
   const { tenantNavigate } = useTenantNavigate()
   const { engineId } = data.range
-  const run = useGuardedEngineTask(engineId)
-  const [opening, setOpening] = React.useState(false)
-  const drill = (state: MetricState) => {
-    const range = data.range
-    if (state !== 'incidents' || !incidentsAllowed || !data.incidents) {
-      openProcesses(tenantNavigate, engineId, state, { range })
-      return
-    }
-    setOpening(true)
-    void run(id => firstIncident(id, range), {
-      onSuccess: group => openProcesses(tenantNavigate, engineId, state, { range, group }),
-      onError: () => openProcesses(tenantNavigate, engineId, state, { range }),
-    })
-  }
+  const drill = (state: MetricState) => openProcesses(tenantNavigate, engineId, state, { range: data.range })
   const ended = data.completed + data.canceled
   const states = [
     ['Completed', data.completed, 'blue', 'completed'], ['Active', data.active, 'green', 'active'],
@@ -55,10 +41,8 @@ function Breakdown({ data, days, incidentsAllowed }: { data: Data; days: Period;
         aria-label={'View all ' + data.total + ' instances started'}>{data.total.toLocaleString()}</button></dd></div>
       <div><dt>Completed</dt><dd><button type="button" className="eg-metric-link" onClick={() => drill('completed')}
         aria-label="View completed instances">{data.completed.toLocaleString()}</button></dd></div>
-      <div><dt>Avg. duration</dt><dd>{data.measured ? <button type="button" className="eg-metric-link"
-        aria-label="View completion times" onClick={() => drill('completed')}>{duration(data.averageMs)}</button> : '—'}</dd></div>
-      <div><dt>Success rate</dt><dd>{ended ? <button type="button" className="eg-metric-link"
-        aria-label="View successful instances" onClick={() => drill('completed')}>{success}</button> : '—'}</dd></div>
+      <div><dt>Avg. duration</dt><dd>{data.measured ? duration(data.averageMs) : '—'}</dd></div>
+      <div><dt>Success rate</dt><dd>{success}</dd></div>
     </dl>
     <div className="eg-process-charts">
       <div>
@@ -80,7 +64,7 @@ function Breakdown({ data, days, incidentsAllowed }: { data: Data; days: Period;
         <h3>Process states <small>Started in period</small></h3>
         <div className="eg-process-states" role="group" aria-label="Process states">
           {states.map(([label, count, tone, state]) => <button key={label} type="button"
-            disabled={state === 'incidents' && opening} aria-label={label + ' ' + count.toLocaleString()} onClick={() => drill(state)}>
+            aria-label={label + ' ' + count.toLocaleString()} onClick={() => drill(state)}>
             {label}<span aria-hidden><i className={'eg-dashboard-chart__bar--' + tone} style={{ width: (100 * count / largest) + '%' }} /></span>
             <strong>{count.toLocaleString()}</strong>
           </button>)}
@@ -95,8 +79,8 @@ function Breakdown({ data, days, incidentsAllowed }: { data: Data; days: Period;
   </>
 }
 
-export function ProcessMetricsPanel({ engineId, name, scope, revision, incidentsAllowed }: {
-  engineId: string; name: string; scope: string; revision?: string; incidentsAllowed: boolean
+export function ProcessMetricsPanel({ engineId, name, scope, revision }: {
+  engineId: string; name: string; scope: string; revision?: string
 }) {
   const { timePeriod, setTimePeriod } = useDashboardFilterStore()
   const days = periods.find(value => value === timePeriod) ?? 7
@@ -116,6 +100,6 @@ export function ProcessMetricsPanel({ engineId, name, scope, revision, incidents
       : metrics.isError || !metrics.data ? <>
         <p role="status">Process metrics are unavailable for this period.</p>
         <Button kind="ghost" size="sm" disabled={metrics.isFetching} onClick={() => void metrics.refetch()}>Retry metrics</Button>
-      </> : <Breakdown key={metrics.data.startedAfter} data={metrics.data} days={days} incidentsAllowed={incidentsAllowed} />}
+      </> : <Breakdown data={metrics.data} days={days} />}
   </section>
 }

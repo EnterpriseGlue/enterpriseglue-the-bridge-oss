@@ -24,7 +24,6 @@ import {
 import { Close, Logout, Notification, UserAvatar } from '@carbon/icons-react'
 import ProSidebar from './ProSidebar'
 import { useAuth } from '../../../shared/hooks/useAuth'
-import { QuickSwitch } from '../../dashboard/QuickSwitch'
 import logoPng from '../../../assets/logo.png'
 import { useLayoutStore } from '../stores/layoutStore'
 import { useFeatureFlag } from '../../../shared/hooks/useFeatureFlag'
@@ -1311,7 +1310,6 @@ export default function LayoutWithProSidebar() {
               </HeaderName>
           {productNavigation}
           <HeaderGlobalBar>
-            <QuickSwitch />
             {headerActions}
                 <HeaderGlobalAction aria-label="User" tooltipAlignment="end" onClick={handleOpenProfile}>
                   <UserAvatar size={20} />

@@ -1,24 +1,12 @@
 import type { IncidentGroupPage, ProcessInstancePage } from '@enterpriseglue/shared/schemas/mission-control/process.js'
 import { apiClient } from '../../shared/api/client'
-import { useProcessesFilterStore } from '../mission-control/shared/stores/processesFilterStore'
+import type { MetricState, StartWindow } from '../mission-control/shared/processFilterLink'
 import { instancePath, validId } from './workHistory'
 import { withEngineContext } from '../mission-control/shared/engineContext'
 
 export const processesPath = '/mission-control/processes'
-const states = {
-  active: 'Active', incidents: 'Incidents', suspended: 'Suspended', completed: 'Completed', canceled: 'Canceled',
-}
-export type MetricState = keyof typeof states | 'running' | 'all'
-type StartWindow = { startedAfter: string; startedBefore: string }
+export type { MetricState } from '../mission-control/shared/processFilterLink'
 export type IncidentGroup = IncidentGroupPage['items'][number]
-
-function localParts(iso?: string) {
-  if (!iso) return ['', '']
-  const date = new Date(iso)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return [date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()),
-    pad(date.getHours()) + ':' + pad(date.getMinutes())]
-}
 
 // Use the existing editable filters and definition link. Mission Control resolves
 // the key and version against the selected engine's authorized definitions.
@@ -30,16 +18,11 @@ export function openProcesses(navigate: (path: string) => void, engine: string, 
     params.set('version', String(group.version))
     if (group.activity) params.set('node', group.activity)
   }
-  const [dateFrom, timeFrom] = localParts(range?.startedAfter)
-  const [dateTo, timeTo] = localParts(range?.startedBefore)
-  const selectedStates = Object.entries(states)
-    .filter(([id]) => state === 'all' || id === state || (state === 'running' && (id === 'active' || id === 'incidents')))
-    .map(([id, label]) => ({ id, label }))
-  useProcessesFilterStore.setState({
-    selectedProcess: null, selectedVersion: null, flowNode: '', flowNodes: [], searchValue: '',
-    selectedStates, dateFrom, timeFrom, dateTo, timeTo,
-    startWindow: range && { startedAfter: range.startedAfter, startedBefore: range.startedBefore },
-  })
+  params.set('state', state)
+  if (range) {
+    params.set('startedAfter', range.startedAfter)
+    params.set('startedBefore', range.startedBefore)
+  }
   navigate(withEngineContext(processesPath + '?' + params, engine))
 }
 
@@ -56,13 +39,6 @@ export async function singleIncidentPath(engineId: string, group: IncidentGroup)
     current?.id !== group.id || current.definitionId !== group.definitionId || current.affected !== 1 ||
     !validId(id)) return
   return instancePath(engineId, id)
-}
-
-export async function firstIncident(engineId: string, range: StartWindow) {
-  const { startedAfter, startedBefore } = range
-  const page = await apiClient.get<IncidentGroupPage>('/mission-control-api/incident-groups',
-    { engineId, startedAfter, startedBefore, maxResults: 1 })
-  return page.items[0]
 }
 
 // Live counts are independent of the period breakdown. The group

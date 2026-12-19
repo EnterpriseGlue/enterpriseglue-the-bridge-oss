@@ -123,6 +123,13 @@ const ENGINE_ONBOARDING_MODE_ITEMS: Array<{ id: EngineOnboardingMode; label: str
   },
 ]
 
+function registrationSummary(mode: EngineOnboardingMode) {
+  if (mode === 'external_only') return 'External registration only'
+  const channel = mode === 'hybrid_self_service' || mode === 'hybrid' ? 'Hybrid ownership' : 'Manual and API registration'
+  const access = mode === 'self_service' || mode === 'hybrid_self_service' ? 'All workspace members' : 'Explicit permission required'
+  return channel + ' · ' + access
+}
+
 const PROJECT_ENGINE_TARGET_MODE_ITEMS: Array<{ id: ProjectEngineTargetPolicyMode; label: string; description: string }> = [
   {
     id: 'manual_allowed',
@@ -243,6 +250,7 @@ export function EnginesSettingsSection({
     if (!allowMembers || channel === 'external_only') return channel
     return channel === 'hybrid' ? 'hybrid_self_service' : 'self_service'
   }
+  const registrationPending = selectedMode !== savedMode
   const registrationDisabled = !settings || !canManageGovernanceSettings || settingsSaveState === 'saving'
   const selectedProjectEngineTargetMode = settings?.projectEngineTargetMode || 'manual_allowed'
   const selectedEngineAccessAuthority = settings?.engineAccessAuthority || 'manual'
@@ -265,6 +273,7 @@ export function EnginesSettingsSection({
             <p style={{ marginBottom: 'var(--spacing-4)', color: 'var(--cds-text-secondary)', fontSize: '0.875rem' }}>
               Choose the routes and authentication methods users can select. Keep at least one valid option in each group.
               These settings apply to new connections and changes to existing endpoints, routes or authentication methods.
+              {canManageDeploymentSettings && ' Connection changes save automatically.'}
             </p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 16rem), 1fr))', gap: 'var(--spacing-5)' }}>
               <ConnectionOptions {...connectionProps} group="connectionModes" title="Connection routes" />
@@ -293,14 +302,13 @@ export function EnginesSettingsSection({
               onSave={onSaveGatewaySettings}
             />
           )}
-          {canManageGovernanceSettings && (
+          {(canManageGovernanceSettings || canManageDeploymentSettings) && settingsSaveState !== 'idle' && (
             <div
               aria-live="polite"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 'var(--spacing-3)', marginBottom: 'var(--spacing-4)' }}
             >
-              <span style={{ color: 'var(--cds-text-secondary)', fontSize: '0.875rem' }}>Changes save automatically.</span>
-              <Tag type={settingsSaveState === 'error' ? 'red' : settingsSaveState === 'saving' ? 'blue' : settingsSaveState === 'saved' ? 'green' : 'gray'}>
-                {settingsSaveState === 'error' ? 'Not saved' : settingsSaveState === 'saving' ? 'Saving' : settingsSaveState === 'saved' ? 'Saved' : 'No pending changes'}
+              <Tag type={settingsSaveState === 'error' ? 'red' : settingsSaveState === 'saving' ? 'blue' : 'green'}>
+                {settingsSaveState === 'error' ? 'Not saved' : settingsSaveState === 'saving' ? 'Saving' : 'Last update saved'}
               </Tag>
             </div>
           )}
@@ -321,7 +329,7 @@ export function EnginesSettingsSection({
                 <div>
                   <h3 style={{ margin: '0 0 var(--spacing-1) 0', fontSize: '16px', fontWeight: 600 }}>Registration ownership</h3>
                   <p style={{ margin: 0, fontSize: '13px', color: 'var(--color-text-secondary)' }}>
-                    Who may register engines and connect projects to them.
+                    {canManageGovernanceSettings ? 'Registration changes take effect after you select Save registration.' : 'Who may register engines and connect projects to them.'}
                   </p>
                 </div>
               </div>
@@ -334,7 +342,7 @@ export function EnginesSettingsSection({
                   orientation="vertical"
                   disabled={registrationDisabled}
                 >
-                  {ENGINE_ONBOARDING_MODE_ITEMS.map((item) => <RadioButton key={item.id} id={`engine-onboarding-mode-${item.id}`} value={item.id} disabled={!canManageGovernanceSettings} labelText={<ModeOptionLabel label={item.label} description={item.description} />} />)}
+                  {ENGINE_ONBOARDING_MODE_ITEMS.map((item) => <RadioButton key={item.id} id={`engine-onboarding-mode-${item.id}`} value={item.id} disabled={registrationDisabled} labelText={<ModeOptionLabel label={item.label} description={item.description} />} />)}
                 </RadioButtonGroup>
                 {channel !== 'external_only' && (
                   <RadioButtonGroup
@@ -349,9 +357,11 @@ export function EnginesSettingsSection({
                     <RadioButton id="engine-registration-permission" value="permission" labelText={<ModeOptionLabel label="Require explicit permission" description="Only people with engine creation permission can register engines. Assign it manually or through an SSO group." />} />
                   </RadioButtonGroup>
                 )}
-                {selectedMode !== savedMode && (
+                {registrationPending && (
                   <div>
-                    <p role="status">
+                    <p style={{ marginBottom: 'var(--spacing-3)' }}>Current policy · {registrationSummary(savedMode)}</p>
+                    <p role="status" style={{ marginBottom: 'var(--spacing-4)' }}>
+                      <strong style={{ display: 'block' }}>Unsaved registration change</strong>
                       {channel === 'external_only' ? 'Manual registration and deletion will be unavailable to everyone.'
                         : !connectionPolicy.connectionModes.includes('direct') ? 'Only registry administrators can add gateway connections while direct connections are disabled.'
                           : selfService ? 'Workspace members will be able to add dedicated engines. Gateway connections require registry approval.'
@@ -364,7 +374,7 @@ export function EnginesSettingsSection({
                 )}
                 <RadioButtonGroup
                   name="project-engine-target-mode"
-                  legendText="Project deployment targets"
+                  legendText={canManageGovernanceSettings ? 'Project deployment targets (auto-save)' : 'Project deployment targets'}
                   valueSelected={selectedProjectEngineTargetMode}
                   onChange={(value) => onProjectEngineTargetModeChange(value as ProjectEngineTargetPolicyMode)}
                   orientation="vertical"
@@ -381,7 +391,7 @@ export function EnginesSettingsSection({
                 <div>
                   <h3 style={{ margin: '0 0 var(--spacing-1) 0', fontSize: '16px', fontWeight: 600 }}>Access ownership</h3>
                   <p style={{ margin: 0, fontSize: '13px', color: 'var(--color-text-secondary)' }}>
-                    Where user and group access changes must originate.
+                    Where user and group access changes must originate.{canManageGovernanceSettings && ' Access changes save automatically.'}
                   </p>
                 </div>
               </div>
@@ -415,7 +425,7 @@ export function EnginesSettingsSection({
                 <div>
                   <h3 style={{ margin: '0 0 var(--spacing-1) 0', fontSize: '16px', fontWeight: 600 }}>Runtime enforcement</h3>
                   <p style={{ margin: 0, fontSize: '13px', color: 'var(--color-text-secondary)' }}>
-                    How approved runtime-resource grants are enforced at an engine boundary.
+                    How the engine enforces runtime access.{canManageGovernanceSettings && ' Mode changes save automatically.'}
                   </p>
                 </div>
               </div>

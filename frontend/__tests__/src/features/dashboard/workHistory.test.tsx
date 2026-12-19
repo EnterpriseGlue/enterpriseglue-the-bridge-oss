@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { CurrentUserPermissions, User } from '@src/shared/types/auth'
-import { compareElements } from '@src/features/dashboard/DeploymentChanges'
 import { elapsed, readableEngine, recordFile, selectionLabel, selectionStorageKey, workRefs, workScope } from '@src/features/dashboard/workHistory'
 import { advanceBrowserSessionRevision } from '@src/utils/browserSession'
 
@@ -63,17 +62,5 @@ describe('Workspace continuation', () => {
     expect(selectionLabel(scope(), 'model', 'dmn', xml)).toBe('Rule 2')
     expect(selectionLabel(scope(), 'other', 'dmn', xml)).toBeUndefined()
     expect(selectionLabel(scope(), 'model', 'dmn', '<invalid')).toBeUndefined()
-  })
-
-  it('previews changed labels and navigable decision rows by stable element id', () => {
-    const bpmn = '<task xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" id="task" name="Review" />'
-    expect(compareElements(bpmn, bpmn.replace('Review', 'Confirm'), false)).toEqual([
-      expect.objectContaining({ id: 'task', from: 'Review', to: 'Confirm' }),
-    ])
-    const dmn = '<rule id="row"><inputEntry id="cell"><text>10</text></inputEntry></rule>'
-    expect(compareElements(dmn, dmn.replace('10', '20'), true)).toEqual([
-      expect.objectContaining({ id: 'row', from: '10', to: '20', cell: 'cell' }),
-    ])
-    expect(() => compareElements(dmn, '<bad', true)).toThrow('Invalid definition')
   })
 })

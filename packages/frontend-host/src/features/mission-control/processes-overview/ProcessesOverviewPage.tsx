@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BreadcrumbBar } from '../../shared/components/BreadcrumbBar'
 import { TableSearchBar } from '../../../shared/components/ui/TableSearchBar'
 import { SplitPane, Pane } from 'react-split-pane'
+import { useLinkedProcessFilters } from '../shared/processFilterLink'
 import { useProcessesFilterStore } from '../shared/stores/processesFilterStore'
 import { useDiagramViewStore } from '../shared/stores/diagramViewStore'
 import { createCountBadge, getBadgePosition, hasBpmnDiagramLayout } from '../../shared/components/viewer/viewerUtils'
@@ -227,6 +228,7 @@ export default function ProcessesOverviewPage() {
   const queryClient = useQueryClient()
   const { alertState, showAlert, closeAlert } = useAlert()
   const selectedEngineId = useSelectedEngine()
+  const filterLinkPending = useLinkedProcessFilters(selectedEngineId)
 
   const withSelectedEngine = React.useCallback(
     (path: string) => withEngineContext(path, selectedEngineId),
@@ -414,7 +416,7 @@ export default function ProcessesOverviewPage() {
     // Navigation snapshots intentionally omit that lineage.
     processDefinitionsEnabled: true,
     processInstancesEnabled: true,
-    definitionLinkPending,
+    definitionLinkPending: definitionLinkPending || filterLinkPending,
   })
 
   const { page, setPage, total } = processesData

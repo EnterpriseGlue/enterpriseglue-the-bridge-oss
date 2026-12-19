@@ -34,7 +34,7 @@ import { engineActivity, openProcesses } from '../features/dashboard/engineActiv
 import { IncidentRows } from '../features/dashboard/IncidentRows'
 import { WorkspaceStart } from '../features/dashboard/WorkspaceStart'
 import { ProcessMetricsPanel } from '../features/dashboard/ProcessMetricsPanel'
-import { DeploymentChanges } from '../features/dashboard/DeploymentChanges'
+import { DeploymentStatus } from '../features/dashboard/DeploymentStatus'
 import { withEngineContext } from '../features/mission-control/shared/engineContext'
 
 type DashboardBarTone = 'blue' | 'purple' | 'orange' | 'green' | 'red' | 'gray'
@@ -357,9 +357,6 @@ export default function Dashboard() {
               </Button>
             )}
           </>}
-          {connectedEngines > 0 && !canViewProcessData && canOpenEngines && (
-            <Button kind="tertiary" onClick={openEngines}>Request access</Button>
-          )}
         </WorkspaceStart>}
         {starbase && totalProjects > 0 && (
           <Tile className="eg-work-panel">
@@ -371,7 +368,11 @@ export default function Dashboard() {
                 onClick={() => safeNavigate(toTenantPath(filePath(file.id)), { state: { resumeWork: true } })}>
                 {file.type === 'bpmn' ? <FlowModeler size={22} aria-hidden /> : file.type === 'dmn'
                   ? <Table size={22} aria-hidden /> : <Document size={22} aria-hidden />}
-                <span>{file.name}<small>{file.selection || file.projectName || file.type.toUpperCase()} · {elapsed(file.opened)}</small></span>
+                <span>{file.name}<small>{file.selection || file.projectName || file.type.toUpperCase()} · {elapsed(file.opened)}</small>
+                  {work && canViewProcessData && currentEngine && !enginesFailed && !isResolving && (
+                    <DeploymentStatus file={file} engineId={currentEngine.id} engineName={engineDisplayName(currentEngine)} scope={work} />
+                  )}
+                </span>
                 <strong className={index === 0 ? 'eg-resume' : undefined}>
                   {index === 0 ? 'Resume' : 'Open'} <ArrowRight size={18} aria-hidden />
                 </strong>
@@ -388,7 +389,7 @@ export default function Dashboard() {
               </button>
             ))}
             <footer>
-              <Button kind="ghost" size="sm" onClick={openProjects}>View all projects</Button>
+              <Button kind="ghost" size="sm" onClick={openProjects}>View all projects ({totalProjects.toLocaleString()})</Button>
             </footer>
           </Tile>
         )}
@@ -419,8 +420,8 @@ export default function Dashboard() {
                     <button type="button" onClick={() => openProcesses(navigateToProcesses, selectedEngineId, 'running')}>
                       <strong>{live.running}</strong> Running now
                     </button>
-                    <button type="button" onClick={() => openProcesses(navigateToProcesses, selectedEngineId, 'incidents',
-                      { group: incidentsAllowed && diagramAllowed ? live.groups[0] : undefined })}>
+                    <button type="button" aria-label={live.affected === 1 ? 'View 1 instance with incidents' : `View all ${live.affected} instances with incidents`}
+                      onClick={() => openProcesses(navigateToProcesses, selectedEngineId, 'incidents')}>
                       <strong className={live.affected ? 'eg-metrics-alert' : undefined}>{live.affected}</strong> With incidents
                     </button>
                   </div>
@@ -428,13 +429,10 @@ export default function Dashboard() {
                 {live.unavailable && <p role="status">Incident groups are unavailable.</p>}
                 <IncidentRows key={JSON.stringify([scope, selectedEngineId, permissions?.authorizationVersion, incidentsAllowed, diagramAllowed])}
                   engineId={selectedEngineId} groups={live.groups} diagramAllowed={diagramAllowed} />
-                {live.groups.length < 3 && <DeploymentChanges key={selectedEngineId} files={files} engineId={selectedEngineId} scope={work} />}
                 <footer>
                   <time dateTime={new Date(activity.dataUpdatedAt).toISOString()}>
                     Updated {new Date(activity.dataUpdatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
                   </time>
-                  {incidentsAllowed && live.affected > 0 && <Button kind="ghost" size="sm"
-                    onClick={() => openProcesses(navigateToProcesses, selectedEngineId, 'incidents')}>View all incidents</Button>}
                   <Button kind="ghost" size="sm" onClick={() => safeNavigate(toTenantPath(withEngineContext('/mission-control/processes', selectedEngineId)))}>View processes</Button>
                 </footer>
               </>}
@@ -444,10 +442,10 @@ export default function Dashboard() {
       {ctx?.canViewMetrics && canViewProcessData && currentEngine && selectedEngineId && !enginesFailed && !isResolving && (
         <ProcessMetricsPanel key={JSON.stringify([scope, selectedEngineId, permissions?.authorizationVersion])}
           name={engineDisplayName(currentEngine)} engineId={selectedEngineId} scope={scope}
-          incidentsAllowed={incidentsAllowed && diagramAllowed} revision={permissions?.authorizationVersion} />
+          revision={permissions?.authorizationVersion} />
       )}
       <div className="eg-work-links">
-        {starbase && !showProjectSetup && <DashboardTile onClick={openProjects}><DashboardKpi label="Projects" loading={statsQuery.isLoading} value={statsQuery.data?.totalProjects ?? '—'} icon={FolderOpen} /></DashboardTile>}
+        {WorkspacePanel && starbase && needsProject && <Button kind="ghost" size="sm" onClick={openProjects}>Projects</Button>}
         {showEngineSummary && canOpenEngines && !showEngineSetup && <DashboardTile onClick={openEngines}><DashboardKpi label="Engines" loading={isResolving} value={enginesFailed ? '—' : connectedEngines} icon={Chip} /></DashboardTile>}
         {canViewActiveUsers && <DashboardTile onClick={() => safeNavigate(toTenantPath('/admin/users'))}><DashboardKpi label="Active Users" loading={usersQuery.isLoading} value={usersQuery.isError ? '—' : totalUsers} icon={UserAvatar} /></DashboardTile>}
       </div>

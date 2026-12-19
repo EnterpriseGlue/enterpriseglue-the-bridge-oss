@@ -1,9 +1,11 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { MockBrowserIdentityStack } from './utils/mockIdentityStack';
 
-async function capture(page: Page, name: string, narrow = false) {
+async function capture(page: Page, name: string, narrow = false, focus?: Locator) {
   const root = process.env.EG_UI_EVIDENCE_DIR;
   if (!root) return;
+  await focus?.evaluate(node => node.scrollIntoView({ block: 'center' }));
+  await page.mouse.move(1, 1);
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: [root, narrow ? 'narrow' : 'desktop', name + '.png'].join('/'), animations: 'disabled' });
 }
@@ -38,10 +40,19 @@ test.describe('Engine selector layout', () => {
     const save = page.getByRole('button', { name: 'Save registration' });
     await expect(save).toBeVisible();
     await save.scrollIntoViewIfNeeded();
+    await expect(page.getByText('Unsaved registration change')).toBeVisible();
+    await expect(page.getByText(/Current policy · Manual and API registration · Explicit permission required/)).toBeVisible();
+    await expect(page.getByText('Changes save automatically.', { exact: true })).toHaveCount(0);
     await capture(page, '06-registration-preview');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(savedPermission).toBeChecked();
+    expect(updates).toEqual([]);
+    await page.getByText('All workspace members', { exact: true }).click();
     await save.click();
     await expect.poll(() => updates[0]).toEqual({ engineOnboardingMode: 'self_service' });
     await expect(save).toHaveCount(0);
+    await expect(page.getByRole('radio', { name: /All workspace members/ })).toBeChecked();
+    await capture(page, '18-registration-saved');
     updates.length = 0;
     const sidecarOnly = { ...saved.engineConnectionPolicy, connectionModes: ['customer_sidecar'] };
     await page.getByText('Direct to engine', { exact: true }).click();
@@ -54,6 +65,8 @@ test.describe('Engine selector layout', () => {
     await page.reload();
     await expect(direct).not.toBeChecked();
     await expect(bearer).not.toBeChecked();
+    await expect(page.getByRole('radio', { name: /All workspace members/ })).toBeChecked();
+    await capture(page, '19-connections');
     await expect(page.getByRole('checkbox', { name: /Allow peer-authenticated customer sidecars/ })).not.toBeChecked();
   });
 
@@ -199,6 +212,10 @@ test.describe('Engine selector layout', () => {
         const dialog = page.getByRole('dialog');
         await expect(dialog.getByLabel(/project name/i)).toBeVisible();
         await expect(dialog).not.toContainText(/engine/i);
+        await capture(page, 'create-project', true);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await expect(dialog.getByLabel(/project name/i)).toBeVisible();
+        await capture(page, '17-create-project');
         expect(engineRequests).toEqual([]);
       }
       expect(errors).toEqual([]);
@@ -302,7 +319,11 @@ test.describe('Engine selector layout', () => {
       await page.route('**/mission-control-api/process-instances/*/activity-instances?*', route =>
         route.fulfill({ json: { childActivityInstances: [], childTransitionInstances: [] } }));
       await page.route('**/mission-control-api/process-definitions/edit-target?*', route =>
-        route.fulfill({ json: { canShowEditButton: false, canEdit: false } }));
+        route.fulfill({ json: large ? { canShowEditButton: false, canEdit: false } : {
+          canShowEditButton: true, canEdit: true, engineId: 'orders', projectId: file.projectId,
+          fileId: file.id, processKey: 'orders', processVersion: 12, engineDeploymentId: 'deployment',
+          mappingSource: 'db-latest',
+        } }));
       await page.route('**/starbase-api/projects/project-0/engine-deployments/latest', route => route.fulfill({ json: [{
         engineId: 'orders', engineName: 'Order processing', fileId: file.id, fileName: file.name, fileType: file.type,
         engineDeploymentId: 'deployment', artifacts: [{ kind: 'process', id: 'definition', key: 'orders', version: 12 }],
@@ -311,7 +332,7 @@ test.describe('Engine selector layout', () => {
         gitDeploymentId: null, gitCommitSha: null, gitCommitMessage: null, camundaDeploymentId: null,
         camundaDeploymentName: null, camundaDeploymentTime: null,
       }] }));
-      await page.route('**/api/starbase/bridge/mission-control/evaluate', route => route.fulfill({ json: {
+      await page.route(/\/api\/(?:starbase\/bridge\/mission-control|mission-control\/bridge\/starbase-edit)\/evaluate$/, route => route.fulfill({ json: {
         allowed: true, reasonCode: 'allowed', reason: 'Allowed', missingActions: [], projectId: file.projectId,
         fileId: file.id, engineId: 'orders', targetId: 'target',
         lineage: { definitionId: 'definition', definitionKey: 'orders', kind: 'process' },
@@ -366,10 +387,8 @@ test.describe('Engine selector layout', () => {
           expect(q.get('maxResults')).toBe('2');
           return route.fulfill({ json: { items: [groups[1]], total: 1, affected: 1, members: [{ id: 'order-24' }] } });
         }
-        if (q.has('startedAfter')) {
-          expect(Date.parse(q.get('startedBefore')!) - Date.parse(q.get('startedAfter')!)).toBe(7 * 86_400_000);
-          expect(q.get('maxResults')).toBe('1');
-        } else expect(q.get('maxResults')).toBe('3');
+        expect(q.has('startedAfter')).toBe(false);
+        expect(q.get('maxResults')).toBe('3');
         return route.fulfill({ json: { items: groups.slice(0, Number(q.get('maxResults'))), total: groups.length,
           affected: groups.reduce((n, g) => n + g.affected, 0) } });
       });
@@ -416,7 +435,8 @@ test.describe('Engine selector layout', () => {
           expect(query.has('canceled')).toBe(active);
         }
         expect(query.has('withIncidents')).toBe(!completed || active);
-        const total = focused ? top.affected : timed ? (active ? 8 : 54) : active ? 37 : 35;
+        const affected = large ? 35 : 2;
+        const total = focused ? top.affected : timed ? (active ? 8 : completed ? 54 : large ? 13 : 2) : active ? 37 : affected;
         const items = Array.from({ length: total }, (_, i) => ({
           id: completed ? 'instance-' + i : ['one', 'two'][i] ?? 'order-' + (i + 1),
           processDefinitionKey: 'orders', version: 12, state: completed ? 'COMPLETED' : 'ACTIVE',
@@ -441,6 +461,10 @@ test.describe('Engine selector layout', () => {
       await expect(page.getByText('Saved for later')).toHaveCount(0);
       await expect(page.getByRole('button', { name: /Order fulfillment/ })).toBeVisible();
       await expect(page.getByRole('button', { name: /add engine/i })).toHaveCount(0);
+      const home = page.getByRole('link', { name: 'EnterpriseGlue', exact: true });
+      await expect(page.getByRole('button', { name: /Quick switch|View all incidents/ })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'View all projects (2)' })).toBeVisible();
+      await expect(page.locator('.eg-work-links').getByText('Projects')).toHaveCount(0);
       if (member) {
         await expect(page.getByRole('button', { name: '37 Running now' })).toBeVisible();
         await expect(page.getByRole('heading', { name: 'Order processing', exact: true })).toBeVisible();
@@ -449,7 +473,9 @@ test.describe('Engine selector layout', () => {
         const instance = (id: string) => page.getByRole('button', { name: id, exact: true });
         const overview = async (count: number, filter: 'incident activity' | 'incidents' | 'running' | 'completed' | 'all') => {
           await expect(page.getByText(count + ' Process Instances', { exact: true })).toBeVisible();
-          await expect(page).toHaveURL(/\/mission-control\/processes\?engineId=orders$/);
+          await expect(page).toHaveURL(url => ['/mission-control/processes', '/t/default/mission-control/processes'].includes(url.pathname)
+            && url.searchParams.get('engineId') === 'orders' && !url.searchParams.has('process')
+            && !url.searchParams.has('node') && !url.searchParams.has('version'));
           await expect(page.getByRole('heading', { name: 'Filters' })).toBeVisible();
           await expect(page.getByRole('checkbox', { name: 'Incidents', exact: true })).toBeChecked({ checked: filter !== 'completed' });
           await expect(page.getByRole('checkbox', { name: 'Active', exact: true })).toBeChecked({ checked: filter === 'running' || filter === 'all' });
@@ -492,7 +518,8 @@ test.describe('Engine selector layout', () => {
           const activity = page.locator('.eg-dashboard-controls');
           await expect(activity.locator('.eg-work-row')).toHaveCount(3);
           await expect(activity.locator('.eg-work-row').first()).toContainText('23 affected');
-          await expect(page.getByRole('button', { name: 'View successful instances' })).toBeVisible();
+          await expect(page.getByText('90%', { exact: true })).toBeVisible();
+          await expect(page.getByRole('button', { name: /View successful instances|View completion times/ })).toHaveCount(0);
           const single = activity.getByRole('button', { name: /ship.*1 affected instance.*View instance/ });
           await expect(single).toBeVisible();
           await capture(page, '20-priorities');
@@ -502,16 +529,14 @@ test.describe('Engine selector layout', () => {
           await capture(page, '22-single-instance');
           await page.goBack();
           await expect(single).toBeEnabled();
-          await page.getByRole('button', { name: '35 With incidents' }).click();
-          await overview(23, 'incident activity');
-          await capture(page, '15-live-model');
-          await page.goBack();
-          await page.getByRole('button', { name: 'View all incidents' }).click();
+          await page.getByRole('button', { name: 'View all 35 instances with incidents' }).click();
           await overview(35, 'incidents');
+          expect(new URL(page.url()).searchParams.has('startedAfter')).toBe(false);
           await capture(page, '21-all-incidents');
           await page.goBack();
           await activity.locator('.eg-work-row').first().press('Enter');
           await overview(23, 'incident activity');
+          await capture(page, '15-live-model');
           await openInstance('one');
           await expect(page.getByText('1 incident occurred in this instance.')).toBeVisible();
           await capture(page, '25-instance');
@@ -522,7 +547,23 @@ test.describe('Engine selector layout', () => {
           await overview(37, 'running');
           await capture(page, '29-running');
           await page.goBack();
-          await page.getByRole('button', { name: 'View successful instances' }).click();
+          await page.getByRole('region', { name: 'Engine overview' }).evaluate(node => node.scrollIntoView({ block: 'center' }));
+          await capture(page, '28-queue-metrics');
+          await page.getByRole('button', { name: 'With incidents 13' }).click();
+          await overview(13, 'incidents');
+          await expect(page.getByText(/From: .*To:/)).toBeVisible();
+          await capture(page, '16-period-incidents', false, page.getByRole('checkbox', { name: 'Incidents', exact: true }));
+          const timedLink = page.url();
+          expect(new URL(timedLink).searchParams.get('state')).toBe('incidents');
+          await page.evaluate(() => localStorage.removeItem('mission-control-process-filters'));
+          await page.reload();
+          await overview(13, 'incidents');
+          await expect(page.getByText(/From: .*To:/)).toBeVisible();
+          await page.getByRole('button', { name: 'Reset', exact: true }).click();
+          await overview(37, 'running');
+          await expect(page).toHaveURL(url => !url.searchParams.has('state') && !url.searchParams.has('startedAfter'));
+          await home.click();
+          await page.getByRole('button', { name: 'View completed instances' }).click();
           await overview(54, 'completed');
           await capture(page, '27-history');
           await page.getByRole('button', { name: /next page/i }).click();
@@ -530,6 +571,10 @@ test.describe('Engine selector layout', () => {
           await openInstance('instance-50');
           await processes.click();
           await overview(54, 'completed');
+          for (const view of ['incidents', 'instances']) {
+            await page.goto('/mission-control/processes?engineId=orders&view=' + view);
+            await overview(54, 'completed');
+          }
           expect(overviewErrors).toEqual([]);
           return;
         }
@@ -546,37 +591,46 @@ test.describe('Engine selector layout', () => {
         await expect(page.getByRole('group', { name: 'Process activity filters' })).toBeVisible();
         await capture(page, '05-member-dashboard');
         await page.keyboard.press('Control+k');
-        const jump = page.getByRole('dialog', { name: 'Quick switch' });
-        await expect(jump.getByRole('button', { name: /Processes/ })).toBeVisible();
-        await page.keyboard.press('Escape');
-        await expect(jump).toBeHidden();
+        await expect(page.getByRole('dialog', { name: 'Quick switch' })).toHaveCount(0);
         await page.getByRole('button', { name: /payment.*View model/ }).click();
         await overview(2, 'incident activity');
+        await capture(page, '30-member-model');
         await openInstance('one');
         await breadcrumbs.getByRole('link', { name: 'Order intake (v12)' }).click();
         await overview(2, 'incident activity');
         await openInstance('two');
-        await page.keyboard.press('Control+k');
-        await expect(jump.getByRole('button', { name: /Processes/ })).toBeVisible();
-        await expect(jump.getByRole('button', { name: /Return to investigation/ })).toHaveCount(0);
-        await jump.getByRole('button', { name: /Dashboard/ }).click();
+        await capture(page, '23-instance-edit');
+        await page.getByRole('button', { name: 'Edit', exact: true }).click();
+        await expect(page).toHaveURL(/\/starbase\/editor\/intake\?/);
+        await expect(page.getByRole('button', { name: 'Keep draft' })).toBeVisible();
+        await capture(page, '24-deployed-choice');
+        await page.getByRole('button', { name: 'Keep draft' }).click();
+        await expect(page.locator('[data-element-id="payment"]').first()).toBeVisible();
+        await expect(page.getByRole('link', { name: /Back to (comparison|instance)/ })).toHaveCount(0);
+        await capture(page, '26-instance-draft');
+        await page.goBack();
+        await expectInstance('two');
+        await home.click();
         await expect(page.getByRole('button', { name: /payment.*View model/ })).toBeVisible();
-        await page.goto('/starbase/editor/shipping');
-        await page.locator('[data-element-id="freeFrom"]').first().click();
+        await page.goto('/t/default/starbase/editor/shipping');
+        const shippingRule = page.locator('[data-element-id="freeFrom"]').first();
+        await expect(shippingRule).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        await shippingRule.click();
         // Leave through the application so WebKit can finish releasing the editor lock.
         const released = page.waitForResponse(response => response.url().endsWith('/git-api/locks/lock-shipping')
           && response.request().method() === 'DELETE' && response.ok());
-        await page.getByRole('button', { name: /Quick switch/ }).click();
-        await jump.getByRole('button', { name: /Dashboard/ }).click();
+        await home.click();
         await released;
         await page.goto('/starbase/editor/intake');
         await page.locator('[data-element-id="payment"]').first().click();
-        await page.getByRole('button', { name: /Quick switch/ }).click();
-        await jump.getByRole('button', { name: /Dashboard/ }).click();
+        await home.click();
         await expect(page.getByRole('button', { name: /Order intake.*Verify payment.*Resume/ })).toBeVisible();
         await expect(page.getByRole('button', { name: /Shipping rules.*Rule 3.*Open/ })).toBeVisible();
-        const compare = page.getByRole('button', { name: /Changed since deployment v12/ });
-        await expect(compare).toBeVisible();
+        const resume = page.getByRole('button', { name: /Order intake.*Verify payment.*Resume/ });
+        await expect(resume).toContainText('Changed since deployment v12 · Order processing');
+        await expect(page.getByRole('button', { name: /^Order intake/ })).toHaveCount(1);
+        await expect(page.getByRole('button', { name: /Compare/ })).toHaveCount(0);
         await capture(page, '10-continue-working');
         expect([...new Set(periods)]).toEqual([7]);
         const metrics = page.getByRole('region', { name: 'Engine overview' });
@@ -598,8 +652,10 @@ test.describe('Engine selector layout', () => {
         await capture(page, 'operator-metrics', true);
         await page.getByRole('button', { name: '30 days' }).click();
         await expect(metrics.getByRole('button', { name: 'View all 100 instances started' })).toBeVisible();
+        await capture(page, 'operator-month', true);
         await page.getByRole('button', { name: '90 days' }).click();
         await expect(page.getByRole('button', { name: 'Retry metrics' })).toBeVisible();
+        await capture(page, 'operator-retry', true);
         await expect(metrics.getByRole('button', { name: 'View all 100 instances started' })).toHaveCount(0);
         await expect(page.getByRole('button', { name: '37 Running now' })).toBeVisible();
         expect([...new Set(periods)]).toEqual([7, 30, 90]);
@@ -607,11 +663,19 @@ test.describe('Engine selector layout', () => {
         await metrics.getByRole('button', { name: '7 days' }).click();
         await metrics.getByRole('button', { name: /8 starts from/ }).click();
         await overview(8, 'all');
+        await capture(page, '32-day');
         await page.goBack();
         await metrics.getByRole('button', { name: 'With incidents 2' }).click();
-        await overview(2, 'incident activity');
+        await overview(2, 'incidents');
+        await capture(page, '31-member-period', false, page.getByRole('checkbox', { name: 'Incidents', exact: true }));
         await expect(page.getByText(/From: .*To:/)).toBeVisible();
-        await capture(page, '16-timed-model');
+        await openInstance('one');
+        await processes.click();
+        await overview(2, 'incidents');
+        await expect(page.getByText(/From: .*To:/)).toBeVisible();
+        await home.click();
+        await page.getByRole('button', { name: /payment.*View model/ }).click();
+        await overview(2, 'incident activity');
         // A 1440 × 900 viewport at 200% zoom exposes 720 × 450 CSS pixels.
         await page.setViewportSize({ width: 720, height: 450 });
         await expect(model).toBeInViewport({ ratio: 1 });
@@ -620,26 +684,21 @@ test.describe('Engine selector layout', () => {
         await expect(model).toBeInViewport({ ratio: 1 });
         expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
         await expect(page.locator('[data-element-id="done"]').first()).toBeInViewport({ ratio: 1 });
-        await capture(page, 'timed-model', true);
+        await capture(page, 'live-model', true);
         await page.setViewportSize({ width: 1440, height: 900 });
-        await openInstance('one');
-        await processes.click();
-        await overview(2, 'incident activity');
-        await expect(page.getByText(/From: .*To:/)).toBeVisible();
-        await page.goto('/');
-        await compare.click();
-        await expect(page.getByText('Take payment → Verify payment')).toBeVisible();
-        await capture(page, '11-comparison');
-        await page.getByRole('button', { name: 'Open in Starbase' }).click();
+        await home.click();
+        await resume.click();
+        await expect(page).toHaveURL(/\/starbase\/editor\/intake$/);
         await expect(page.locator('[data-element-id="payment"].selected')).toBeVisible();
-        await page.getByRole('link', { name: 'Back to comparison' }).click();
-        await expect(page.getByText('Take payment → Verify payment')).toBeVisible();
-        await page.keyboard.press('Escape');
-        await page.keyboard.press('Control+k');
-        await expect(jump.getByRole('button', { name: /Order intake/ })).toBeVisible();
-        await capture(page, '12-quick-switch');
-        await page.keyboard.press('Escape');
-        await page.goto('/engines');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(page.getByRole('link', { name: /Back to (comparison|instance)/ })).toHaveCount(0);
+        await capture(page, '11-resume-editor');
+        await home.click();
+        await page.getByRole('button', { name: /Shipping rules.*Rule 3.*Open/ }).click();
+        await expect(page.locator('[data-element-id="freeFrom"]').first()).toBeVisible();
+        await capture(page, '12-resume-decision');
+        await home.click();
+        await page.locator('.eg-work-links').getByText('Engines', { exact: true }).click();
         await expect(page.getByText('Order processing', { exact: true }).first()).toBeVisible();
         await expect(page.getByRole('button', { name: /add.*engine/i })).toHaveCount(0);
         await capture(page, '07-assigned-engines');
@@ -649,11 +708,7 @@ test.describe('Engine selector layout', () => {
         await expect(page.locator('body')).not.toContainText(/engine|mission control|time period|instances/i);
         await expect(page.getByRole('button', { name: /Order fulfillment/ })).toBeVisible();
         await capture(page, '01-modeler-dashboard');
-        await page.getByRole('button', { name: /Quick switch/ }).click();
-        const jump = page.getByRole('dialog', { name: 'Quick switch' });
-        await expect(jump.getByRole('button', { name: /Projects/ })).toBeVisible();
-        await expect(jump).not.toContainText(/engine|mission control/i);
-        await page.keyboard.press('Escape');
+        await expect(page.getByRole('button', { name: /Quick switch/ })).toHaveCount(0);
         const navigation = page.getByRole('navigation', { name: 'Main navigation' });
         await navigation.getByText('Voyager', { exact: true }).click();
         await expect(navigation.getByText('Starbase', { exact: true })).toBeVisible();
@@ -666,8 +721,9 @@ test.describe('Engine selector layout', () => {
         await capture(page, 'modeler-dashboard', true);
         await page.getByRole('button', { name: 'Open global navigation' }).click();
         await expect(page.locator('body')).not.toContainText(/engines|mission control/i);
+        await page.getByRole('button', { name: 'Close global navigation' }).click();
         await page.setViewportSize({ width: 1440, height: 900 });
-        await page.goto('/starbase');
+        await page.getByRole('button', { name: 'View all projects (2)' }).click();
         await expect(page.getByText('Order fulfillment', { exact: true }).first()).toBeVisible();
         await expect(page.getByRole('button', { name: /new project/i })).toBeEnabled();
         await capture(page, '02-modeler-projects');
@@ -675,8 +731,7 @@ test.describe('Engine selector layout', () => {
         await expect(page.getByText('Engine access', { exact: true })).toHaveCount(0);
         await page.goto('/starbase/editor/intake');
         await expect(page.locator('[data-element-id="payment"]').first()).toBeVisible();
-        await page.getByRole('button', { name: /Quick switch/ }).click();
-        await jump.getByRole('button', { name: /Dashboard/ }).click();
+        await home.click();
         await expect(page.getByRole('button', { name: /Order intake.*Resume/ })).toBeVisible();
         await expect(page.locator('body')).not.toContainText(/engine|mission control|deployment/i);
         await capture(page, '13-modeler-resume');

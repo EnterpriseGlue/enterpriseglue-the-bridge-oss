@@ -328,7 +328,7 @@ describe('Dashboard', () => {
     });
     renderDashboard();
     expect(await screen.findByText('Running now')).toHaveTextContent('8 Running now');
-    expect(screen.getByRole('button', { name: '1 With incidents' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'View 1 instance with incidents' })).toBeVisible();
     expect(screen.getByRole('button', { name: /Take payment.*Orders v3.*View instance/ })).toBeVisible();
     expect(screen.getByText('Showing the processes you can access')).toBeVisible();
     expect(screen.queryByText('Failure Rate')).not.toBeInTheDocument();
@@ -337,6 +337,9 @@ describe('Dashboard', () => {
     expect(screen.getByRole('region', { name: 'Engine overview' })).toBeVisible();
     expect(await screen.findByText('4 min')).toBeVisible();
     expect(screen.getByText('50%')).toBeVisible();
+    expect(screen.getByText('4 min').closest('button')).toBeNull();
+    expect(screen.getByText('50%').closest('button')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'View all incidents' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Canceled 1' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'View all 3 instances started' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '90 days' }));

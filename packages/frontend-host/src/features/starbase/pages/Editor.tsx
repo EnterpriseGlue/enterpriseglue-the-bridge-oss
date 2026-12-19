@@ -39,7 +39,7 @@ import { useSelectedEngine } from '../../../components/EngineSelector'
 import { useToast } from '../../../shared/notifications/ToastProvider'
 import { useDeployedSnapshotRestore } from '../hooks/useDeployedSnapshotRestore'
 import { useMissionControlEditorHandoff } from '../hooks/useMissionControlEditorHandoff'
-import { instancePath, readableEngine, recordFile, selectionStorageKey, validId, workScope } from '../../dashboard/workHistory'
+import { recordFile, selectionStorageKey, workScope } from '../../dashboard/workHistory'
 import { useEditorMissionControlBridge } from '../hooks/useEditorMissionControlBridge'
 import { BridgeAccessNotice } from '../../../shared/auth/BridgeAccessNotice'
 import { matchesDeployedEditorBaseline } from '../utils/missionControlEditorSelection'
@@ -184,9 +184,6 @@ export default function Editor() {
   })
   const currentProjectId = fileQ.data?.projectId ?? null
   const workspace = workScope(user, permissions, location.pathname)
-  const comparison = location.state?.comparison
-  const sourceInstance = phase2IsMissionControl && readableEngine(permissions, phase2EngineId)
-    && validId(location.state?.fromInstance) ? location.state.fromInstance : null
   React.useEffect(() => {
     if (workspace && fileId && currentProjectId && fileQ.data?.id === fileId && fileQ.isSuccess && !fileQ.isFetching) {
       recordFile(workspace, fileId, currentProjectId)
@@ -2332,19 +2329,6 @@ export default function Editor() {
             </Button>
           ) : undefined}
         >
-          {workspace && comparison?.scope === workspace && comparison.fileId === fileId &&
-            readableEngine(permissions, comparison.engineId) && <BreadcrumbItem>
-            <a href={toTenantPath('/')} onClick={e => {
-              e.preventDefault()
-              tenantNavigate('/', { state: { comparison } })
-            }}>Back to comparison</a>
-          </BreadcrumbItem>}
-          {sourceInstance && phase2EngineId && <BreadcrumbItem>
-            <a href={toTenantPath(instancePath(phase2EngineId, sourceInstance))}
-              onClick={e => { e.preventDefault(); tenantNavigate(instancePath(phase2EngineId, sourceInstance)) }}>
-              Back to instance
-            </a>
-          </BreadcrumbItem>}
           <BreadcrumbItem>
             <a href={toTenantPath('/starbase')} onClick={(e) => { e.preventDefault(); navigateFromBreadcrumb('/starbase'); }}>Starbase</a>
           </BreadcrumbItem>
@@ -2709,7 +2693,6 @@ export default function Editor() {
               <DMNCanvas
                 key={f.id}
                 selectionKey={lastSelectionStorageKey}
-                focusCellId={location.state?.focusCellId}
                 xml={f.xml}
                 readOnly={collaborationReadOnly}
                 onModelerReady={(m) => { 

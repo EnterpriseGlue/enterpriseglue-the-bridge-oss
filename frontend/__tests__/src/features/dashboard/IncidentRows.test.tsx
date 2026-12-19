@@ -4,6 +4,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { IncidentRows } from '@src/features/dashboard/IncidentRows'
 import { useProcessesFilterStore } from '@src/features/mission-control/shared/stores/processesFilterStore'
+import { useLinkedProcessFilters } from '@src/features/mission-control/shared/processFilterLink'
 import { apiClient } from '@src/shared/api/client'
 import { advanceBrowserSessionRevision } from '@src/utils/browserSession'
 
@@ -11,11 +12,12 @@ vi.mock('@src/shared/api/client', () => ({ apiClient: { get: vi.fn() } }))
 
 const group = { id: 'a'.repeat(64), definitionId: 'orders:3:a', process: 'orders', version: 3, activity: 'ship', affected: 1 }
 const page = { total: 1, affected: 1, items: [group], members: [{ id: 'order:24' }] }
-const overview = '/t/team/mission-control/processes?process=orders&version=3&node=ship&engineId=prod'
+const overview = '/t/team/mission-control/processes?process=orders&version=3&node=ship&state=incidents&engineId=prod'
 const request = vi.mocked(apiClient.get)
 
 function Location() {
   const { pathname, search } = useLocation()
+  useLinkedProcessFilters('prod')
   return <output>{pathname + search}</output>
 }
 
@@ -69,7 +71,7 @@ describe('Dashboard incident destinations', () => {
   it('keeps the existing incident filter without a model link when diagram access is restricted', () => {
     render(rows(1, false))
     fireEvent.click(screen.getByRole('button', { name: /View instances/ }))
-    expect(screen.getByText('/t/team/mission-control/processes?engineId=prod')).toBeVisible()
+    expect(screen.getByText('/t/team/mission-control/processes?state=incidents&engineId=prod')).toBeVisible()
     expect(request).not.toHaveBeenCalled()
   })
 

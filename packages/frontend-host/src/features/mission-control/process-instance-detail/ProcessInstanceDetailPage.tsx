@@ -875,7 +875,6 @@ export default function ProcessInstanceDetailPage() {
   )
 
   const starbaseBridge = useStarbaseEditBridge({ engineId: selectedEngineId, kind: 'process',
-    fromInstance: instanceId,
     focusElementId: incidentsQ.data?.find(item => item.activityId)?.activityId || undefined,
     definitionKey: defKey, definitionId: defId, version: processVersion,
     editTarget: processEditTarget, isFetching: processEditTargetQ.isFetching, viewKey: instanceId || undefined });

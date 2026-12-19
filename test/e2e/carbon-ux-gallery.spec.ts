@@ -222,7 +222,7 @@ const json = (route: Route, body: unknown, status = 200) => route.fulfill({
   body: JSON.stringify(body),
 });
 
-async function installGalleryStack(page: Page): Promise<void> {
+async function installGalleryStack(page: Page, projectIds: string[] = []): Promise<void> {
   const stack = new MockBrowserIdentityStack();
   await stack.install(page, process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:5173');
   await page.route('**/api/authz/me/permissions', (route) => json(route, {
@@ -262,7 +262,7 @@ async function installGalleryStack(page: Page): Promise<void> {
       'platform:sso-assignments:view',
       'platform:sso-assignments:manage',
     ],
-    projects: [],
+    projects: projectIds.map(resourceId => ({ resourceId, permissions: ['project:files:view'] })),
     engines: [{
       resourceId: engine.id,
       permissions: ['engine:instance:view'],
@@ -520,7 +520,18 @@ test.describe('Carbon UX screenshot gallery', () => {
   });
 
   test('captures the final Carbon administration redesign surfaces @carbon-admin-redesign', async ({ page }) => {
-    await installGalleryStack(page);
+    const projects = ['Order fulfillment', 'Customer onboarding', 'Service requests', 'Returns',
+      'Billing', 'Shipping', 'Renewals', 'Approvals'].map((name, index) => ({
+      id: 'gallery-project-' + index, name, createdAt: now - index * 86_400_000,
+    }));
+    await installGalleryStack(page, projects.map(project => project.id));
+    await page.route('**/starbase-api/projects', route => json(route, projects));
+    await page.route('**/mission-control-api/incident-groups?*', route => json(route, { items: [], affected: 0 }));
+    await page.route('**/mission-control-api/process-overview?*', route => json(route, {
+      startedAfter: new Date(now - 7 * 86_400_000).toISOString(), startedBefore: new Date(now).toISOString(),
+      starts: [0, 0, 0, 0, 0, 0, 1], active: 1, incidents: 0, suspended: 0, completed: 0, canceled: 0,
+      measured: 0, averageMs: null,
+    }));
 
     const dashboardUsers = Array.from({ length: 14 }, (_, index) => ({
       id: `gallery-user-${index + 1}`,
@@ -558,7 +569,7 @@ test.describe('Carbon UX screenshot gallery', () => {
       })), total: dashboardUsers.length, limit: 200, offset: 0,
     })));
     await page.route('**/api/dashboard/stats', (route) => json(route, {
-      totalProjects: 8,
+      totalProjects: projects.length,
       totalFiles: 28,
       fileTypes: { bpmn: 16, dmn: 7, form: 5 },
     }));
@@ -866,7 +877,7 @@ test.describe('Carbon UX screenshot gallery', () => {
     }));
 
     await page.goto('/admin/settings/engines');
-    await expect(page.getByText('Changes save automatically.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Registration changes take effect after you select Save registration.', { exact: true })).toBeVisible();
     await expect(page.getByRole('radio', { name: /Hybrid ownership/ })).toBeChecked();
     await captureManualScreenshot(page, '29-engine-onboarding-and-authorization-modes.jpg');
 
