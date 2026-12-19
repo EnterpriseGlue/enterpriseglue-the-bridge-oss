@@ -669,7 +669,9 @@ describe('runMigrations bootstrap behavior', () => {
     const bootstrapRunner = createBootstrapRunner(vi.fn().mockResolvedValue(false));
     const integrityRunner = createIntegrityRunner();
 
+    const insertSettings = vi.fn().mockResolvedValue(undefined);
     const dataSource = {
+      getRepository: vi.fn(() => ({ insert: insertSettings })),
       createQueryRunner: vi.fn()
         .mockReturnValueOnce(bootstrapRunner)
         .mockReturnValueOnce(integrityRunner),
@@ -684,6 +686,7 @@ describe('runMigrations bootstrap behavior', () => {
     (getDataSource as unknown as Mock).mockResolvedValue(dataSource);
 
     await runMigrations();
+    expect(insertSettings).toHaveBeenCalledWith(expect.objectContaining({ id: 'default', engineOnboardingMode: 'self_service' }));
 
     expect(dataSource.synchronize).toHaveBeenCalledTimes(1);
     expect(dataSource.runMigrations).toHaveBeenCalledTimes(1);
@@ -835,7 +838,9 @@ describe('runMigrations bootstrap behavior', () => {
       createTable: vi.fn().mockResolvedValue(undefined),
     };
     const integrityRunner = createIntegrityRunner();
+    const insertSettings = vi.fn().mockResolvedValue(undefined);
     const dataSource = {
+      getRepository: vi.fn(() => ({ insert: insertSettings })),
       createQueryRunner: vi.fn()
         .mockReturnValueOnce(ledgerRunner)
         .mockReturnValueOnce(bootstrapRunner)
@@ -861,6 +866,7 @@ describe('runMigrations bootstrap behavior', () => {
     (getDataSource as unknown as Mock).mockResolvedValue(dataSource);
 
     await runMigrations();
+    expect(insertSettings).toHaveBeenCalledWith(expect.objectContaining({ id: 'default', engineOnboardingMode: 'self_service' }));
 
     expect(dataSource.runMigrations).not.toHaveBeenCalled();
     expect(ledgerRunner.release).toHaveBeenCalledTimes(1);

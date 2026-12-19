@@ -32,8 +32,8 @@ describe('Engine registration for new platform users', () => {
     alice = await seedUser(prefix);
     bob = await seedUser(`${prefix}-bob`);
     admin = await seedUser(`${prefix}-admin`, { platformRole: 'admin' });
-    if (original) await request(app).put('/api/admin/settings').set('Authorization', `Bearer ${admin.token}`)
-      .send({ engineOnboardingMode: 'manual_allowed', engineConnectionPolicy: { connectionModes: ['direct', 'customer_sidecar'], authTypes: ['basic', 'bearer', 'oauth2-client-credentials', 'none'] }, credentiallessCustomerSidecarsEnabled: false }).expect(200);
+    await request(app).put('/api/admin/settings').set('Authorization', `Bearer ${admin.token}`)
+      .send({ engineOnboardingMode: 'self_service', engineConnectionPolicy: { connectionModes: ['direct', 'customer_sidecar'], authTypes: ['basic', 'bearer', 'oauth2-client-credentials', 'none'] }, credentiallessCustomerSidecarsEnabled: false }).expect(200);
   }, 60000);
 
   afterAll(async () => {
@@ -62,8 +62,8 @@ describe('Engine registration for new platform users', () => {
     expect(other.body).not.toContainEqual(expect.objectContaining({ id }));
     const denied = await request(app).get(`${engines}/${id}`).set('Authorization', `Bearer ${bob.token}`);
     expect([403, 404]).toContain(denied.status);
-    await changeMode(bob, 'explicit_permission').expect(403);
-    await changeMode(admin, 'explicit_permission').expect(200);
+    await changeMode(bob, 'manual_allowed').expect(403);
+    await changeMode(admin, 'manual_allowed').expect(200);
     const restricted = (await permissions(alice)).body;
     expect(restricted.platformActionAvailability.allowedActions).not.toContain('engine.inventory.create');
     expect(restricted.engines).toContainEqual(expect.objectContaining({ resourceId: id }));
@@ -73,7 +73,7 @@ describe('Engine registration for new platform users', () => {
     ids.push(registered.body.id);
     await changeMode(admin, 'external_only').expect(200);
     await register(admin).expect(403);
-    await changeMode(admin, 'manual_allowed').expect(200);
+    await changeMode(admin, 'self_service').expect(200);
     const restored = await register(bob).expect(201);
     ids.push(restored.body.id);
     expect(restored.body.ownerId).toBe(bob.id);
@@ -89,12 +89,15 @@ describe('Engine registration for new platform users', () => {
     await setPolicy(alice, { connectionModes: ['customer_sidecar'], authTypes: ['basic'] }).expect(403);
     await setPolicy(admin, 'invalid').expect(400);
     await setPolicy(admin, { connectionModes: ['customer_sidecar'], authTypes: ['none'] }).expect(400);
-    const sidecar = (await register(alice, { connectionMode: 'customer_sidecar' }).expect(201)).body;
+    await register(alice, { connectionMode: 'customer_sidecar' }).expect(403);
+    const sidecar = (await register(admin, { connectionMode: 'customer_sidecar' }).expect(201)).body;
     ids.push(sidecar.id);
     expect(sidecar.connectionMode).toBe('customer_sidecar');
     const direct = (await register(alice, { connectionMode: 'direct' }).expect(201)).body;
     ids.push(direct.id);
     expect(direct.connectionMode).toBe('direct');
+    await request(app).put(`${engines}/${direct.id}`).set('Authorization', `Bearer ${alice.token}`)
+      .send({ connectionMode: 'customer_sidecar' }).expect(403);
     const policy = { connectionModes: ['customer_sidecar'], authTypes: ['bearer'] };
     await setPolicy(admin, policy).expect(200);
     expect((await readSettings()).body.engineConnectionPolicy).toEqual(policy);
@@ -109,9 +112,11 @@ describe('Engine registration for new platform users', () => {
     await update(direct.id, { name: 'Previous engine' }).expect(200);
     const existing = await request(app).get(`${engines}/${direct.id}`).set('Authorization', `Bearer ${alice.token}`).expect(200);
     expect(existing.body.connectionMode).toBe('direct');
-    const allowed = await register(alice, { connectionMode: 'customer_sidecar', authType: 'bearer' }).expect(201);
+    expect((await permissions(alice)).body.platformActionAvailability.allowedActions).not.toContain('engine.inventory.create');
+    await register(alice, { connectionMode: 'customer_sidecar', authType: 'bearer' }).expect(403);
+    const allowed = await register(admin, { connectionMode: 'customer_sidecar', authType: 'bearer' }).expect(201);
     ids.push(allowed.body.id);
-    expect(allowed.body.ownerId).toBe(alice.id);
+    expect(allowed.body.ownerId).toBe(admin.id);
     await update(allowed.body.id, { authType: 'basic' }).expect(403);
     await setPolicy(admin, { connectionModes: ['direct'], authTypes: ['basic'] }).expect(200);
     await register(alice, { connectionMode: 'customer_sidecar' }).expect(403);

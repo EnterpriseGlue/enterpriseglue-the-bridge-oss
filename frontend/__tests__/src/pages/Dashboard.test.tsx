@@ -121,10 +121,14 @@ describe('Dashboard', () => {
     expect(screen.queryByRole('button', { name: 'Add engine' })).not.toBeInTheDocument();
   });
 
-  it('only links the engine count when the user can open Engines', async () => {
+  it('omits engine data and runtime controls until authorized and keeps a first-engine path', async () => {
     mockDashboardApi({ totalFiles: 0 });
     const denied = renderDashboard();
-    expect((await screen.findByText('Engines')).closest('button, a, [role="button"]')).toBeNull();
+    expect(await screen.findByText('Files')).toBeVisible();
+    expect(screen.queryByText('Engines')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('engine-selector')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Time period' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Instances')).not.toBeInTheDocument();
     denied.unmount();
     Object.assign(authMocks.permissions, {
       platform: ['platform:dashboard:view', 'platform:engine:create-own'],
@@ -246,6 +250,7 @@ describe('Dashboard', () => {
   });
 
   it('builds runtime counters from the authorized process-instance collection for the selected engine', async () => {
+    Object.assign(authMocks.permissions, { engines: [{ resourceId: 'engine-central', permissions: ['engine:instance:view'] }] });
     engineSelectorMocks.selectedEngineId = 'engine-central';
     authMocks.hasAnyEnginePermission.mockReturnValue(true);
     (apiClient.get as unknown as Mock).mockImplementation((url: string, query?: Record<string, unknown>) => {
@@ -290,6 +295,7 @@ describe('Dashboard', () => {
     [[{ id: 'canceled', state: 'CANCELED' }], '0%', 'red', '100.0%', 'red'],
     [[{ id: 'done', state: 'COMPLETED' }], '100%', 'green', '0.0%', 'green'],
   ])('distinguishes missing rates from measured rates for %j', async (instances, value, tone, failure, failureTone) => {
+    Object.assign(authMocks.permissions, { engines: [{ resourceId: 'engine-central', permissions: ['engine:instance:view'] }] });
     engineSelectorMocks.selectedEngineId = 'engine-central';
     authMocks.hasAnyEnginePermission.mockReturnValue(true);
     mockDashboardApi({ totalFiles: 0 });

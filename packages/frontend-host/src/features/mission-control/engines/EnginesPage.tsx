@@ -1629,22 +1629,25 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
   const engineAccessAuthority = platformSettingsQ.data?.engineAccessAuthority || 'manual'
   const legacyManualEngineOnboardingAllowed = platformSettingsQ.data?.governanceBehavior?.manualEngineRegistrationAllowed
     ?? isManualEngineOnboardingAllowed(engineOnboardingMode)
-  const hasServerPlatformActionAvailability = Boolean(permissions?.platformActionAvailability)
   // Owners keep lifecycle permissions when registration of new engines is restricted.
   const manualEngineOnboardingAllowed = legacyManualEngineOnboardingAllowed
     && createEngineDecision.reasonCode !== 'engine_onboarding_external_only'
   const connectionPolicy = platformSettingsQ.data?.engineConnectionPolicy ?? ALL_ENGINE_CONNECTIONS
-  const connectionItems = CONNECTION_MODE_ITEMS.filter(item => connectionPolicy.connectionModes.includes(item.id as EngineConnectionMode))
+  const [editing, setEditing] = React.useState<EngineInventory | null>(null)
+  const canApproveGateway = permissions?.platform.includes('platform:engine-registration:manage') === true
+    && !permissions.platformActionAvailability?.restrictions['platform.external-engine-systems.manage']
+    && (Boolean(editing) || permissions.platform.includes('platform:engine:create'))
+  const connectionItems = CONNECTION_MODE_ITEMS.filter(item =>
+    connectionPolicy.connectionModes.includes(item.id as EngineConnectionMode)
+    && (item.id === 'direct' || canApproveGateway || editing?.connectionMode === 'customer_sidecar'))
   const connectionRequired = connectionItems.length === 1
-  const defaultConnection = connectionItems[0].id as EngineConnectionMode
+  const defaultConnection = (connectionItems[0]?.id ?? 'direct') as EngineConnectionMode
   const authenticationItems = (mode: EngineConnectionMode) => AUTH_ITEMS.filter(item =>
     connectionPolicy.authTypes.includes(item.id as EngineAuthType)
     && (item.id !== 'none' || (mode === 'customer_sidecar' && platformSettingsQ.data?.credentiallessCustomerSidecarsEnabled === true)))
-  const defaultAuth = authenticationItems(defaultConnection)[0].id as EngineAuthType
+  const defaultAuth = (authenticationItems(defaultConnection)[0]?.id ?? 'basic') as EngineAuthType
   const canCreateEngine = createEngineDecision.allowed && manualEngineOnboardingAllowed && platformSettingsQ.isSuccess
-  const createEngineUnavailableReason = canCreateEngine || hasServerPlatformActionAvailability
-    ? createEngineDecision.reason
-    : 'Manual engine registration is disabled by the current onboarding policy.'
+    && (canApproveGateway || connectionPolicy.connectionModes.includes('direct'))
   const engineModal = useModal<EngineMutationForm>()
   const { notify } = useToast()
   async function copyEngineEndpoint(baseUrl?: string) {
@@ -1655,7 +1658,6 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
       notify({ kind: 'error', title: 'Unable to copy the engine URL' })
     }
   }
-  const [editing, setEditing] = React.useState<EngineInventory | null>(null)
   const [gatewayPath, setGatewayPath] = React.useState('')
   const [enteredGatewayOrigin, setEnteredGatewayOrigin] = React.useState<string | null>(null)
   const [useFullGatewayUrl, setUseFullGatewayUrl] = React.useState(false)
@@ -2083,8 +2085,8 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
                 value={searchQuery}
                 placeholder="Search engines"
               />
-              {manualEngineOnboardingAllowed && (
-                <Button kind="primary" renderIcon={Add} onClick={openNew} disabled={!canCreateEngine} title={canCreateEngine ? undefined : createEngineUnavailableReason}>
+              {canCreateEngine && (
+                <Button kind="primary" renderIcon={Add} onClick={openNew}>
                   Add engine
                 </Button>
               )}
@@ -2120,13 +2122,13 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
             </h3>
             <p style={{ margin: '8px 0 0 0', fontSize: '14px', color: 'var(--color-text-secondary)', maxWidth: '400px' }}>
               {manualEngineOnboardingAllowed
-                ? (canCreateEngine ? 'Get started by adding your first workflow engine connection' : createEngineUnavailableReason)
+                ? (canCreateEngine ? 'Get started by adding your first workflow engine connection' : 'There are no engines available to you.')
                 : cloudWorkspace
                   ? 'There are no engines available in this organization.'
                   : 'Engines are registered by external systems for this platform.'}
             </p>
           </div>
-          {manualEngineOnboardingAllowed && (
+          {canCreateEngine && (
             <Button
               kind="secondary"
               size="md"
@@ -2135,8 +2137,6 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
               onMouseLeave={() => setIsAddFirstEngineHover(false)}
               renderIcon={Add}
               onClick={openNew}
-              disabled={!canCreateEngine}
-              title={canCreateEngine ? undefined : createEngineUnavailableReason}
             >
               Add your first engine
             </Button>
@@ -2185,8 +2185,8 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
                       disabled={metadataFilterOptions.length === 1}
                       title={metadataFilterOptions.length === 1 ? 'No engine metadata labels are available' : undefined}
                     />
-                    {manualEngineOnboardingAllowed && (
-                      <Button kind="primary" renderIcon={Add} onClick={openNew} disabled={!canCreateEngine} title={canCreateEngine ? undefined : createEngineUnavailableReason}>
+                    {canCreateEngine && (
+                      <Button kind="primary" renderIcon={Add} onClick={openNew}>
                         Add engine
                       </Button>
                     )}
@@ -2419,7 +2419,7 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
       )}
 
       <FormModal
-        open={engineModal.isOpen}
+        open={engineModal.isOpen && Boolean(editing || canCreateEngine)}
         onClose={() => {
           engineModal.closeModal()
           setEditing(null)

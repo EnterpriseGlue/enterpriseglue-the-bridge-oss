@@ -25,7 +25,7 @@ import { normalizeBigIntToSafeNumber } from '@enterpriseglue/shared/infrastructu
 import { In, Not, IsNull, type DataSource, type EntityManager } from 'typeorm'
 import { requireAuth } from '@enterpriseglue/shared/middleware/auth.js'
 import { requireApiClientAction } from '@enterpriseglue/shared/middleware/apiClientAuth.js'
-import { requireAction } from '@enterpriseglue/shared/middleware/requireAction.js'
+import { evaluateResolvedAuthzAction, requireAction } from '@enterpriseglue/shared/middleware/requireAction.js'
 import { asyncHandler, Errors } from '@enterpriseglue/shared/middleware/errorHandler.js'
 import { validateBody, validateParams, validateQuery } from '@enterpriseglue/shared/middleware/validate.js'
 import { apiLimiter, engineLimiter, engineRegistrationLimiter, reconciliationLimiter } from '@enterpriseglue/shared/middleware/rateLimiter.js'
@@ -551,10 +551,20 @@ function assertConnectionPolicy(policy: EngineConnectionPolicy | undefined, mode
   }
 }
 
-async function assertManualGatewayOrigin(policy: EngineConnectionPolicy | undefined, baseUrl: string) {
-  if (!policy || policy.connectionModes.includes('direct') || config.tenancyMode === 'pooled') return
+// A gateway authenticates the host. Only a registry administrator can approve
+// a manual target. A different display name or a direct URL cannot confer that authority.
+async function assertManualGatewayAccess(req: Request, mode: string, baseUrl: string, policy?: EngineConnectionPolicy) {
   const { defaultGatewayBaseUrl } = await readEngineGatewaySettings(await getDataSource())
-  if (defaultGatewayBaseUrl && new URL(baseUrl).origin !== defaultGatewayBaseUrl) {
+  const configuredGateway = defaultGatewayBaseUrl && new URL(baseUrl).origin === defaultGatewayBaseUrl
+  if (mode !== 'customer_sidecar') {
+    if (configuredGateway) throw Errors.forbidden('This endpoint requires gateway registration')
+    return
+  }
+  if (req.ownEngineRegistrationOnly || !(await evaluateResolvedAuthzAction({
+    actionId: 'platform.external-engine-systems.manage', request: req, userId: req.user!.userId,
+    tenantId: req.tenant?.tenantId, resource: { type: 'platform' },
+  })).allowed) throw Errors.forbidden('Gateway registration requires registry administrator approval')
+  if (defaultGatewayBaseUrl && !configuredGateway && policy && !policy.connectionModes.includes('direct')) {
     throw Errors.forbidden('Use the gateway configured by your platform administrator')
   }
 }
@@ -1227,7 +1237,8 @@ r.post('/engines-api/engines', engineLimiter, requireAuth, engineRegistrationLim
     throw Errors.forbidden('Choose an organization before adding an engine')
   }
   if (req.ownEngineRegistrationOnly && (
-    !allowsOwnEngineRegistration(settings.engineOnboardingMode)
+    !allowsOwnEngineRegistration(settings.engineOnboardingMode, settings.engineConnectionPolicy)
+    || connectionMode !== 'direct' || 'gatewayPath' in body
     || requiresRegistryTopology(body.tenancy)
     || body.externalId || body.labels || body.passwordEnc?.startsWith('ref:')
   )) {
@@ -1251,7 +1262,7 @@ r.post('/engines-api/engines', engineLimiter, requireAuth, engineRegistrationLim
     baseUrl = body.baseUrl
   }
   assertEngineEndpointPolicy(baseUrl, req.body.oauthTokenUrl)
-  if (!('gatewayPath' in body)) await assertManualGatewayOrigin(settings.engineConnectionPolicy, baseUrl)
+  await assertManualGatewayAccess(req, connectionMode, baseUrl, settings.engineConnectionPolicy)
   const now = Date.now()
   const id = generateId()
   const dockerLoopbackError = getDockerLoopbackEngineError(baseUrl)
@@ -2456,7 +2467,9 @@ r.put('/engines-api/engines/:id', engineLimiter, requireAuth, engineRegistration
   if (nextAuthType !== (existing.authType || 'basic') || nextConnectionMode !== (existing.connectionMode || 'direct') ||
       (req.body.baseUrl !== undefined && req.body.baseUrl !== existing.baseUrl)) {
     assertConnectionPolicy(settings.engineConnectionPolicy, nextConnectionMode, nextAuthType)
-    await assertManualGatewayOrigin(settings.engineConnectionPolicy, req.body.baseUrl ?? existing.baseUrl)
+    if (nextConnectionMode !== (existing.connectionMode || 'direct') || (req.body.baseUrl !== undefined && req.body.baseUrl !== existing.baseUrl)) {
+      await assertManualGatewayAccess(req, nextConnectionMode, req.body.baseUrl ?? existing.baseUrl, settings.engineConnectionPolicy)
+    }
   }
   assertEndpointAuthenticationPolicy(nextConnectionMode, nextAuthType, settings.credentiallessCustomerSidecarsEnabled ?? false)
   if (req.body.baseUrl !== undefined) {

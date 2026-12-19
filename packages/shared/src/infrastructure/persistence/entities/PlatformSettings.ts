@@ -1,5 +1,8 @@
 import { Entity, Column, PrimaryColumn } from 'typeorm';
-import { ALL_ENGINE_CONNECTIONS, EngineConnectionPolicySchema, type EngineConnectionPolicy, type EngineOnboardingMode } from '../../../schemas/platform-admin/platform-settings.js';
+import { ALL_ENGINE_CONNECTIONS, createEngineConnectionPolicySchema, type EngineConnectionPolicy } from '../../../schemas/mission-control/engine-connection-policy.js';
+import type { EngineOnboardingMode } from '../../../schemas/platform-admin/platform-settings.js';
+
+const EngineConnectionPolicySchema = createEngineConnectionPolicySchema();
 
 @Entity({ name: 'platform_settings', schema: 'main' })
 export class PlatformSettings {

@@ -512,7 +512,7 @@ export const ConfigBundleSettingsSchema = z.object({
   projectAccessAuthority: AccessAuthorityModeSchema.default('manual')
     .describe('Project membership and scoped assignment authority. This does not control project creation.'),
   engineOnboardingMode: EngineOnboardingModeSchema.default('manual_allowed')
-    .describe('Manual engine inventory policy. Engine records remain in ./engines.json or the external registration API.'),
+    .describe('manual_allowed and hybrid require explicit permission. self_service and hybrid_self_service also allow dedicated direct connections by members. external_only blocks manual creation.'),
   projectEngineTargetMode: ProjectEngineTargetPolicyModeSchema.default('manual_allowed')
     .describe('Manual project-engine target policy. This is separate from engine membership and project creation.'),
   // Other modes are deliberately not accepted until their corresponding
@@ -534,7 +534,7 @@ export const ConfigBundleGovernanceV1Beta1Schema = z.object({
   projectMembershipAuthority: AccessAuthorityModeSchema.default('manual')
     .describe('Authority for project membership and scoped project assignments only.'),
   engineRegistrationPolicy: EngineOnboardingModeSchema.default('manual_allowed')
-    .describe('Policy for registering engine inventory; unrelated to membership authority.'),
+    .describe('manual_allowed and hybrid require explicit permission. self_service and hybrid_self_service also allow dedicated direct connections by members. external_only blocks manual creation.'),
   projectEngineTargetPolicy: ProjectEngineTargetPolicyModeSchema.default('manual_allowed')
     .describe('Policy for managing project-to-engine deployment targets.'),
   runtimeAuthorizationAuthority: EngineRuntimeAuthorizationModeSchema.default('enterpriseglue_authoritative')

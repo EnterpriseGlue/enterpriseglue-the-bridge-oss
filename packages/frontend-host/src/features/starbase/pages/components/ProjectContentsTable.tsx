@@ -269,14 +269,14 @@ export const ProjectContentsTable = ({
         deleteSummary.firstDeniedDecision ||
         moveSummary.firstDeniedDecision ||
         syncSummary.firstDeniedDecision ||
-        deploySummary.firstDeniedDecision
+        (canDeployByRole ? deploySummary.firstDeniedDecision : null)
       const membersUnavailableReason = getToolbarActionUnavailableReason?.('members') ?? (canViewMembers ? null : 'Project members unavailable')
       const engineAccessUnavailableReason = getToolbarActionUnavailableReason?.('engineAccess') ?? (canManageEngineAccess ? null : 'Engine access unavailable')
       const uploadUnavailableReason = getToolbarActionUnavailableReason?.('upload') ?? (canCreateFiles ? null : 'Upload unavailable')
       const createUnavailableReason = getToolbarActionUnavailableReason?.('create') ?? (canCreateFiles ? null : 'Create unavailable')
       const firstToolbarDiagnosticDecision =
         (membersUnavailableReason ? getToolbarActionDiagnosticDecision?.('members', membersUnavailableReason) : null) ||
-        (engineAccessUnavailableReason ? getToolbarActionDiagnosticDecision?.('engineAccess', engineAccessUnavailableReason) : null) ||
+        (canManageEngineAccess && engineAccessUnavailableReason ? getToolbarActionDiagnosticDecision?.('engineAccess', engineAccessUnavailableReason) : null) ||
         (uploadUnavailableReason ? getToolbarActionDiagnosticDecision?.('upload', uploadUnavailableReason) : null) ||
         (createUnavailableReason ? getToolbarActionDiagnosticDecision?.('create', createUnavailableReason) : null) ||
         null
@@ -351,7 +351,7 @@ export const ProjectContentsTable = ({
                 Sync
               </TableBatchAction>
             )}
-            <TableBatchAction
+            {canDeployByRole && <TableBatchAction
               renderIcon={CloudUpload}
               disabled={Boolean(batchDeployUnavailableReason)}
               title={batchDeployUnavailableReason ?? undefined}
@@ -370,7 +370,7 @@ export const ProjectContentsTable = ({
               }}
             >
               Deploy
-            </TableBatchAction>
+            </TableBatchAction>}
           </TableBatchActions>
           <TableToolbarContent>
             <TableToolbarSearch
@@ -404,7 +404,7 @@ export const ProjectContentsTable = ({
                 onOpenMembers()
               }}
             />
-            <Button
+            {canManageEngineAccess && <Button
               hasIconOnly
               kind="ghost"
               renderIcon={(props) => <IbmWatsonMachineLearning {...props} size={24} />}
@@ -415,7 +415,7 @@ export const ProjectContentsTable = ({
                 if (engineAccessUnavailableReason) return
                 onOpenEngineAccess()
               }}
-            />
+            />}
             <Button
               kind="secondary"
               renderIcon={Upload}

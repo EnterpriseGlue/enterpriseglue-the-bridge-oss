@@ -132,6 +132,14 @@ Migration 0138 stores restricted lists as JSON in the nullable
 `platform_settings.engine_connection_policy` column. A null value means all
 options. Restore all options before downgrading or the migration will stop.
 
+Manual creation with a sidecar requires both `platform:engine:create` and
+`platform:engine-registration:manage`. Changing a connection to a sidecar
+or repointing one requires registry approval. A configured gateway origin
+cannot be submitted as a direct engine. For shared targets, use external
+registration with a stable upstream identity, tenant and approved owner.
+The manual route cannot verify aliases for the same upstream engine.
+Keep shared gateways external-only when that binding is required.
+
 When a self-hosted installation requires a sidecar and specifies a default
 gateway, manual registrations and endpoint changes must use that origin.
 The form requests a gateway path. Without a configured origin the caller

@@ -163,15 +163,15 @@ export const ENGINE_AUTHZ_ACTIONS = [
       audit: true,
       category: 'Engine Inventory',
       description: 'Create a manually managed engine record.',
-      ui: [{ surfaceId: 'engines.create', behavior: 'disable' }],
+      ui: [{ surfaceId: 'engines.create', behavior: 'hide' }],
       routes: [
         {
           method: 'POST',
           route: '/engines-api/engines',
           resourceResolver: 'platform.self',
           additionalChecks: [
-            'platform:engine:create-own permits dedicated registration in the current workspace in manual and hybrid modes',
-            'explicit_permission requires platform:engine:create and external_only blocks manual registration',
+            'platform:engine:create-own permits dedicated direct registration in the current workspace in self_service and hybrid_self_service modes',
+            'manual_allowed and hybrid require platform:engine:create and external_only blocks manual registration',
             'the authenticated caller becomes the engine owner',
             'externalId and label changes refresh Engine Set materializations',
           ],

@@ -34,7 +34,7 @@ import type { ProjectOverviewBulkAction, ProjectOverviewRowAction } from './comp
 import type { UiAuthzDecision } from '@enterpriseglue/shared/authz/permission-actions.js'
 import type { ProjectMemberAccessView } from '@enterpriseglue/shared/schemas/platform-admin/project-member.js'
 import { hasConnectedEngine } from '../utils/deployEligibility'
-import { PlatformPermission, ProjectPermission } from '../../../shared/auth/permissions'
+import { hasAssignedEngineAccess, PlatformPermission, ProjectPermission } from '../../../shared/auth/permissions'
 import { evaluateActionSnapshot } from '../../../shared/auth/guards'
 import styles from './ProjectOverview.module.css'
 
@@ -293,8 +293,9 @@ export default function ProjectOverview() {
     })),
   })
 
+  const hasEngineAccess = hasAssignedEngineAccess(permissions)
   const engineAccessQueries = useQueries({
-    queries: projectIds.map((projectId) => ({
+    queries: (hasEngineAccess ? projectIds : []).map((projectId) => ({
       queryKey: ['project-engine-access', projectId],
       queryFn: () => projectsApi.getEngineAccess(projectId),
       enabled: !!projectId,
@@ -618,7 +619,7 @@ export default function ProjectOverview() {
   const engineAccessQ = useQuery({
     queryKey: ['project-engine-access', engineAccessProject?.id],
     queryFn: () => projectsApi.getEngineAccess(String(engineAccessProject?.id)),
-    enabled: engineAccessOpen && !!engineAccessProject?.id,
+    enabled: hasEngineAccess && engineAccessOpen && !!engineAccessProject?.id,
   })
 
   const canRequestEngineAccess = React.useMemo(() => {
@@ -738,6 +739,7 @@ export default function ProjectOverview() {
             setBatchCancelSelection(() => cancelSelection)
             setBatchDeleteIds(ids)
           }}
+          hasEngineAccess={hasEngineAccess}
           deployableProjectIdsSet={deployableProjectIdsSet}
           onDownloadProject={(project) => {
             apiClient.getBlob(`/starbase-api/projects/${project.id}/download`)
@@ -800,7 +802,7 @@ export default function ProjectOverview() {
         onCloseCreateOnlineModal={() => createOnlineModal.closeModal()}
         existingProjectId={onlineProjectContext?.id}
         existingProjectName={onlineProjectContext?.name}
-        engineAccessOpen={engineAccessOpen}
+        engineAccessOpen={hasEngineAccess && engineAccessOpen}
         onCloseEngineAccess={() => {
           setEngineAccessOpen(false)
           setEngineAccessProject(null)
@@ -815,7 +817,7 @@ export default function ProjectOverview() {
         requestEngineAccessM={requestEngineAccessM}
       />
 
-      {deployProjectId && (
+      {hasEngineAccess && deployProjectId && (
         <DeployDialog
           projectId={deployProjectId}
           open={!!deployProjectId}

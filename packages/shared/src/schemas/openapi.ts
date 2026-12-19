@@ -1921,7 +1921,7 @@ registry.registerPath({
   method: 'post',
   path: '/engines-api/engines',
   summary: 'Register an engine or customer sidecar',
-  description: `${customerSidecarRegistrationDescription} This is the manual inventory channel and is disabled when engineOnboardingMode is external_only. The authenticated caller becomes the owner. Registration does not grant engine membership to anyone else or change engineAccessAuthority. In manual_allowed and hybrid modes, platform:engine:create-own permits dedicated registration in the request workspace without external IDs, labels or secret references. explicit_permission requires platform:engine:create.`,
+  description: `${customerSidecarRegistrationDescription} This is the manual inventory channel and is disabled when engineOnboardingMode is external_only. The authenticated caller becomes the owner. Registration does not grant engine membership to anyone else or change engineAccessAuthority. In self_service and hybrid_self_service modes, platform:engine:create-own permits dedicated direct registration in the request workspace without external IDs, labels or secret references. manual_allowed and hybrid require platform:engine:create. Manual gateway targets also require platform:engine-registration:manage approval.`,
   ...authzExtension('engine.inventory.create', 'POST', '/engines-api/engines'),
   request: {
     body: {

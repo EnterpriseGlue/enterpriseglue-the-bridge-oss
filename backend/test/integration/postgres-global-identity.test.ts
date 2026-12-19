@@ -953,6 +953,10 @@ describe('verified global OIDC callback and renewable sessions under forced Post
     const platform = (await browser.get('/tenant-permissions-probe').expect(200)).body.platform;
     expect(platform).toContain('platform:engine:create-own');
     expect(platform).not.toContain('platform:engine:create');
+    // This fixture synchronizes entities directly. A missing or legacy setting
+    // must keep the gate until fresh bootstrap or an operator opts in.
+    expect((await browserPost(browser, path, payload)).status).toBe(403);
+    await owner.getRepository(PlatformSettings).save({ id: 'default', updatedAt: Date.now(), engineOnboardingMode: 'self_service' });
     const created = await browserPost(browser, path, payload);
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     expect(created.body).toMatchObject({ ownerId: userId, tenantId: first.id, tenancyMode: 'dedicated' });
@@ -968,8 +972,8 @@ describe('verified global OIDC callback and renewable sessions under forced Post
     expect((await browserPost(browser, path, { ...payload, connectionMode: 'direct' })).status).toBe(403);
     expect((await browserPost(browser, path, { ...payload, connectionMode: 'customer_sidecar', authType: 'bearer' })).status).toBe(403);
     const sidecar = await browserPost(browser, path, { ...payload, connectionMode: 'customer_sidecar' });
-    expect(sidecar.status, JSON.stringify(sidecar.body)).toBe(201);
-    expect(sidecar.body).toMatchObject({ ownerId: userId, tenantId: second.id, connectionMode: 'customer_sidecar' });
+    expect(sidecar.status, JSON.stringify(sidecar.body)).toBe(403);
+    expect((await browser.get(path).expect(200)).body).toHaveLength(0);
   }, 60_000);
 
 });

@@ -17,7 +17,7 @@ import {
   StructuredListWrapper,
   Tile,
 } from '@carbon/react'
-import { UserAvatar, FolderOpen, Chip, Activity, Checkmark, Time, WarningAlt } from '@carbon/icons-react'
+import { UserAvatar, Document, FolderOpen, Chip, Activity, Checkmark, Time, WarningAlt } from '@carbon/icons-react'
 import { useDashboardFilterStore } from '../stores/dashboardFilterStore'
 import { apiClient } from '../shared/api/client'
 import { configuredDocumentationOrigin } from '../utils/documentationAccess'
@@ -26,9 +26,10 @@ import { EngineSelector, useEngineSelection } from '../components/EngineSelector
 import { useAuth } from '../shared/hooks/useAuth'
 import { AccountPanel } from '../enterprise/accountPanels'
 import { canReadDashboard, dashboardContextQuery, dashboardStatsQuery } from '../features/dashboard/dashboardQueries'
-import { EnginePermission, hasEnginesUiAccess, PlatformPermission } from '../shared/auth/permissions'
+import { EnginePermission, hasAssignedEngineAccess, hasEnginesUiAccess, hasMissionControlUiAccess, hasStarbaseUiAccess, PlatformPermission } from '../shared/auth/permissions'
 import { getTenancyCapabilities } from '../services/tenancy'
 import { evaluateActionSnapshot } from '../shared/auth/guards'
+import type { ProjectOverviewProject } from '@enterpriseglue/shared/schemas/starbase/project.js'
 import type { ProcessInstance } from '@enterpriseglue/shared/schemas/mission-control/process.js'
 import { PageHeader, PageLayout, PAGE_GRADIENTS } from '../shared/components/PageLayout'
 
@@ -201,7 +202,10 @@ export default function Dashboard() {
   const { hasPlatformPermission, hasAnyEnginePermission, permissions, user } = useAuth()
   const canViewDashboard = canReadDashboard(permissions)
   const canAddEngine = evaluateActionSnapshot(permissions, 'engine.inventory.create', { type: 'platform' }).allowed
-  const { engines, selectedEngineId, scope, isResolving, isError: enginesFailed, refetch: retryEngines } = useEngineSelection(canViewDashboard)
+  const canOpenEngines = hasEnginesUiAccess(permissions)
+  const hasEngineAccess = hasAssignedEngineAccess(permissions)
+  const showEngineSummary = hasEngineAccess || canAddEngine
+  const { engines, selectedEngineId, scope, isResolving, isError: enginesFailed, refetch: retryEngines } = useEngineSelection(canViewDashboard && hasEngineAccess)
 
   const tenantSlugMatch = location.pathname.match(/^\/t\/([^/]+)(?:\/|$)/)
   const tenantSlug = tenantSlugMatch?.[1] ? sanitizePathParam(decodeURIComponent(tenantSlugMatch[1])) : null
@@ -233,11 +237,10 @@ export default function Dashboard() {
     hasPlatformPermission(PlatformPermission.USERS_VIEW) ||
     hasPlatformPermission(PlatformPermission.USER_VIEW) ||
     hasPlatformPermission(PlatformPermission.USER_MANAGE)
-  const canViewProcessData = Boolean(ctx?.canViewProcessData) ||
-    hasAnyEnginePermission([EnginePermission.INSTANCE_VIEW])
-  const canViewMetrics = Boolean(ctx?.canViewMetrics) ||
-    hasAnyEnginePermission([EnginePermission.INSTANCE_VIEW])
-  const selectedEngineHasScopedRuntimeAccess = Boolean(selectedEngineId && ctx?.runtimeScopedEngineIds?.includes(selectedEngineId))
+  const hasRuntime = Boolean(selectedEngineId && hasMissionControlUiAccess(permissions))
+  const canViewProcessData = hasRuntime && (Boolean(ctx?.canViewProcessData) || hasAnyEnginePermission([EnginePermission.INSTANCE_VIEW]))
+  const canViewMetrics = canViewProcessData && (Boolean(ctx?.canViewMetrics) || hasAnyEnginePermission([EnginePermission.INSTANCE_VIEW]))
+  const selectedEngineHasScopedRuntimeAccess = Boolean(hasRuntime && selectedEngineId && ctx?.runtimeScopedEngineIds?.includes(selectedEngineId))
 
   // Fetch dashboard stats
   const statsQuery = useQuery({ ...dashboardStatsQuery(scope), enabled: canViewDashboard })
@@ -273,9 +276,17 @@ export default function Dashboard() {
 
   const totalProjects = statsQuery.data?.totalProjects || 0
   const needsProject = statsQuery.isSuccess && totalProjects === 0
-  const needsEngine = !isResolving && !enginesFailed && connectedEngines === 0
+  const needsEngine = canAddEngine && !isResolving && !enginesFailed && connectedEngines === 0
   const canCreateProject = evaluateActionSnapshot(permissions, 'project.projects.create', { type: 'platform' }).allowed ||
     hasPlatformPermission(PlatformPermission.PROJECT_CREATE)
+  const projectDashboard = !showEngineSummary && hasStarbaseUiAccess(permissions)
+  const recentProjects = useQuery({
+    queryKey: ['dashboard-projects', scope, permissions?.authorizationVersion],
+    queryFn: () => fetchList<ProjectOverviewProject>('/starbase-api/projects'),
+    enabled: canViewDashboard && projectDashboard && totalProjects > 0,
+    staleTime: 30_000,
+    select: projects => [...projects].sort((a, b) => b.createdAt - a.createdAt).slice(0, 5),
+  })
   const firstProjectGuide = useQuery({
     queryKey: ['documentation', 'first-project-guide'],
     enabled: Boolean(tenantSlug && needsProject && canCreateProject && getTenancyCapabilities().documentationAccessEnabled),
@@ -289,9 +300,8 @@ export default function Dashboard() {
     type: 'tenant', id: user?.session?.tenant.id || null,
   }).allowed
   const offerProject = needsProject && canCreateProject
-  const offerEngine = needsEngine && canAddEngine
+  const offerEngine = needsEngine
   const showDefaultGettingStarted = offerProject || offerEngine
-  const showGettingStarted = showDefaultGettingStarted || (needsEngine && canManageTenantSettings)
 
   const instanceStates = React.useMemo(() => ({
     active: instances.filter(i => i.state === 'ACTIVE' && !i.hasIncident).length,
@@ -357,11 +367,14 @@ export default function Dashboard() {
   ]
 
   return (
-    <PageLayout padding="0" className="eg-dashboard-page">
+    <PageLayout padding="0" className={projectDashboard ? 'eg-dashboard-page eg-dashboard-page--projects' : 'eg-dashboard-page'}>
       <PageHeader
-        icon={Activity}
+        icon={projectDashboard ? FolderOpen : Activity}
         title="Dashboard"
-        subtitle="Real-time overview of your platform activity"
+        subtitle={projectDashboard ? 'Your Starbase projects and files' : 'Real-time overview of your platform activity'}
+        actions={!showEngineSummary && canCreateProject && statsQuery.isSuccess && totalProjects > 0 && (
+          <Button size="sm" onClick={() => safeNavigate(toTenantPath('/starbase'), { state: { openCreateProject: true } })}>New project</Button>
+        )}
         gradient={PAGE_GRADIENTS.blue}
         variant="productive"
       />
@@ -384,13 +397,13 @@ export default function Dashboard() {
           <Button kind="tertiary" size="sm" disabled={usersQuery.isFetching} onClick={() => { void usersQuery.refetch() }}>Retry user total</Button>
           </div>
         )}
-        {instancesQuery.isError && (
+        {canViewProcessData && instancesQuery.isError && (
           <div className="eg-dashboard-recovery">
           <InlineNotification kind="warning" title="Process metrics are unavailable" subtitle="Process instances could not be loaded for the selected engine and time period." lowContrast hideCloseButton />
           <Button kind="tertiary" size="sm" disabled={instancesQuery.isFetching} onClick={() => { void instancesQuery.refetch() }}>Retry process metrics</Button>
           </div>
         )}
-        <div className="eg-dashboard-controls" role="group" aria-label="Process activity filters">
+        {canViewProcessData && <div className="eg-dashboard-controls" role="group" aria-label="Process activity filters">
           <EngineSelector size="sm" label="Engine" showLabel enabled={canViewDashboard} />
           <Dropdown
             id="time-period"
@@ -403,9 +416,9 @@ export default function Dashboard() {
             selectedItem={{ id: timePeriod, label: `Last ${timePeriod} days` }}
             onChange={({ selectedItem }: any) => setTimePeriod(selectedItem?.id || 7)}
           />
-        </div>
+        </div>}
 
-      {(showGettingStarted || (tenantSlug && statsQuery.isSuccess)) && (
+      {(showDefaultGettingStarted || (tenantSlug && statsQuery.isSuccess)) && (
         <AccountPanel
           name="workspace"
           props={{
@@ -489,7 +502,8 @@ export default function Dashboard() {
           <DashboardKpiColumn><DashboardTile onClick={() => safeNavigate(toTenantPath('/admin/users'))}><DashboardKpi label="Active Users" loading={usersQuery.isLoading} value={usersQuery.isError ? '—' : totalUsers} icon={UserAvatar} /></DashboardTile></DashboardKpiColumn>
         )}
         <DashboardKpiColumn><DashboardTile onClick={() => safeNavigate(toTenantPath('/starbase'))}><DashboardKpi label="Projects" loading={statsQuery.isLoading} value={statsQuery.data?.totalProjects ?? '—'} icon={FolderOpen} tone="purple" /></DashboardTile></DashboardKpiColumn>
-        <DashboardKpiColumn><DashboardTile onClick={hasEnginesUiAccess(permissions) ? () => safeNavigate(toTenantPath('/engines')) : undefined}><DashboardKpi label="Engines" loading={isResolving} value={enginesFailed ? '—' : connectedEngines} icon={Chip} /></DashboardTile></DashboardKpiColumn>
+        {!showEngineSummary && <DashboardKpiColumn><DashboardTile onClick={() => safeNavigate(toTenantPath('/starbase'))}><DashboardKpi label="Files" loading={statsQuery.isLoading} value={statsQuery.data?.totalFiles ?? '—'} icon={Document} /></DashboardTile></DashboardKpiColumn>}
+        {showEngineSummary && <DashboardKpiColumn><DashboardTile onClick={canOpenEngines ? () => safeNavigate(toTenantPath('/engines')) : undefined}><DashboardKpi label="Engines" loading={isResolving} value={enginesFailed ? '—' : connectedEngines} icon={Chip} /></DashboardTile></DashboardKpiColumn>}
         {canViewProcessData && (
           <DashboardKpiColumn><DashboardTile onClick={() => safeNavigate(toTenantPath('/mission-control/processes'))}><DashboardKpi label="Instances" loading={runtimeLoading} value={runtimeReady ? instances.length : '—'} icon={Activity} tone="green" /></DashboardTile></DashboardKpiColumn>
         )}
@@ -509,6 +523,25 @@ export default function Dashboard() {
       </Grid>
 
       <Grid fullWidth narrow className="eg-dashboard-chart-grid">
+        {projectDashboard && recentProjects.isLoading && <DashboardChartLoading label="Loading recent projects" />}
+        {projectDashboard && !!recentProjects.data?.length && (
+          <DashboardChartColumn>
+            <DashboardChartTile>
+              <section className="eg-dashboard-projects" aria-labelledby="recent-projects">
+                <h2 id="recent-projects">Recent projects</h2>
+                {recentProjects.data.map(project => (
+                  <button type="button" key={project.id}
+                    onClick={() => safeNavigate(toTenantPath('/starbase/project/' + encodeURIComponent(project.id)), { state: { name: project.name } })}>
+                    <FolderOpen size={20} aria-hidden />
+                    <span>{project.name}</span>
+                    {project.filesCount != null && <small>{project.filesCount} {project.filesCount === 1 ? 'file' : 'files'}</small>}
+                  </button>
+                ))}
+                <Button size="sm" kind="ghost" onClick={() => safeNavigate(toTenantPath('/starbase'))}>View all projects</Button>
+              </section>
+            </DashboardChartTile>
+          </DashboardChartColumn>
+        )}
         {statsQuery.isLoading && <DashboardChartLoading label="Loading file structure" />}
         {hasFilesToReport && (
           <DashboardChartColumn><DashboardChartTile><AccessibleBarChart id="file-structure" title="File Structure" data={fileChartData} totalLabel={`Total: ${totalFiles} files`} /></DashboardChartTile></DashboardChartColumn>

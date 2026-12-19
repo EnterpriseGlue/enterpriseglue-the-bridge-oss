@@ -50,6 +50,14 @@ const FILE_SCHEMAS: Record<string, z.ZodType> = {
   './project-engine-targets.json': ConfigProjectEngineTargetsFileSchema,
 };
 
+export function hasExplicitEngineRegistrationPolicy(bundle: unknown): boolean {
+  if (!bundle || typeof bundle !== 'object') return false;
+  const { apiVersion, governance, settings } = bundle as Record<string, unknown>;
+  const beta = apiVersion === 'enterpriseglue.ai/v1beta1';
+  return Object.prototype.hasOwnProperty.call((beta ? governance : settings) ?? {},
+    beta ? 'engineRegistrationPolicy' : 'engineOnboardingMode');
+}
+
 export interface ConfigBundlePreviewInput { bundle: unknown; files: Record<string, unknown>; }
 /**
  * An internal-only reference to an already registered engine.  It is used by
@@ -546,7 +554,12 @@ class ConfigBundlePreviewService {
     return {
       preview: {
         valid: true,
-        canonicalHash: hashCanonicalConfig({ bundle: normalized.bundle, files: normalizedFiles, expandedRolePermissions, roleTemplateBaselines }),
+        canonicalHash: hashCanonicalConfig({
+          bundle: normalized.bundle, files: normalizedFiles, expandedRolePermissions, roleTemplateBaselines,
+          // Normalization supplies manual_allowed for omitted fields. Bind a
+          // deliberate policy change to its own preview before allowing apply.
+          ...(hasExplicitEngineRegistrationPolicy(input.bundle) ? { explicitEngineRegistrationPolicy: true } : {}),
+        }),
         contract: normalized.contract,
         errors: [],
         counts,

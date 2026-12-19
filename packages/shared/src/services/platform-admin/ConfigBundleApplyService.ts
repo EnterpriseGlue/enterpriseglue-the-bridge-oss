@@ -41,7 +41,7 @@ import {
   configEngineTenantMappingSourceRef,
   type ConfigBundleDiffChange,
 } from './ConfigBundleDiffService.js';
-import { configBundlePreviewService, type ConfigBundlePolicyContext, type ConfigBundlePreviewInput } from './ConfigBundlePreviewService.js';
+import { configBundlePreviewService, hasExplicitEngineRegistrationPolicy, type ConfigBundlePolicyContext, type ConfigBundlePreviewInput } from './ConfigBundlePreviewService.js';
 import { configBundleSecretPreflightService } from './ConfigBundleSecretPreflightService.js';
 import { operatorSafeConfigBundleFailure } from './ConfigBundleSafeDiagnostics.js';
 import { configBundleIdentityReplayTaskService } from './ConfigBundleIdentityReplayTaskService.js';
@@ -649,7 +649,8 @@ class ConfigBundleApplyService {
           await platformSettingsService.update({
             engineAccessAuthority: manifest.settings.engineAccessAuthority,
             projectAccessAuthority: manifest.settings.projectAccessAuthority,
-            engineOnboardingMode: manifest.settings.engineOnboardingMode,
+            ...(hasExplicitEngineRegistrationPolicy(input.bundle)
+              ? { engineOnboardingMode: manifest.settings.engineOnboardingMode } : {}),
             projectEngineTargetMode: manifest.settings.projectEngineTargetMode,
             engineRuntimeAuthorizationMode: manifest.settings.engineRuntimeAuthorizationMode,
           }, input.actorId, {

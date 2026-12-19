@@ -172,7 +172,8 @@ describe('evaluateResolvedAuthzAction', () => {
 
   it('restricts self-registration to the create action and checks both policy gates', async () => {
     const context = { userId: 'new-user', tenantId: 'tenant-a', resource: { type: 'platform' as const } };
-    const create = () => evaluateResolvedAuthzAction({ ...context, actionId: 'engine.inventory.create' });
+    const request = { user: { mfaVerified: true }, ip: '127.0.0.1', headers: { 'user-agent': 'test-client' } };
+    const create = () => evaluateResolvedAuthzAction({ ...context, request: request as any, actionId: 'engine.inventory.create' });
     const run = async () => {
       const req = { user: { userId: context.userId }, tenant: { tenantId: context.tenantId } };
       const next = vi.fn();
@@ -180,8 +181,13 @@ describe('evaluateResolvedAuthzAction', () => {
       return { req, error: next.mock.calls[0][0] };
     };
     vi.mocked(permissionService.hasPermission).mockImplementation(async p => p === 'platform:engine:create-own');
-    (platformSettingsService.get as Mock).mockResolvedValue({ engineOnboardingMode: 'manual_allowed' });
+    (platformSettingsService.get as Mock).mockResolvedValue({ engineOnboardingMode: 'self_service' });
     expect((await create()).allowed).toBe(true);
+    for (const permission of ['platform:engine:create-own', 'platform:engine:create']) {
+      expect(policyService.evaluateGate).toHaveBeenCalledWith(permission, expect.objectContaining({
+        mfaVerified: true, ipAddress: '127.0.0.1', userAgent: 'test-client',
+      }));
+    }
     expect(await run()).toMatchObject({ req: { ownEngineRegistrationOnly: true }, error: undefined });
     expect((await evaluateResolvedAuthzAction({ ...context, actionId: 'engine.tenancy.classification.read' })).allowed).toBe(false);
     for (const denied of ['platform:engine:create-own', 'platform:engine:create']) {
@@ -190,7 +196,7 @@ describe('evaluateResolvedAuthzAction', () => {
       expect((await run()).error).toBeInstanceOf(Error);
     }
     (policyService.evaluateGate as Mock).mockResolvedValue({ decision: 'allow' });
-    (platformSettingsService.get as Mock).mockResolvedValue({ engineOnboardingMode: 'explicit_permission' });
+    (platformSettingsService.get as Mock).mockResolvedValue({ engineOnboardingMode: 'manual_allowed' });
     expect((await create()).allowed).toBe(false);
     expect((await run()).error).toBeInstanceOf(Error);
     vi.mocked(permissionService.hasPermission).mockResolvedValue(false);

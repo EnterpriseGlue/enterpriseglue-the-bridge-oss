@@ -23,7 +23,7 @@ const permissionServiceMock = vi.hoisted(() => ({
 }));
 const tenantContext = vi.hoisted(() => ({ tenantId: 'tenant-default', tenancyMode: 'single' }));
 const platformSettingsServiceMock = vi.hoisted(() => ({
-  get: vi.fn().mockResolvedValue({ engineOnboardingMode: 'manual_allowed' }),
+  get: vi.fn().mockResolvedValue({ engineOnboardingMode: 'self_service' }),
 }));
 const policyServiceMock = vi.hoisted(() => ({
   evaluateGate: vi.fn().mockResolvedValue({ decision: 'allow', reason: 'no-policy-deny' }),
@@ -366,7 +366,7 @@ describe('mission-control engines routes', () => {
     );
     permissionServiceMock.getKnownEngineIdsForUser.mockResolvedValue(['e1']);
     permissionServiceMock.syncLegacyRoleAssignments.mockResolvedValue({ scannedProjects: 0, scannedEngines: 1, upserted: 1, removed: 0 });
-    platformSettingsServiceMock.get.mockResolvedValue({ engineOnboardingMode: 'manual_allowed' });
+    platformSettingsServiceMock.get.mockResolvedValue({ engineOnboardingMode: 'self_service' });
     policyServiceMock.evaluateGate.mockResolvedValue({ decision: 'allow', reason: 'no-policy-deny' });
     secretResolverMock.normalizeForStorage.mockImplementation((value: string | null | undefined) => value ? `v2:test:${Buffer.from(value).toString('base64')}` : null);
     secretResolverMock.resolveStored.mockImplementation((value: string | null | undefined) => value?.startsWith('v2:test:') ? Buffer.from(value.slice('v2:test:'.length), 'base64').toString() : value || null);
@@ -1492,7 +1492,7 @@ describe('mission-control engines routes', () => {
     expect(insert).toHaveBeenCalledWith(expect.objectContaining({
       ownerId: 'user-1', delegateId: null, tenantId, tenancyMode: 'dedicated',
     }));
-    platformSettingsServiceMock.get.mockResolvedValue({ engineOnboardingMode: 'explicit_permission' });
+    platformSettingsServiceMock.get.mockResolvedValue({ engineOnboardingMode: 'manual_allowed' });
     expect((await create()).status).toBe(403);
     permissionServiceMock.hasPermission.mockImplementation(async p => p === 'platform:engine:create');
     expect((await create()).status).toBe(201);
@@ -2222,8 +2222,25 @@ describe('mission-control engines routes', () => {
     expect(response.body[0]).toMatchObject({ baseUrl, gatewayDisplayPath: '/post-approval/engine-rest' });
   });
 
+  it('prevents gateway ownership through either a direct URL or an unapproved sidecar', async () => {
+    vi.mocked(readEngineGatewaySettings).mockResolvedValue({
+      defaultGatewayBaseUrl: 'https://gateway.example.test', exampleGatewayEnginePath: null,
+    });
+    const insert = vi.fn();
+    vi.mocked(getDataSource).mockResolvedValue({ getRepository: () => ({ insert }) } as never);
+    const create = (connectionMode: string) => request(server).post('/engines-api/engines').send({
+      name: 'Renamed endpoint', connectionMode, baseUrl: 'https://GATEWAY.example.test:443/engine-rest',
+    });
+    for (const grant of ['platform:engine:create-own', 'platform:engine:create']) {
+      permissionServiceMock.hasPermission.mockImplementation(async p => p === grant);
+      await create('direct').expect(403);
+      await create('customer_sidecar').expect(403);
+    }
+    expect(insert).not.toHaveBeenCalled();
+  });
+
   it('requires the configured origin for full URLs under sidecar-only registration', async () => {
-    platformSettingsServiceMock.get.mockResolvedValue({ engineOnboardingMode: 'manual_allowed', engineConnectionPolicy: { connectionModes: ['customer_sidecar'], authTypes: ['basic'] } });
+    platformSettingsServiceMock.get.mockResolvedValue({ engineOnboardingMode: 'self_service', engineConnectionPolicy: { connectionModes: ['customer_sidecar'], authTypes: ['basic'] } });
     vi.mocked(readEngineGatewaySettings).mockResolvedValue({
       defaultGatewayBaseUrl: 'https://gateway.example.test', exampleGatewayEnginePath: null,
     });
@@ -2436,7 +2453,7 @@ describe('mission-control engines routes', () => {
 
   it('persists a credentialless customer sidecar when platform policy permits it', async () => {
     platformSettingsServiceMock.get.mockResolvedValue({
-      engineOnboardingMode: 'manual_allowed',
+      engineOnboardingMode: 'self_service',
       credentiallessCustomerSidecarsEnabled: true,
     });
     const insert = vi.fn().mockResolvedValue({});

@@ -46,7 +46,7 @@ import { getManageableEngines } from '@src/features/mission-control/engines/api/
 const authState = vi.hoisted(() => ({
   permissions: {
     userId: 'user-1',
-    platform: ['platform:engine:create'],
+    platform: ['platform:engine:create', 'platform:engine-registration:manage'],
     projects: [],
     engines: [],
     generatedAt: 1,
@@ -107,7 +107,7 @@ describe('EnginesPage', () => {
     vi.clearAllMocks();
     authState.permissions = {
       userId: 'user-1',
-      platform: ['platform:engine:create'],
+      platform: ['platform:engine:create', 'platform:engine-registration:manage'],
       projects: [],
       engines: [],
       generatedAt: 1,
@@ -406,7 +406,7 @@ describe('EnginesPage', () => {
     expect(screen.queryByRole('button', { name: /add your first engine/i })).not.toBeInTheDocument();
   });
 
-  it('disables manual engine creation when the platform create action is denied', async () => {
+  it('hides manual engine creation when the platform create action is denied', async () => {
     authState.permissions = {
       userId: 'user-1',
       platform: [],
@@ -422,7 +422,8 @@ describe('EnginesPage', () => {
 
     renderPage();
 
-    expect(await screen.findByRole('button', { name: /add your first engine/i })).toBeDisabled();
+    expect(await screen.findByText('There are no engines available to you.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /add your first engine/i })).not.toBeInTheDocument();
   });
 
   it('opens read-only registration details for visible engines without edit permission', async () => {

@@ -128,6 +128,7 @@ interface ProjectOverviewTableProps {
   onBulkSync: (ids: string[], cancelSelection: () => void) => void
   onBatchDeploy: (projectId: string, cancelSelection: () => void) => void
   onBatchDelete: (ids: string[], cancelSelection: () => void) => void
+  hasEngineAccess?: boolean
   deployableProjectIdsSet: Set<string>
   onDownloadProject: (project: Project) => void
   onConnectEngines: (project: Project) => void
@@ -160,6 +161,7 @@ export const ProjectOverviewTable = ({
   onBulkSync,
   onBatchDeploy,
   onBatchDelete,
+  hasEngineAccess = false,
   deployableProjectIdsSet,
   onDownloadProject,
   onConnectEngines,
@@ -238,7 +240,7 @@ export const ProjectOverviewTable = ({
         getBatchDiagnosticDecision(selectedProjects, 'deploy', bulkDeployUnavailableReason)
       const bulkDeleteDiagnosticDecision = getBatchDiagnosticDecision(selectedProjects, 'delete', bulkDeleteUnavailableReason)
       const firstBulkDiagnosticDecision = bulkSyncDiagnosticDecision ||
-        bulkDeployDiagnosticDecision ||
+        (hasEngineAccess && bulkDeployDiagnosticDecision) ||
         bulkDeleteDiagnosticDecision
 
       return (
@@ -269,7 +271,7 @@ export const ProjectOverviewTable = ({
                 Sync to Git
               </TableBatchAction>
             )}
-            {selectedRows.length === 1 && (
+            {hasEngineAccess && selectedRows.length === 1 && deployableProjectIdsSet.has(String(selectedRows[0].id)) && (
               <TableBatchAction
                 renderIcon={CloudUpload}
                 disabled={Boolean(bulkDeployUnavailableReason)}
@@ -494,7 +496,7 @@ export const ProjectOverviewTable = ({
                       <GuardedOverflowMenuItem itemText="Open" unavailableReason={getUnavailableReason('open')} onClick={() => onOpenProject(p)} />
                       <GuardedOverflowMenuItem itemText="Rename" unavailableReason={getUnavailableReason('rename')} onClick={() => startEditing(p.id, p.name)} />
                       <GuardedOverflowMenuItem itemText="Download" unavailableReason={getUnavailableReason('download')} onClick={() => onDownloadProject(p)} />
-                      <GuardedOverflowMenuItem itemText="Engine access" unavailableReason={getUnavailableReason('connectEngines')} onClick={() => onConnectEngines(p)} />
+                      {hasEngineAccess && <GuardedOverflowMenuItem itemText="Engine access" unavailableReason={getUnavailableReason('connectEngines')} onClick={() => onConnectEngines(p)} />}
                       {hasGitProviders && !p.gitUrl && (
                         <GuardedOverflowMenuItem itemText="Connect to Git" unavailableReason={getUnavailableReason('connectGit')} onClick={() => onConnectGit(p)} />
                       )}

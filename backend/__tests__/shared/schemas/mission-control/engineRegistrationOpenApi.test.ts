@@ -103,7 +103,7 @@ describe('engine registration OpenAPI contracts', () => {
     const registration = document.paths?.['/engines-api/engines']?.post?.description;
     expect(registration).toContain('authenticated caller becomes the owner');
     expect(registration).toContain('does not grant engine membership to anyone else');
-    expect(registration).toContain('explicit_permission requires platform:engine:create');
+    expect(registration).toContain('manual_allowed and hybrid require platform:engine:create');
     expect(document.paths?.['/engines-api/external/engines']?.post?.description)
       .toContain('does not grant any user or group engine access');
   });

@@ -44,10 +44,20 @@ bundle the corresponding key is `governance.engineRegistrationPolicy`.
 
 | Value | Who can use `POST /engines-api/engines` |
 | --- | --- |
-| `manual_allowed` (default) | Users registering their own engine or holders of the full creation permission |
-| `hybrid` | Same creation rights, with external ownership of managed fields preserved |
-| `explicit_permission` | Holders of `platform:engine:create` only |
+| `manual_allowed` | Holders of `platform:engine:create` |
+| `hybrid` | Same permission, with external ownership of managed fields preserved |
+| `self_service` | Also accepts `platform:engine:create-own` for dedicated direct connections |
+| `hybrid_self_service` | Same self-service rights with hybrid ownership |
 | `external_only` | Nobody, including platform administrators |
+
+Only fresh schemas start in `self_service`. Upgrades preserve the previous
+channel and permission gate. An omitted policy in a partial governance bundle
+keeps the persisted value. Set `governance.engineRegistrationPolicy` to
+`manual_allowed` and `governance.engineMembershipAuthority` to `manual`
+to keep permission-gated registration and local assignments. Existing
+hybrid or external-only deployments should retain their channel. Preview
+the diff before applying. Registration grants can come from manual roles
+or mapped groups. Changing sign-in methods alone does not update this policy.
 
 The server assigns the caller as owner. With only `platform:engine:create-own`,
 omit tenancy or use dedicated tenancy with `request_context`. External IDs,

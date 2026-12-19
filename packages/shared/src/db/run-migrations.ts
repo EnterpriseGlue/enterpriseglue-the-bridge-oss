@@ -803,6 +803,11 @@ async function runMigrationsForInvocation(
             // entity model. Historical migrations are already represented in
             // that schema and must be recorded without replaying legacy-only
             // transformations against it.
+            // Only an empty schema is proof of a new installation. Repair, recovery
+            // and ordinary seeding must retain the legacy permission gate.
+            await dataSource.getRepository(PlatformSettings).insert({
+              id: 'default', engineOnboardingMode: 'self_service', updatedAt: Date.now(),
+            });
             await recordFreshMigrationBaseline(dataSource, queryRunner, dbType);
             initializedFreshSchema = true;
             console.log('  ✅ Fresh current schema recorded at the latest migration baseline');

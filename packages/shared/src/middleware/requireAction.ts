@@ -185,8 +185,9 @@ export interface ResolvedAuthzActionResource {
 // registry-wide operations. Both grants remain subject to the create policy.
 async function canRegisterOwnEngine(context: EvaluationContext): Promise<boolean> {
   const permission = PlatformPermissions.ENGINE_CREATE_OWN;
-  return await permissionService.hasPermission(permission, context)
-    && allowsOwnEngineRegistration((await platformSettingsService.get()).engineOnboardingMode)
+  if (!await permissionService.hasPermission(permission, context)) return false;
+  const settings = await platformSettingsService.get();
+  return allowsOwnEngineRegistration(settings.engineOnboardingMode, settings.engineConnectionPolicy)
     && (await policyService.evaluateGate(permission, context)).decision !== 'deny';
 }
 
@@ -201,13 +202,19 @@ export async function evaluateResolvedAuthzAction(input: {
   userId: string;
   tenantId?: string | null;
   resource: ResolvedAuthzActionResource;
+  request?: Request;
 }): Promise<{ allowed: boolean; reason?: string }> {
   try {
     const action = assertKnownAuthzAction(input.actionId);
     if (action.resourceType !== input.resource.type) {
       return { allowed: false, reason: 'Action resource type is not allowed' };
     }
-    const context: PermissionContext = {
+    const context: EvaluationContext = {
+      ...(input.request && {
+        ipAddress: input.request.ip,
+        userAgent: input.request.headers?.['user-agent'],
+        mfaVerified: input.request.user?.mfaVerified === true,
+      }),
       userId: input.userId,
       tenantId:
         input.resource.type === 'project'

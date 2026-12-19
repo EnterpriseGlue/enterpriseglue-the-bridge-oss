@@ -109,12 +109,7 @@ const ENGINE_ONBOARDING_MODE_ITEMS: Array<{ id: EngineOnboardingMode; label: str
   {
     id: 'manual_allowed',
     label: 'Manual and API registration',
-    description: 'Users can add and own engines in their workspace. Access to other engines requires a grant. External registration remains available.',
-  },
-  {
-    id: 'explicit_permission',
-    label: 'Require explicit permission',
-    description: 'Only administrators and users granted engine creation can add engines. Existing ownership and access stay unchanged.',
+    description: 'Register engines here or through the external API.',
   },
   {
     id: 'external_only',
@@ -124,7 +119,7 @@ const ENGINE_ONBOARDING_MODE_ITEMS: Array<{ id: EngineOnboardingMode; label: str
   {
     id: 'hybrid',
     label: 'Hybrid ownership',
-    description: 'Users can add their own engines alongside externally registered engines. Fields managed by an external system cannot be changed here.',
+    description: 'Keep manual registrations alongside external records. Externally managed fields stay read-only.',
   },
 ]
 
@@ -238,7 +233,17 @@ export function EnginesSettingsSection({
     onChange: onEngineConnectionPolicyChange,
   }
   const deployRoles = Array.isArray(settings?.defaultDeployRoles) ? settings.defaultDeployRoles : []
-  const selectedOnboardingMode = settings?.engineOnboardingMode || 'manual_allowed'
+  const savedMode = settings?.engineOnboardingMode ?? 'manual_allowed'
+  const [pendingMode, setPendingMode] = React.useState<EngineOnboardingMode>()
+  React.useEffect(() => setPendingMode(undefined), [savedMode, canManageGovernanceSettings])
+  const selectedMode = pendingMode ?? savedMode
+  const selfService = selectedMode === 'self_service' || selectedMode === 'hybrid_self_service'
+  const channel = selectedMode === 'hybrid_self_service' ? 'hybrid' : selectedMode === 'self_service' ? 'manual_allowed' : selectedMode
+  const registrationMode = (channel: EngineOnboardingMode, allowMembers: boolean): EngineOnboardingMode => {
+    if (!allowMembers || channel === 'external_only') return channel
+    return channel === 'hybrid' ? 'hybrid_self_service' : 'self_service'
+  }
+  const registrationDisabled = !settings || !canManageGovernanceSettings || settingsSaveState === 'saving'
   const selectedProjectEngineTargetMode = settings?.projectEngineTargetMode || 'manual_allowed'
   const selectedEngineAccessAuthority = settings?.engineAccessAuthority || 'manual'
   const selectedProjectAccessAuthority = settings?.projectAccessAuthority || 'manual'
@@ -323,14 +328,40 @@ export function EnginesSettingsSection({
               <div style={{ display: 'grid', gap: 'var(--spacing-6)' }}>
                 <RadioButtonGroup
                   name="engine-onboarding-mode"
-                  legendText="Engine registration"
-                  valueSelected={selectedOnboardingMode}
-                  onChange={(value) => onEngineOnboardingModeChange(value as EngineOnboardingMode)}
+                  legendText="Registration channel"
+                  valueSelected={channel}
+                  onChange={value => setPendingMode(registrationMode(value as EngineOnboardingMode, selfService))}
                   orientation="vertical"
-                  disabled={!canManageGovernanceSettings}
+                  disabled={registrationDisabled}
                 >
                   {ENGINE_ONBOARDING_MODE_ITEMS.map((item) => <RadioButton key={item.id} id={`engine-onboarding-mode-${item.id}`} value={item.id} disabled={!canManageGovernanceSettings} labelText={<ModeOptionLabel label={item.label} description={item.description} />} />)}
                 </RadioButtonGroup>
+                {channel !== 'external_only' && (
+                  <RadioButtonGroup
+                    name="engine-registration-access"
+                    legendText="Who can add engines?"
+                    valueSelected={selfService ? 'members' : 'permission'}
+                    onChange={value => setPendingMode(registrationMode(channel, value === 'members'))}
+                    orientation="vertical"
+                    disabled={registrationDisabled}
+                  >
+                    <RadioButton id="engine-registration-members" value="members" labelText={<ModeOptionLabel label="All workspace members" description="Members can register and own a dedicated engine using their own direct connection." />} />
+                    <RadioButton id="engine-registration-permission" value="permission" labelText={<ModeOptionLabel label="Require explicit permission" description="Only people with engine creation permission can register engines. Assign it manually or through an SSO group." />} />
+                  </RadioButtonGroup>
+                )}
+                {selectedMode !== savedMode && (
+                  <div>
+                    <p role="status">
+                      {channel === 'external_only' ? 'Manual registration and deletion will be unavailable to everyone.'
+                        : !connectionPolicy.connectionModes.includes('direct') ? 'Only registry administrators can add gateway connections while direct connections are disabled.'
+                          : selfService ? 'Workspace members will be able to add dedicated engines. Gateway connections require registry approval.'
+                            : 'Members without explicit creation permission will lose the option to add engines.'}
+                      {' '}Existing owners and access grants will stay the same.
+                    </p>
+                    <Button size="sm" disabled={registrationDisabled} onClick={() => onEngineOnboardingModeChange(selectedMode)}>Save registration</Button>
+                    <Button size="sm" kind="ghost" disabled={registrationDisabled} onClick={() => setPendingMode(undefined)}>Cancel</Button>
+                  </div>
+                )}
                 <RadioButtonGroup
                   name="project-engine-target-mode"
                   legendText="Project deployment targets"

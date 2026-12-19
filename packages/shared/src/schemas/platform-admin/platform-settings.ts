@@ -1,24 +1,12 @@
 import { z } from 'zod';
-import { EngineAuthTypeSchema, EngineConnectionModeSchema } from '../mission-control/engine.js';
+import { ALL_ENGINE_CONNECTIONS, createEngineConnectionPolicySchema, type EngineConnectionPolicy } from '../mission-control/engine-connection-policy.js';
 import { GatewayBaseUrlSchema, GatewayEnginePathSchema } from '../mission-control/engine-gateway.js';
 
 const PiiProviderTypeSchema = z.enum(['presidio', 'gcp_dlp', 'aws_comprehend', 'azure_pii']);
 const PiiScopeSchema = z.enum(['processDetails', 'history', 'logs', 'errors', 'audit']);
 const BrandingHexColorSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/);
-export const EngineConnectionPolicySchema = z.object({
-  connectionModes: z.array(EngineConnectionModeSchema).min(1).max(2)
-    .refine(items => new Set(items).size === items.length, 'Choose each connection route only once'),
-  authTypes: z.array(EngineAuthTypeSchema).min(1).max(4)
-    .refine(items => new Set(items).size === items.length, 'Choose each authentication method only once'),
-}).strict().refine(policy => !policy.connectionModes.includes('direct') || policy.authTypes.some(type => type !== 'none'),
-  'Direct connections require at least one authentication method with credentials')
-  .describe('Allowed routes and endpoint authentication methods. All are included by default. No credentials requires an approved customer sidecar.');
-export type EngineConnectionPolicy = z.infer<typeof EngineConnectionPolicySchema>;
-
-export const ALL_ENGINE_CONNECTIONS: EngineConnectionPolicy = {
-  connectionModes: ['direct', 'customer_sidecar'],
-  authTypes: ['basic', 'bearer', 'oauth2-client-credentials', 'none'],
-};
+export { ALL_ENGINE_CONNECTIONS, type EngineConnectionPolicy };
+export const EngineConnectionPolicySchema = createEngineConnectionPolicySchema();
 
 export function engineConnectionAllowed(policy: EngineConnectionPolicy | null | undefined, mode: string, authType: string) {
   const { connectionModes, authTypes } = policy ?? ALL_ENGINE_CONNECTIONS;
@@ -29,11 +17,12 @@ export function needsCredentiallessSidecar(policy: EngineConnectionPolicy | null
   return policy?.authTypes.length === 1 && policy.authTypes[0] === 'none';
 }
 
-export const EngineOnboardingModeSchema = z.enum(['manual_allowed', 'external_only', 'hybrid', 'explicit_permission'])
-  .describe('Manual and hybrid modes allow users to register their own engines. explicit_permission requires platform:engine:create. external_only blocks manual registration. Configuration bundles and the external registration API retain their own source-owned paths.');
+export const EngineOnboardingModeSchema = z.enum(['manual_allowed', 'external_only', 'hybrid', 'self_service', 'hybrid_self_service'])
+  .describe('self_service and hybrid_self_service allow dedicated direct connections. manual_allowed and hybrid require platform:engine:create. external_only blocks manual registration. Configuration bundles and the external registration API retain their own source-owned paths.');
 
-export function allowsOwnEngineRegistration(mode: string | null | undefined): boolean {
-  return mode === 'manual_allowed' || mode === 'hybrid';
+export function allowsOwnEngineRegistration(mode: string | null | undefined, policy?: EngineConnectionPolicy | null): boolean {
+  return (mode === 'self_service' || mode === 'hybrid_self_service')
+    && (!policy || policy.connectionModes.includes('direct'));
 }
 export const ProjectEngineTargetPolicyModeSchema = z.enum(['manual_allowed', 'external_only', 'hybrid'])
   .describe('Controls manual project-to-engine deployment-target changes independently from project creation and engine access.');

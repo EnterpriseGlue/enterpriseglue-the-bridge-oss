@@ -128,7 +128,7 @@ export function evaluateActionSnapshot(
 
   const restriction = availability?.restrictions[actionId];
   const hasExplicitAvailabilityDecision = Boolean(
-    availability && (availability.allowedActions.includes(actionId) || restriction),
+    availability && (actionId === 'engine.inventory.create' || availability.allowedActions.includes(actionId) || restriction),
   );
   // Runtime-enforced actions are deliberately omitted from the coarse
   // frontend availability snapshot. Only treat availability as authoritative

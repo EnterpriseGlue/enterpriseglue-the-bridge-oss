@@ -130,7 +130,7 @@ describe('platform settings runtime authorization contracts', () => {
 
     expect(schemas?.AccessAuthorityMode?.enum).toEqual(['manual', 'transition_to_sso', 'sso_managed']);
     expect(schemas?.AccessGovernanceOwnershipMode?.enum).toEqual(['manual', 'config_locked', 'config_warn']);
-    expect(schemas?.EngineOnboardingMode?.enum).toEqual(['manual_allowed', 'external_only', 'hybrid', 'explicit_permission']);
+    expect(schemas?.EngineOnboardingMode?.enum).toEqual(['manual_allowed', 'external_only', 'hybrid', 'self_service', 'hybrid_self_service']);
     expect(schemas?.ProjectEngineTargetPolicyMode?.enum).toEqual(['manual_allowed', 'external_only', 'hybrid']);
     expect(schemas?.PlatformSettings?.properties?.localPasswordLoginMode?.enum).toEqual(['auto', 'enabled', 'disabled']);
     expect(schemas?.PlatformSettings?.properties?.ssoProviderSelectionMode?.enum).toEqual(['auto_redirect_single', 'chooser', 'progressive']);

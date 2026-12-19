@@ -260,7 +260,7 @@ router.get('/api/auth/platform-settings', apiLimiter, requireAuth, async (req, r
 
     const canReadGateway = config.tenancyMode !== 'pooled' && engineOnboardingMode !== 'external_only'
       && (await evaluateResolvedAuthzAction({
-        actionId: 'engine.inventory.create',
+        actionId: 'platform.external-engine-systems.manage', request: req,
         userId: req.user!.userId,
         tenantId: req.tenant?.tenantId,
         resource: { type: 'platform', id: null },

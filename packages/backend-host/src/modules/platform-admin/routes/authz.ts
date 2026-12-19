@@ -19,7 +19,7 @@ import {
 } from '@enterpriseglue/shared/authz/tenant-scope.js';
 import { isPermissionCompatibleWithResourceType } from '@enterpriseglue/shared/authz/permission-actions.js';
 import { requireAuth, requireCloudAccountOrTenantAuth } from '@enterpriseglue/shared/middleware/auth.js';
-import { requireAction } from '@enterpriseglue/shared/middleware/requireAction.js';
+import { evaluateResolvedAuthzAction, requireAction } from '@enterpriseglue/shared/middleware/requireAction.js';
 import { requireApiClientAction } from '@enterpriseglue/shared/middleware/apiClientAuth.js';
 import { validateBody, validateParams, validateQuery } from '@enterpriseglue/shared/middleware/validate.js';
 import { asyncHandler, Errors } from '@enterpriseglue/shared/middleware/errorHandler.js';
@@ -257,7 +257,17 @@ router.get('/api/authz/me/permissions', apiLimiter, requireCloudAccountOrTenantA
         return { snapshot, engines };
       });
     const [{ snapshot, engines }, settings] = await Promise.all([snapshotWithEngines, platformSettingsService.get()]);
-    const availability = calculateCurrentUserActionAvailability(snapshot, settings, engines);
+    const denied = async (actionId: string) => !(await evaluateResolvedAuthzAction({
+      actionId, request: req, userId: req.user!.userId, tenantId, resource: { type: 'platform' },
+    })).allowed;
+    const [registrationDenied, gatewayRegistrationDenied] = await Promise.all([
+      snapshot.platform.some(p => p === 'platform:engine:create' || p === 'platform:engine:create-own')
+        && denied('engine.inventory.create'),
+      snapshot.platform.includes('platform:engine-registration:manage') && denied('platform.external-engine-systems.manage'),
+    ]);
+    const availability = calculateCurrentUserActionAvailability(snapshot, {
+      ...settings, registrationDenied, gatewayRegistrationDenied,
+    }, engines);
     const projectAvailability = new Map(availability.projects.map((item) => [item.resourceId, item.actionAvailability]));
     const engineAvailability = new Map(availability.engines.map((item) => [item.resourceId, item.actionAvailability]));
     // Runtime-resource visibility is resolved server-side per request. Keep

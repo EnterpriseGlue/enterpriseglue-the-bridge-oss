@@ -93,20 +93,28 @@ resource-scoped responsibilities.
 ### Manual engine registration
 
 The Platform User system role includes `platform:engine:create-own`. For
-`engine.inventory.create`, the server accepts this grant in `manual_allowed`
-(the default) and `hybrid` modes. Registration creates a dedicated engine in
+`engine.inventory.create`, this grant permits direct registration in
+`self_service` and `hybrid_self_service` modes. Only bootstrap of an empty
+database selects `self_service`. Schema repair, upgrades and recovery do
+not enable it. Registration creates a dedicated engine in
 the request tenant and atomically assigns its owner role to the caller.
 Pooled requests require an active tenant. Self-hosted requests can use the
 implicit default tenant. The grant supplies no engine inventory, runtime,
 classification report or registry management permissions.
 
-The platform setting `engineOnboardingMode` and the configuration bundle's
-`engineRegistrationPolicy` also accept `explicit_permission`. In this mode
-manual creation requires the full `platform:engine:create` grant.
-`external_only` blocks manual creation even with the full grant. Changing
-registration policy preserves existing ownership and scoped assignments.
-The browser uses the server action decision for registration. The write
-route checks current permissions and policy on each request.
+The platform setting `engineOnboardingMode` and the bundle field
+`governance.engineRegistrationPolicy` retain the previous meanings of
+`manual_allowed` and `hybrid`. Both require `platform:engine:create`,
+whether assigned directly or through a group. `external_only` blocks
+manual creation even with the full grant. Registration changes preserve
+ownership and scoped assignments. SSO membership authority is independent.
+
+The browser uses the server action decision for registration. An admitted
+user with project creation permission can work in Starbase independently.
+A registration grant alone does not enable runtime widgets. The write route
+checks current permissions and policy on each request. A new manual gateway
+target also requires registry administration. A successful connection test
+does not authorize a registration or transfer an existing owner.
 
 ## Decision order
 

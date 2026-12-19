@@ -2287,6 +2287,53 @@
   color: var(--cds-text-secondary);
 }
 
+.eg-dashboard-page--projects :is(.eg-dashboard-kpi-grid, .eg-dashboard-chart-grid) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
+  gap: var(--spacing-5);
+  margin: 0;
+  inline-size: 100%;
+}
+
+.eg-dashboard-page--projects :is(.eg-dashboard-kpi-grid, .eg-dashboard-chart-grid) > .cds--css-grid-column {
+  grid-column: auto;
+  margin: 0;
+}
+
+.eg-dashboard-projects h2 {
+  font-size: var(--cds-heading-03-font-size, 1.25rem);
+  margin-block-end: var(--spacing-4);
+}
+
+.eg-dashboard-projects > button:not(.cds--btn) {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-4);
+  padding: var(--spacing-5) 0;
+  inline-size: 100%;
+  background: transparent;
+  border: 0;
+  border-block-start: 1px solid var(--cds-border-subtle);
+  color: var(--cds-link-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.eg-dashboard-projects button span {
+  overflow-wrap: anywhere;
+}
+
+.eg-dashboard-projects button:hover span {
+  text-decoration: underline;
+}
+
+.eg-dashboard-projects small {
+  margin-inline-start: auto;
+  color: var(--cds-text-secondary);
+  white-space: nowrap;
+}
+
 .eg-dashboard-kpi-grid,
 .eg-dashboard-chart-grid {
   inline-size: calc(100% + 2rem);

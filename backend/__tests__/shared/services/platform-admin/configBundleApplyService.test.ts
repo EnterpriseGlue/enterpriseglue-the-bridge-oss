@@ -1191,6 +1191,42 @@ describe('configBundleApplyService', () => {
     })).resolves.toMatchObject({ updated: expect.any(Number) });
   });
 
+  it.each(['external_only', 'hybrid', 'self_service'])('preserves %s when an older bundle omits registration policy', async (engineOnboardingMode) => {
+    const fixture = setupDataSource();
+    const { platformSettingsRepo } = fixture;
+    await platformSettingsRepo.insert({
+      id: 'default', updatedAt: 100, updatedById: 'admin-1',
+      engineAccessAuthority: 'manual', projectAccessAuthority: 'manual',
+      engineOnboardingMode, projectEngineTargetMode: 'manual_allowed',
+      engineRuntimeAuthorizationMode: 'enterpriseglue_authoritative',
+      accessGovernanceSourceRef: null, accessGovernanceOwnershipMode: 'manual',
+      accessGovernanceSourceHash: null, accessGovernanceLastAppliedAt: null, accessGovernanceDriftStatus: null,
+    });
+    const governedBundle = {
+      ...bundle,
+      apiVersion: 'enterpriseglue.ai/v1beta1',
+      governance: {
+        engineMembershipAuthority: 'manual', projectMembershipAuthority: 'manual',
+        projectEngineTargetPolicy: 'manual_allowed',
+        runtimeAuthorizationAuthority: 'enterpriseglue_authoritative',
+        governanceSettingsOwnership: 'config_locked',
+      },
+    };
+    const preview = configBundlePreviewService.preview({ bundle: governedBundle, files });
+    const acknowledgement = 'config.ownership_adoption:platform_settings:access-governance';
+
+    const explicit = configBundlePreviewService.preview({
+      bundle: { ...governedBundle, governance: { ...governedBundle.governance, engineRegistrationPolicy: 'manual_allowed' } }, files,
+    });
+    expect(explicit.valid).toBe(true);
+    expect(preview.canonicalHash).not.toBe(explicit.canonicalHash);
+    await expect(configBundleApplyService.apply({
+      bundle: governedBundle, files, expectedPreviewHash: preview.canonicalHash!,
+      acknowledgements: [acknowledgement], tenantId: 'tenant-a', actorId: 'admin-2',
+    })).resolves.toMatchObject({ updated: expect.any(Number) });
+    expect(fixture.platformSettingsRow.engineOnboardingMode).toBe(engineOnboardingMode);
+  });
+
   it('rejects a credentialless sidecar apply when platform policy is disabled', async () => {
     const engineBundle = { ...bundle, imports: ['./engines.json'] };
     const engineFiles = {

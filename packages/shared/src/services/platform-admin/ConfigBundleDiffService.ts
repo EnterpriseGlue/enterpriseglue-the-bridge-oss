@@ -36,7 +36,7 @@ import { ExternalEngineSystem } from '@enterpriseglue/shared/infrastructure/pers
 import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
 import { AuthzGroupMembership } from '@enterpriseglue/shared/infrastructure/persistence/entities/AuthzGroupMembership.js';
 import { canonicalRoleAssignmentKey } from '@enterpriseglue/shared/authz/role-assignment-identity.js';
-import { configBundlePreviewService, type ConfigBundlePolicyContext, type ConfigBundlePreviewInput } from './ConfigBundlePreviewService.js';
+import { configBundlePreviewService, hasExplicitEngineRegistrationPolicy, type ConfigBundlePolicyContext, type ConfigBundlePreviewInput } from './ConfigBundlePreviewService.js';
 import { matchRuntimeResourceSetSelector, type RuntimeResourceSetSelector } from './RuntimeResourceInventoryService.js';
 import { EnginePermissions, SystemRoleDefinitions } from './permissions.js';
 import { identityEntitlementMappingService } from './IdentityEntitlementMappingService.js';
@@ -503,7 +503,7 @@ class ConfigBundleDiffService {
       && !platformSettings!.accessGovernanceSourceRef
       && platformSettings!.engineAccessAuthority === 'manual'
       && platformSettings!.projectAccessAuthority === 'manual'
-      && platformSettings!.engineOnboardingMode === 'manual_allowed'
+      && ['manual_allowed', 'self_service'].includes(platformSettings!.engineOnboardingMode)
       && platformSettings!.projectEngineTargetMode === 'manual_allowed'
       && platformSettings!.engineRuntimeAuthorizationMode === 'enterpriseglue_authoritative';
     if (explicitGovernanceSettings && !platformSettings) {
@@ -524,7 +524,7 @@ class ConfigBundleDiffService {
     } else if (explicitGovernanceSettings && (
       platformSettings!.engineAccessAuthority !== desiredSettings.engineAccessAuthority
       || platformSettings!.projectAccessAuthority !== desiredSettings.projectAccessAuthority
-      || platformSettings!.engineOnboardingMode !== desiredSettings.engineOnboardingMode
+      || (hasExplicitEngineRegistrationPolicy(input.bundle) && platformSettings!.engineOnboardingMode !== desiredSettings.engineOnboardingMode)
       || platformSettings!.projectEngineTargetMode !== desiredSettings.projectEngineTargetMode
       || platformSettings!.engineRuntimeAuthorizationMode !== desiredSettings.engineRuntimeAuthorizationMode
       || platformSettings!.accessGovernanceSourceRef !== sourceRef

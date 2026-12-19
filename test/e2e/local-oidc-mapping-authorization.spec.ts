@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { restrictFixtureRegistration } from './utils/restricted-engine-registration';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { getE2EFineGrainedFixture, getE2ESeedData } from './utils/credentials';
@@ -287,6 +288,7 @@ test.describe('Local OIDC mapping authorization rehearsal', () => {
     const adminContext = await browser.newContext({ ignoreHTTPSErrors: true, baseURL: baseUrl });
     const operatorContext = await browser.newContext({ ignoreHTTPSErrors: true, baseURL: baseUrl });
     const admin = await adminContext.newPage();
+    let restoreRegistration: (() => Promise<void>) | undefined;
     const createdEngines: Engine[] = [];
     const createdGroupIds: string[] = [];
     const createdAssignmentIds: string[] = [];
@@ -296,6 +298,7 @@ test.describe('Local OIDC mapping authorization rehearsal', () => {
     try {
       await loginLocalAdministrator(admin);
       await configureRehearsalSsoProxy(admin);
+      restoreRegistration = await restrictFixtureRegistration(admin);
       const csrf = await csrfToken(admin);
       const allowedEngine = await createEngine(admin, csrf, 'OIDC scoped-access test engine');
       const siblingEngine = await createEngine(admin, csrf, 'OIDC sibling test engine');
@@ -504,6 +507,7 @@ test.describe('Local OIDC mapping authorization rehearsal', () => {
       for (const engine of createdEngines) {
         if (csrf) await requestJson(admin, `/engines-api/engines/${engine.id}`, { method: 'DELETE', csrf }).catch(() => undefined);
       }
+      await restoreRegistration?.();
       await elevatedOperatorContext?.close();
       await recoveredOperatorContext?.close();
       await operatorContext.close();
