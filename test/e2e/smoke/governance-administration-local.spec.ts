@@ -342,8 +342,9 @@ test.describe.serial('Governance administration with the real local API', () => 
     const enginesKpi = page.locator('.eg-dashboard-kpi').filter({ hasText: 'Engines' });
     await expect(allProjects).toBeVisible();
     await expect(page.getByRole('heading', { name: 'My projects' })).toBeVisible();
+    const projectRow = page.getByRole('button', { name: project.name + ' 0 files' });
     const expectDashboardReady = async () => {
-      await expect(page.getByRole('button', { name: project.name + ' 0 files' })).toBeVisible();
+      await expect(projectRow).toBeVisible();
       await expect(enginesKpi).toBeVisible();
       await expect(page.getByRole('button', { name: /Running now/ })).toBeVisible();
       const overview = page.getByRole('region', { name: 'Engine overview' });
@@ -351,6 +352,20 @@ test.describe.serial('Governance administration with the real local API', () => 
     };
     await expectDashboardReady();
     await captureManualScreenshot(page, '261-dashboard-real-populated-desktop.jpg');
+
+    const contents = page.waitForResponse(response =>
+      new URL(response.url()).pathname.endsWith('/starbase-api/projects/' + project.id + '/contents'));
+    const connection = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname.endsWith('/git-api/project-connection') && url.searchParams.get('projectId') === project.id;
+    });
+    await projectRow.click();
+    await expect(page).toHaveURL(url => url.pathname === '/t/default/starbase/project/' + project.id);
+    expect((await contents).ok()).toBe(true);
+    expect((await connection).ok()).toBe(true);
+    await expect(page.getByText(project.name, { exact: true }).first()).toBeVisible();
+    await page.goBack();
+    await expectDashboardReady();
 
     await allProjects.click();
     await expect(page).toHaveURL(/\/t\/default\/starbase/);

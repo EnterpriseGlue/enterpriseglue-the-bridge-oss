@@ -768,20 +768,31 @@ test.describe('Engine selector layout', () => {
         }
         await capture(page, 'modeler-resume', true);
         await page.setViewportSize({ width: 1440, height: 900 });
+        await page.route('**/git-api/project-connection?projectId=project-1', route =>
+          route.fulfill({ json: { connected: false } }));
         await page.route('**/starbase-api/projects/project-1/members', route =>
           route.fulfill({ json: { members: [], pendingInvites: [] } }));
         await page.route('**/starbase-api/projects/project-1/contents', route =>
           route.fulfill({ json: { folders: [], breadcrumb: [], files: [
             'Request intake', 'Check eligibility', 'Route request', 'Confirm service', 'Close request',
           ].map((name, index) => ({ id: 'request-' + index, type: 'bpmn', name, projectId: 'project-1',
-            createdAt: Date.now(), updatedAt: Date.now(), folderId: null })) } }));
+            createdAt: projects[1].createdAt, updatedAt: projects[1].createdAt + (index + 1) * 3600, folderId: null })) } }));
+        const projectErrors: string[] = [];
+        page.on('response', response => {
+          if (response.url().includes('project-1') && !response.ok()) {
+            projectErrors.push(response.status() + ' ' + response.url());
+          }
+        });
+        const connection = page.waitForResponse('**/git-api/project-connection?projectId=project-1');
         await projectRows.last().press('Enter');
+        expect((await connection).ok()).toBe(true);
         await expect(page).toHaveURL(/starbase\/project\/project-1$/);
         await expect(page.getByText('Request intake', { exact: true }).first()).toBeVisible();
         await capture(page, '33-project-detail');
         await home.click();
         await expect(projectRows.first()).toHaveAccessibleName('Service requests 5 files');
         await expect(resume).toBeVisible();
+        expect(projectErrors).toEqual([]);
         await capture(page, '34-project-visit');
         await resume.click();
         await expect(page.locator('[data-element-id="payment"]').first()).toBeVisible();
