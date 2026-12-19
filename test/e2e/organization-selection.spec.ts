@@ -348,6 +348,11 @@ test.describe('Cloud organization selection @organization-selection @identity-li
     await page.route('**/api/dashboard/context', route => json(route, {
       canViewActiveUsers: false, canViewProcessData: true, canViewMetrics: true, runtimeScopedEngineIds: [],
     }))
+    await page.route('**/starbase-api/projects', route => json(route, [
+      { id: 'a', name: 'Invoice processing', filesCount: 2, createdAt: 3 },
+      { id: 'b', name: 'Shipping', filesCount: 1, createdAt: 2 },
+      { id: 'c', name: 'Returns', filesCount: 1, createdAt: 1 },
+    ]))
     await page.route('**/api/dashboard/stats', async route => {
       statsRequest.resolve()
       await releaseStats.promise
@@ -377,12 +382,14 @@ test.describe('Cloud organization selection @organization-selection @identity-li
       releaseCapabilities.resolve()
       await pluginRequest.promise
       await expect(dashboard(page)).toBeVisible()
-      await expect(card('Projects')).toHaveAttribute('aria-busy', 'true')
+      await expect(page.getByLabel('Loading projects')).toHaveAttribute('aria-busy', 'true')
       await expect(card('Engines')).toHaveAttribute('aria-busy', 'true')
 
       releaseStats.resolve()
-      await expect(card('Projects').getByText('3', { exact: true })).toBeVisible()
-      await expect(page.getByText('File types · 4 files')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'View all projects (3)' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Invoice processing 2 files' })).toBeVisible()
+      await expect(page.locator('.eg-project-row')).toHaveCount(3)
+      await expect(page.getByLabel('Loading projects')).toHaveCount(0)
       await expect(card('Engines')).toHaveAttribute('aria-busy', 'true')
       await expect(page.getByLabel('Loading engine activity')).toHaveAttribute('aria-busy', 'true')
 

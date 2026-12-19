@@ -256,22 +256,27 @@ describe('Dashboard', () => {
     expect(screen.queryByText('Projects shared with you will appear here.')).not.toBeInTheDocument();
   });
 
-  it('shows the file structure section when files exist', async () => {
-    mockDashboardApi({
-      totalFiles: 3,
-      fileTypes: { bpmn: 2, dmn: 1, form: 0 },
+  it('lists up to three projects with available counts and one link to the full list', async () => {
+    const projects = [
+      { id: 'old', name: 'Archived orders', createdAt: 1, filesCount: 2 },
+      { id: 'new', name: 'Order fulfillment', createdAt: 4, filesCount: 1 },
+      { id: 'empty', name: 'Service requests', createdAt: 3, filesCount: 0 },
+      { id: 'unknown', name: 'Invoices', createdAt: 2 },
+    ];
+    (apiClient.get as Mock).mockImplementation(async (url: string) => {
+      if (url === '/api/dashboard/context') return {};
+      if (url === '/api/dashboard/stats') return { totalProjects: 4, totalFiles: 3, fileTypes: { bpmn: 2, dmn: 1, form: 0 } };
+      if (url === '/starbase-api/projects') return projects;
+      return [];
     });
-
     renderDashboard();
-
-    const details = await screen.findByText('File types · 3 files');
-    expect(details.closest('details')).not.toHaveAttribute('open');
-    details.click();
-    expect(screen.getByText('File Structure')).toBeVisible();
-
-    expect(screen.getAllByText('BPMN')).toHaveLength(2);
-    expect(screen.getAllByText('DMN')).toHaveLength(2);
-    expect(screen.getByText('Total: 3 files')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Order fulfillment 1 file' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Service requests 0 files' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Invoices' })).toBeVisible();
+    expect(screen.queryByText('Archived orders')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View all projects (4)' })).toBeVisible();
+    expect(screen.queryByText(/File types|File Structure|Last opened|Your Starbase projects and files/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Continue working')).not.toBeInTheDocument();
   });
 
   it('shows active users from scoped platform permission even when legacy context is false', async () => {

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { CurrentUserPermissions, User } from '@src/shared/types/auth'
-import { elapsed, readableEngine, recordFile, selectionLabel, selectionStorageKey, workRefs, workScope } from '@src/features/dashboard/workHistory'
+import { elapsed, readableEngine, recentProjects, recordFile, recordProject, selectionLabel, selectionStorageKey, workRefs, workScope } from '@src/features/dashboard/workHistory'
 import { advanceBrowserSessionRevision } from '@src/utils/browserSession'
 
 const user = { id: 'member', session: { tenant: { id: 'org', slug: 'west' } } } as User
@@ -30,14 +30,35 @@ describe('Workspace continuation', () => {
     expect(workRefs(scope())).toEqual([])
   })
 
+  it('ranks visits to projects and files before new projects without trusting stored metadata', () => {
+    const projects = ['a', 'b', 'c', 'd'].map((id, createdAt) => ({ id, createdAt }))
+    const order = () => recentProjects(scope(), projects).map(p => p.id)
+    expect(order()).toEqual(['d', 'c', 'b'])
+    recordProject(scope(), 'a')
+    recordFile(scope(), 'model', 'b')
+    recordProject(scope(), 'a')
+    recordProject(scope(), '..')
+    expect(order()).toEqual(['a', 'b', 'd'])
+    recordProject(scope(), 'revoked')
+    expect(order()).toEqual(['a', 'b', 'd'])
+    expect(recentProjects(scope(), projects.slice(1)).map(p => p.id)).toEqual(['b', 'd', 'c'])
+    expect(recentProjects(null, projects).map(p => p.id)).toEqual(['d', 'c', 'b'])
+    expect(projects.map(p => p.id)).toEqual(['a', 'b', 'c', 'd'])
+    sessionStorage.setItem('eg:projects:' + scope(), '{')
+    expect(order()).toEqual(['d', 'c', 'b'])
+  })
+
   it('separates users, organizations, permission revisions and sessions', () => {
     recordFile(scope(), 'a', 'project')
     expect(workScope(user, permissions, '/t/east/')).toBeNull()
     expect(workScope(user, { ...permissions, userId: 'other' }, '/t/west/')).toBeNull()
     expect(workScope(user, { ...permissions, tenantId: 'other' }, '/t/west/')).toBeNull()
     expect(workRefs(workScope(user, { ...permissions, authorizationVersion: 'v2' }, '/t/west/'))).toEqual([])
+    const projects = [{ id: 'project', createdAt: 1 }, { id: 'new', createdAt: 2 }]
+    expect(recentProjects(scope(), projects)[0].id).toBe('project')
     advanceBrowserSessionRevision()
     expect(workRefs(scope())).toEqual([])
+    expect(recentProjects(scope(), projects)[0].id).toBe('new')
   })
 
   it('shares history across the single-tenant root and its default alias only', () => {

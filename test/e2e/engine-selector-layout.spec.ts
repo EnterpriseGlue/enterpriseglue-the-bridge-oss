@@ -457,7 +457,13 @@ test.describe('Engine selector layout', () => {
         if (/\/(engines-api|mission-control-api|engine-access|engine-deployments)\b/.test(path)) engineRequests.push(path);
       });
       await page.goto('/');
-      await expect(page.getByText('File types · 12 files')).toBeVisible();
+      const projectRows = page.locator('.eg-project-row');
+      await expect(page.getByRole('heading', { name: 'My projects' })).toBeVisible();
+      await expect(projectRows).toHaveCount(2);
+      await expect(projectRows.first()).toHaveAccessibleName('Order fulfillment 7 files');
+      await expect(projectRows.last()).toHaveAccessibleName('Service requests 5 files');
+      await expect(page.getByText(/File types ·|File Structure|Last opened|Your Starbase projects and files/)).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Continue working' })).toHaveCount(0);
       await expect(page.getByText('Saved for later')).toHaveCount(0);
       await expect(page.getByRole('button', { name: /Order fulfillment/ })).toBeVisible();
       await expect(page.getByRole('button', { name: /add engine/i })).toHaveCount(0);
@@ -631,12 +637,22 @@ test.describe('Engine selector layout', () => {
         await expect(resume).toContainText('Changed since deployment v12 · Order processing');
         await expect(page.getByRole('button', { name: /^Order intake/ })).toHaveCount(1);
         await expect(page.getByRole('button', { name: /Compare/ })).toHaveCount(0);
+        await expect(page.locator('.eg-project-panel')).toContainText('Continue working');
+        await expect(page.locator('.eg-project-panel')).toContainText('My projects');
+        await expect(projectRows).toHaveCount(2);
+        await expect(resume).toContainText('Order fulfillment · BPMN · Verify payment');
+        await expect(page.locator('.eg-recent-file').last()).toContainText('Order fulfillment · DMN · Rule 3');
+        const [left, right] = await page.locator('.eg-work-grid > .eg-work-panel').evaluateAll(panels =>
+          panels.map(panel => panel.getBoundingClientRect()));
+        expect(left.right).toBeLessThan(right.left);
+        expect(left.height).toBe(right.height);
         await capture(page, '10-continue-working');
         expect([...new Set(periods)]).toEqual([7]);
         const metrics = page.getByRole('region', { name: 'Engine overview' });
         await expect(metrics).toBeVisible();
         await page.setViewportSize({ width: 390, height: 844 });
         await expect(page.getByRole('button', { name: 'Logout' })).toBeInViewport({ ratio: 1 });
+        await expect(projectRows.last()).toBeInViewport({ ratio: 1 });
         await capture(page, 'operator-dashboard', true);
         await page.setViewportSize({ width: 1440, height: 900 });
         await metrics.evaluate(node => node.scrollIntoView({ block: 'center' }));
@@ -707,6 +723,7 @@ test.describe('Engine selector layout', () => {
         await expect(page.getByRole('region', { name: 'Engine overview' })).toHaveCount(0);
         await expect(page.locator('body')).not.toContainText(/engine|mission control|time period|instances/i);
         await expect(page.getByRole('button', { name: /Order fulfillment/ })).toBeVisible();
+        await expect(page.locator('.eg-work-grid > .eg-work-panel')).toHaveCount(1);
         await capture(page, '01-modeler-dashboard');
         await expect(page.getByRole('button', { name: /Quick switch/ })).toHaveCount(0);
         const navigation = page.getByRole('navigation', { name: 'Main navigation' });
@@ -732,9 +749,47 @@ test.describe('Engine selector layout', () => {
         await page.goto('/starbase/editor/intake');
         await expect(page.locator('[data-element-id="payment"]').first()).toBeVisible();
         await home.click();
-        await expect(page.getByRole('button', { name: /Order intake.*Resume/ })).toBeVisible();
+        const resume = page.getByRole('button', { name: /Order intake.*Order fulfillment.*BPMN.*Resume/ });
+        await expect(resume).toBeVisible();
         await expect(page.locator('body')).not.toContainText(/engine|mission control|deployment/i);
+        await expect(projectRows).toHaveCount(2);
+        const [filesPanel, projectsPanel] = await page.locator('.eg-work-grid > .eg-work-panel').evaluateAll(panels =>
+          panels.map(panel => panel.getBoundingClientRect()));
+        expect(filesPanel.right).toBeLessThan(projectsPanel.left);
+        expect(filesPanel.height).toBe(projectsPanel.height);
         await capture(page, '13-modeler-resume');
+        for (const [width, height] of [[720, 450], [390, 844]]) {
+          await page.setViewportSize({ width, height });
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+          const [files, list] = await page.locator('.eg-work-grid > .eg-work-panel').evaluateAll(panels =>
+            panels.map(panel => panel.getBoundingClientRect()));
+          expect(files.bottom).toBeLessThan(list.top);
+          await expect(projectRows.last()).toBeInViewport({ ratio: 1 });
+        }
+        await capture(page, 'modeler-resume', true);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.route('**/starbase-api/projects/project-1/members', route =>
+          route.fulfill({ json: { members: [], pendingInvites: [] } }));
+        await page.route('**/starbase-api/projects/project-1/contents', route =>
+          route.fulfill({ json: { folders: [], breadcrumb: [], files: [
+            'Request intake', 'Check eligibility', 'Route request', 'Confirm service', 'Close request',
+          ].map((name, index) => ({ id: 'request-' + index, type: 'bpmn', name, projectId: 'project-1',
+            createdAt: Date.now(), updatedAt: Date.now(), folderId: null })) } }));
+        await projectRows.last().press('Enter');
+        await expect(page).toHaveURL(/starbase\/project\/project-1$/);
+        await expect(page.getByText('Request intake', { exact: true }).first()).toBeVisible();
+        await capture(page, '33-project-detail');
+        await home.click();
+        await expect(projectRows.first()).toHaveAccessibleName('Service requests 5 files');
+        await expect(resume).toBeVisible();
+        await capture(page, '34-project-visit');
+        await resume.click();
+        await expect(page.locator('[data-element-id="payment"]').first()).toBeVisible();
+        await expect(page.getByText('Linked to deployed process', { exact: true })).toHaveCount(0);
+        await capture(page, '35-modeler-editor');
+        await home.click();
+        await expect(projectRows.first()).toHaveAccessibleName('Order fulfillment 7 files');
+        await expect(page.locator('body')).not.toContainText(/engine|mission control|deployment/i);
         expect(engineRequests).toEqual([]);
       }
     });

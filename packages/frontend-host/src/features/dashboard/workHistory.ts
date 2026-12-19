@@ -40,8 +40,34 @@ export function workRefs(scope: string | null): WorkRef[] {
   } catch { return [] }
 }
 
+// Only routing IDs are stored. Rank the current project response, never a cached project name.
+function projectVisits(scope: string | null): string[] {
+  if (!scope) return []
+  try {
+    const ids = JSON.parse(sessionStorage.getItem('eg:projects:' + scope) ?? '[]')
+    return Array.isArray(ids) ? ids.filter(validId).slice(0, 3) : []
+  } catch { return [] }
+}
+
+export function recordProject(scope: string | null, id: string) {
+  if (!scope || !validId(id)) return
+  const visits = [id, ...projectVisits(scope).filter(previous => previous !== id)].slice(0, 3)
+  try { sessionStorage.setItem('eg:projects:' + scope, JSON.stringify(visits)) } catch { /* browser storage disabled */ }
+}
+
+export function recentProjects<T extends { id: string; createdAt: number }>(scope: string | null, projects: T[]) {
+  const visits = projectVisits(scope)
+  const rank = (id: string) => {
+    const index = visits.indexOf(id)
+    return index < 0 ? visits.length : index
+  }
+  return projects.filter(project => validId(project.id))
+    .sort((a, b) => rank(a.id) - rank(b.id) || b.createdAt - a.createdAt).slice(0, 3)
+}
+
 export function recordFile(scope: string | null, id: string, projectId: string) {
   if (!scope || !validId(id) || !validId(projectId)) return
+  recordProject(scope, projectId)
   const next = [{ id, projectId, opened: Date.now() }, ...workRefs(scope).filter(f => id !== f.id)].slice(0, 3)
   try { sessionStorage.setItem('eg:recent:' + scope, JSON.stringify(next)) } catch { /* browser storage disabled */ }
 }

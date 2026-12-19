@@ -338,18 +338,27 @@ test.describe.serial('Governance administration with the real local API', () => 
 
     await page.goto('/t/default');
     await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
-    const projectsKpi = page.locator('.eg-dashboard-kpi').filter({ hasText: 'Projects' });
+    const allProjects = page.getByRole('button', { name: /View all projects \([\d,]+\)/ });
     const enginesKpi = page.locator('.eg-dashboard-kpi').filter({ hasText: 'Engines' });
-    await expect(projectsKpi).toBeVisible();
-    await expect(enginesKpi).toBeVisible();
+    await expect(allProjects).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'My projects' })).toBeVisible();
+    const expectDashboardReady = async () => {
+      await expect(page.getByRole('button', { name: project.name + ' 0 files' })).toBeVisible();
+      await expect(enginesKpi).toBeVisible();
+      await expect(page.getByRole('button', { name: /Running now/ })).toBeVisible();
+      const overview = page.getByRole('region', { name: 'Engine overview' });
+      await expect(overview.getByText(/Instances started|No processes started in this period/).first()).toBeVisible();
+    };
+    await expectDashboardReady();
     await captureManualScreenshot(page, '261-dashboard-real-populated-desktop.jpg');
 
-    await projectsKpi.click();
+    await allProjects.click();
     await expect(page).toHaveURL(/\/t\/default\/starbase/);
     await page.goBack();
     await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(() => window.scrollTo(0, 0));
+    await expectDashboardReady();
     const mobileControls = await page.locator('.eg-dashboard-controls').boundingBox();
     await expect(page.getByText('Showing the processes you can access', { exact: true })).toHaveCount(0);
     const mobileKpiTiles = page.locator('.eg-dashboard-tile');
@@ -406,9 +415,9 @@ test.describe.serial('Governance administration with the real local API', () => 
     const [noticeBox, controlsBox] = await Promise.all([notice.boundingBox(), controls.boundingBox()]);
     expect(Math.abs(noticeBox!.x - controlsBox!.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(noticeBox!.width - controlsBox!.width)).toBeLessThanOrEqual(1);
-    await captureManualScreenshot(page, 'dashboard-scoped-process-access-mobile.jpg', { stabilize: false });
     const counter = controls.locator('.eg-work-status');
     await expect(counter).toBeVisible();
+    await captureManualScreenshot(page, 'dashboard-scoped-process-access-mobile.jpg', { stabilize: false });
     const groups = await responseJson<{ items: { process: string }[] }>(
       await page.request.get('/mission-control-api/incident-groups', {
         params: { engineId: fixture.runtimeScopedEngineId, maxResults: 3 },

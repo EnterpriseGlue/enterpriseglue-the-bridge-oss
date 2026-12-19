@@ -179,11 +179,15 @@ The average uses valid durations from the 100 most recently started
 completed instances. Missing or partial measurements are identified.
 The live incident and running totals remain independent of the start window.
 
-The browser keeps the three most recent file references in tab storage,
-scoped to the signed-in account, tenant, route and authorization revision.
-It resolves names and file content through the existing authorized file
-endpoint. Editor selections and viewports use the same scope. The instance
-and file routes authorize each read independently.
+The browser keeps up to three recent file references and three visited
+project IDs in tab storage, scoped to the signed-in account, tenant,
+route, session and authorization revision. Opening project contents or
+a file promotes that project. The dashboard ranks only the current
+authorized project list, using creation time for remaining places.
+Project names and counts come from the project list. The authorized
+file endpoint supplies recent file details. Editor selections and
+viewports use the same scope. The instance and file routes authorize
+each read independently.
 
 A recent file can display a change indicator for the selected engine. The
 client requires file and deployment access, a single matching deployment,

@@ -16,7 +16,7 @@
   "userImpact": [
     "Creating an engine grants ownership of that engine. Access to other engines still requires a grant.",
     "Users without engine access or registration permission see projects and files on the dashboard. Engine controls and deployment options appear only when applicable.",
-    "Resume a recent file directly in Starbase. A change indicator appears when the file differs from its verified deployment on the selected engine.",
+    "The dashboard keeps projects and their file counts visible alongside recent files. Opening a project or file moves its project up the list for this tab. Resume opens the file in Starbase. A change indicator appears when the file differs from its verified deployment on the selected engine.",
     "The dashboard prioritizes up to three incident groups. Totals open all matches in Processes. A row opens the affected activity or a single verified instance.",
     "The engine overview shows starts, process states, average duration and success rate for 7, 30 or 90 days. Chart links retain the selected window."
   ],

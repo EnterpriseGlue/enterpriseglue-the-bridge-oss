@@ -34,6 +34,7 @@ import ConfirmDeleteModal from '../../shared/components/ConfirmDeleteModal'
 import { useModal } from '../../../shared/hooks/useModal'
 import { ErrorState } from '../../shared/components'
 import { ProjectAccessError, isProjectAccessError } from '../components/ProjectAccessError'
+import { recordProject, workScope } from '../../dashboard/workHistory'
 import { useProjectActionFence } from '../hooks/useProjectActionFence'
 import { useProjectUpload } from '../hooks/useProjectUpload'
 import { UpdateFileMetadataResponseSchema } from '@enterpriseglue/shared/schemas/starbase/file.js'
@@ -242,7 +243,7 @@ export function formatProjectInheritedRoleAssignmentSourceLineage(
 
 export default function ProjectDetail() {
   const { projectId } = useParams()
-  const location = useLocation() as { state?: { name?: string } }
+  const location = useLocation()
   const { tenantNavigate, toTenantPath, navigate } = useTenantNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const [query, setQuery] = React.useState('')
@@ -402,6 +403,11 @@ export default function ProjectDetail() {
     queryFn: () => projectsApi.getContents(projectId!, folderId),
     enabled: !!projectId,
   })
+
+  const visitScope = workScope(user, permissions, location.pathname)
+  React.useEffect(() => {
+    if (projectId && contentsQ.isSuccess && !contentsQ.isFetching) recordProject(visitScope, projectId)
+  }, [visitScope, projectId, contentsQ.isSuccess, contentsQ.isFetching])
 
   // Fetch git repository info to check if project has git connection
   const gitRepoQ = useQuery({

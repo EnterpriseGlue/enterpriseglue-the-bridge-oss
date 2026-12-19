@@ -522,7 +522,7 @@ test.describe('Carbon UX screenshot gallery', () => {
   test('captures the final Carbon administration redesign surfaces @carbon-admin-redesign', async ({ page }) => {
     const projects = ['Order fulfillment', 'Customer onboarding', 'Service requests', 'Returns',
       'Billing', 'Shipping', 'Renewals', 'Approvals'].map((name, index) => ({
-      id: 'gallery-project-' + index, name, createdAt: now - index * 86_400_000,
+      id: 'gallery-project-' + index, name, filesCount: index < 4 ? 4 : 3, createdAt: now - index * 86_400_000,
     }));
     await installGalleryStack(page, projects.map(project => project.id));
     await page.route('**/starbase-api/projects', route => json(route, projects));
@@ -579,17 +579,23 @@ test.describe('Carbon UX screenshot gallery', () => {
 
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
-    await page.getByText('File types · 28 files').click();
-    await expect(page.getByRole('heading', { name: 'File Structure', exact: true })).toBeVisible();
+    const projectsPanel = page.locator('.eg-project-panel');
+    await expect(projectsPanel.getByRole('heading', { name: 'My projects' })).toBeVisible();
+    await expect(projectsPanel.getByRole('button', { name: 'View all projects (8)' })).toBeVisible();
+    await expect(projectsPanel.locator('.eg-project-row')).toHaveCount(3);
+    await expect(page.getByText(/File types ·|File Structure/)).toHaveCount(0);
     await captureManualScreenshot(page, '200-dashboard-carbon-grid-desktop.jpg');
-    await page.getByText('View data table', { exact: true }).first().click();
-    await page.getByRole('table', { name: 'File Structure data table', exact: true }).scrollIntoViewIfNeeded();
-    await captureManualScreenshot(page, '201-dashboard-accessible-data-desktop.jpg');
+    const firstProject = projectsPanel.getByRole('button', { name: 'Order fulfillment 4 files' });
+    await projectsPanel.getByRole('button', { name: 'View all projects (8)' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(firstProject).toBeFocused();
+    await captureManualScreenshot(page, '201-dashboard-keyboard-project-desktop.jpg');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(firstProject).toBeInViewport();
     await captureManualScreenshot(page, '202-dashboard-carbon-grid-mobile.jpg', { stabilize: false });
-    await page.getByRole('heading', { name: 'File Structure', exact: true }).scrollIntoViewIfNeeded();
-    await captureManualScreenshot(page, '203-dashboard-chart-mobile.jpg', { stabilize: false });
+    await page.getByRole('region', { name: 'Engine overview' }).scrollIntoViewIfNeeded();
+    await captureManualScreenshot(page, '203-dashboard-engine-overview-mobile.jpg', { stabilize: false });
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.route('**/api/admin/settings**', (route) => json(route, {

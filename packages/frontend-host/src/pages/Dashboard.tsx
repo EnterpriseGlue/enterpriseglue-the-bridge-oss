@@ -7,11 +7,6 @@ import {
   ClickableTile,
   InlineNotification,
   SkeletonText,
-  StructuredListBody,
-  StructuredListCell,
-  StructuredListHead,
-  StructuredListRow,
-  StructuredListWrapper,
   Tile,
 } from '@carbon/react'
 import { Add, UserAvatar, Document, FolderOpen, Chip, Activity, ArrowRight, FlowModeler, Table } from '@carbon/icons-react'
@@ -28,7 +23,7 @@ import { evaluateActionSnapshot } from '../shared/auth/guards'
 import type { ProjectOverviewProject } from '@enterpriseglue/shared/schemas/starbase/project.js'
 import { PageHeader, PageLayout, PAGE_GRADIENTS } from '../shared/components/PageLayout'
 
-import { elapsed, filePath, readableEngine, useRecentFiles, workScope } from '../features/dashboard/workHistory'
+import { elapsed, filePath, readableEngine, recentProjects, useRecentFiles, workScope } from '../features/dashboard/workHistory'
 import { getEngineEnvironmentTags } from '../features/mission-control/engines/api/engines'
 import { engineActivity, openProcesses } from '../features/dashboard/engineActivity'
 import { IncidentRows } from '../features/dashboard/IncidentRows'
@@ -37,77 +32,15 @@ import { ProcessMetricsPanel } from '../features/dashboard/ProcessMetricsPanel'
 import { DeploymentStatus } from '../features/dashboard/DeploymentStatus'
 import { withEngineContext } from '../features/mission-control/shared/engineContext'
 
-type DashboardBarTone = 'blue' | 'purple' | 'orange' | 'green' | 'red' | 'gray'
-type DashboardBarDatum = { label: string; value: number; tone: DashboardBarTone }
-
-function AccessibleBarChart({
-  id,
-  title,
-  data,
-  totalLabel,
-}: {
-  id: string
-  title: string
-  data: DashboardBarDatum[]
-  totalLabel?: string
-}) {
-  const max = Math.max(...data.map((item) => item.value), 1)
-  return (
-    <section className="eg-dashboard-chart" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{title}</h2>
-      <div className="eg-dashboard-chart__plot" role="list" aria-label={`${title} values`}>
-        {data.map((item) => {
-          const percentage = (item.value / max) * 100
-          return (
-            <div key={item.label} className="eg-dashboard-chart__row" role="listitem">
-              <div className="eg-dashboard-chart__label">
-                <span>{item.label}</span>
-                <strong>{item.value}</strong>
-              </div>
-              <div className="eg-dashboard-chart__track" aria-hidden="true">
-                <span
-                  className={`eg-dashboard-chart__bar eg-dashboard-chart__bar--${item.tone}`}
-                  style={{ '--eg-dashboard-bar-size': `${percentage}%` } as React.CSSProperties}
-                />
-              </div>
-            </div>
-          )
-        })}
-      </div>
-      {totalLabel ? <p className="eg-dashboard-chart__total">{totalLabel}</p> : null}
-      <details className="eg-dashboard-chart__data">
-        <summary>View data table</summary>
-        <StructuredListWrapper aria-label={`${title} data table`}>
-          <StructuredListHead>
-            <StructuredListRow head>
-              <StructuredListCell head>Category</StructuredListCell>
-              <StructuredListCell head>Count</StructuredListCell>
-            </StructuredListRow>
-          </StructuredListHead>
-          <StructuredListBody>
-            {data.map((item) => (
-              <StructuredListRow key={item.label}>
-                <StructuredListCell>{item.label}</StructuredListCell>
-                <StructuredListCell>{item.value}</StructuredListCell>
-              </StructuredListRow>
-            ))}
-          </StructuredListBody>
-        </StructuredListWrapper>
-      </details>
-    </section>
-  )
-}
-
-function DashboardKpi({ label, value, icon: Icon, tone = 'blue', loading = false }: {
+function DashboardKpi({ label, value, icon: Icon, loading = false }: {
   label: string
   value: React.ReactNode
   icon: React.ComponentType<{ size?: number; className?: string }>
-  tone?: DashboardBarTone
   loading?: boolean
 }) {
   return (
     <div className="eg-dashboard-kpi" aria-busy={loading}>
-      <Icon size={24} className={`eg-dashboard-kpi__icon eg-dashboard-kpi__icon--${tone}`} />
+      <Icon size={24} className="eg-dashboard-kpi__icon eg-dashboard-kpi__icon--blue" />
       <span className="eg-dashboard-kpi__label">{label}</span>
       {loading
         ? <div className="eg-dashboard-kpi__value"><SkeletonText width="3rem" /></div>
@@ -241,12 +174,12 @@ export default function Dashboard() {
   const canCreateProject = evaluateActionSnapshot(permissions, 'project.projects.create', { type: 'platform' }).allowed ||
     hasPlatformPermission(PlatformPermission.PROJECT_CREATE)
   const projectDashboard = !showEngineSummary && starbase
-  const recentProjects = useQuery({
-    queryKey: ['dashboard-projects', scope, permissions?.authorizationVersion],
+  const projectsQuery = useQuery({
+    queryKey: ['starbase', 'projects', 'dashboard', scope, work, permissions?.authorizationVersion],
     queryFn: () => fetchList<ProjectOverviewProject>('/starbase-api/projects'),
-    enabled: canViewDashboard && starbase && totalProjects > 0 && !files.length,
+    enabled: canViewDashboard && starbase && totalProjects > 0,
     staleTime: 30_000,
-    select: projects => [...projects].sort((a, b) => b.createdAt - a.createdAt).slice(0, 3),
+    select: projects => recentProjects(work, projects),
   })
   const firstProjectGuide = useQuery({
     queryKey: ['documentation', 'first-project-guide'],
@@ -277,22 +210,54 @@ export default function Dashboard() {
     return <DashboardError onRetry={() => { void contextQuery.refetch() }} />
   }
 
-  const fileTypes = statsQuery.data?.fileTypes || { bpmn: 0, dmn: 0, form: 0 }
-  const totalFiles = statsQuery.data?.totalFiles || 0
-  const hasFilesToReport = totalFiles > 0
-  const fileChartData = ([
-    { label: 'BPMN', value: fileTypes.bpmn, tone: 'blue' },
-    { label: 'DMN', value: fileTypes.dmn, tone: 'purple' },
-    { label: 'Forms', value: fileTypes.form, tone: 'orange' },
-  ] satisfies DashboardBarDatum[]).filter((item) => item.value > 0)
+  const showEngineActivity = hasRuntime && !enginesFailed && (isResolving || connectedEngines > 0)
+  const combined = showEngineSetup || showEngineActivity
+  const projectList = starbase && totalProjects > 0 && <>
+    <header>
+      <h2>My projects</h2>
+      <Button kind="ghost" size="sm" className="eg-projects-all" onClick={openProjects}
+        aria-label={`View all projects (${totalProjects.toLocaleString()})`}>View all ({totalProjects.toLocaleString()})</Button>
+    </header>
+    {projectsQuery.isLoading ? <SkeletonText paragraph lineCount={3} /> : projectsQuery.isError ? (
+      <Button kind="ghost" size="sm" onClick={() => void projectsQuery.refetch()}>Retry projects</Button>
+    ) : !projectsQuery.data?.length ? (
+      <p>No projects to show.</p>
+    ) : projectsQuery.data.map(project => (
+      <button type="button" className="eg-work-row eg-project-row" key={project.id}
+        onClick={() => safeNavigate(toTenantPath('/starbase/project/' + encodeURIComponent(project.id)), { state: { name: project.name } })}>
+        <FolderOpen size={20} aria-hidden />
+        <span>{project.name}</span>{' '}
+        {project.filesCount != null && <small>{`${project.filesCount.toLocaleString()} ${project.filesCount === 1 ? 'file' : 'files'}`}</small>}
+        <ArrowRight size={18} aria-hidden />
+      </button>
+    ))}
+  </>
+  const recentFiles = starbase && totalProjects > 0 && files.length > 0 && <>
+    <header><h2>Continue working</h2></header>
+    {files.map((file, index) => (
+      <button type="button" key={file.id} className="eg-work-row eg-recent-file"
+        onClick={() => safeNavigate(toTenantPath(filePath(file.id)), { state: { resumeWork: true } })}>
+        {file.type === 'bpmn' ? <FlowModeler size={22} aria-hidden /> : file.type === 'dmn'
+          ? <Table size={22} aria-hidden /> : <Document size={22} aria-hidden />}
+        <span>{file.name}
+          <small>{[file.projectName, file.type === 'form' ? 'Form' : file.type.toUpperCase(), file.selection, elapsed(file.opened)].filter(Boolean).join(' · ')}</small>
+          {work && canViewProcessData && currentEngine && !enginesFailed && !isResolving && (
+            <DeploymentStatus file={file} engineId={currentEngine.id} engineName={engineDisplayName(currentEngine)} scope={work} />
+          )}
+        </span>
+        <strong className={index === 0 ? 'eg-resume' : undefined}>
+          {index === 0 ? 'Resume' : 'Open'} <ArrowRight size={18} aria-hidden />
+        </strong>
+      </button>
+    ))}
+  </>
   return (
     <PageLayout padding="0" className={projectDashboard ? 'eg-dashboard-page eg-dashboard-page--projects' : 'eg-dashboard-page'}>
       <PageHeader
         icon={projectDashboard ? FolderOpen : Activity}
         title="Dashboard"
-        subtitle={projectDashboard ? 'Your Starbase projects and files' : undefined}
         actions={canCreateProject && statsQuery.isSuccess && totalProjects > 0 && (
-          <Button size="sm" kind={files.length ? 'tertiary' : 'primary'} onClick={() => openCreateProject()}>New project</Button>
+          <Button size="sm" kind="tertiary" onClick={() => openCreateProject()}>New project</Button>
         )}
         gradient={PAGE_GRADIENTS.blue}
         variant="productive"
@@ -325,7 +290,7 @@ export default function Dashboard() {
             tenantId={user?.session?.tenant.id}
             firstName={user?.firstName}
             projectCount={statsQuery.isSuccess ? totalProjects : undefined}
-            diagramCount={statsQuery.isSuccess ? fileTypes.bpmn : undefined}
+            diagramCount={statsQuery.data?.fileTypes?.bpmn}
             guideUrl={firstProjectGuide.data}
             openProjects={openProjects}
             canCreateProject={canCreateProject}
@@ -358,39 +323,17 @@ export default function Dashboard() {
             )}
           </>}
         </WorkspaceStart>}
-        {starbase && totalProjects > 0 && (
-          <Tile className="eg-work-panel">
-            <header><h2>{files.length ? 'Continue working' : 'Recent projects'}</h2>
-              {files.length > 0 && <span>Last opened</span>}
-            </header>
-            {files.length ? files.map((file, index) => (
-              <button type="button" key={file.id} className="eg-work-row"
-                onClick={() => safeNavigate(toTenantPath(filePath(file.id)), { state: { resumeWork: true } })}>
-                {file.type === 'bpmn' ? <FlowModeler size={22} aria-hidden /> : file.type === 'dmn'
-                  ? <Table size={22} aria-hidden /> : <Document size={22} aria-hidden />}
-                <span>{file.name}<small>{file.selection || file.projectName || file.type.toUpperCase()} · {elapsed(file.opened)}</small>
-                  {work && canViewProcessData && currentEngine && !enginesFailed && !isResolving && (
-                    <DeploymentStatus file={file} engineId={currentEngine.id} engineName={engineDisplayName(currentEngine)} scope={work} />
-                  )}
-                </span>
-                <strong className={index === 0 ? 'eg-resume' : undefined}>
-                  {index === 0 ? 'Resume' : 'Open'} <ArrowRight size={18} aria-hidden />
-                </strong>
-              </button>
-            )) : recentProjects.isLoading ? <SkeletonText paragraph lineCount={3} /> : recentProjects.isError ? (
-              <Button kind="ghost" size="sm" onClick={() => void recentProjects.refetch()}>Retry projects</Button>
-            ) : !recentProjects.data?.length ? (
-              <p>No recent projects to show.</p>
-            ) : recentProjects.data.map(project => (
-              <button type="button" className="eg-work-row" key={project.id}
-                onClick={() => safeNavigate(toTenantPath('/starbase/project/' + encodeURIComponent(project.id)), { state: { name: project.name } })}>
-                <FolderOpen size={22} aria-hidden /><span>{project.name}</span>
-                <strong>Open <ArrowRight size={18} aria-hidden /></strong>
-              </button>
-            ))}
-            <footer>
-              <Button kind="ghost" size="sm" onClick={openProjects}>View all projects ({totalProjects.toLocaleString()})</Button>
-            </footer>
+        {starbase && statsQuery.isLoading && (
+          <Tile className="eg-work-panel" aria-label="Loading projects" aria-busy="true">
+            <header><h2>My projects</h2></header>
+            <SkeletonText paragraph lineCount={2} />
+          </Tile>
+        )}
+        {recentFiles && !combined && <Tile className="eg-work-panel eg-file-panel">{recentFiles}</Tile>}
+        {projectList && (
+          <Tile className="eg-work-panel eg-project-panel">
+            {combined && recentFiles}
+            {projectList}
           </Tile>
         )}
         {showEngineSetup && <WorkspaceStart resource="Engines" onOpen={openEngines}
@@ -400,7 +343,7 @@ export default function Dashboard() {
             Add engine
           </Button>
         </WorkspaceStart>}
-        {hasRuntime && !enginesFailed && (isResolving || connectedEngines > 0) && (
+        {showEngineActivity && (
           <Tile className="eg-work-panel eg-dashboard-controls">
             <header role="group" aria-label="Process activity filters">
               {engines.length === 1 && currentEngine ? <h2>{engineDisplayName(currentEngine)}</h2> : <>
@@ -455,10 +398,6 @@ export default function Dashboard() {
           <p>Ask your workspace administrator to give you access.</p>
         </Tile>
       )}
-      {starbase && hasFilesToReport && <details className="eg-work-files">
-        <summary>File types · {totalFiles} files</summary>
-        <AccessibleBarChart id="file-structure" title="File Structure" data={fileChartData} totalLabel={`Total: ${totalFiles} files`} />
-      </details>}
       </div>
     </PageLayout>
   )
