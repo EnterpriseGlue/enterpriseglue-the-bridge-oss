@@ -1,9 +1,9 @@
 import { StatusIcon, instanceState, processStatuses } from '../../../shared/components/viewer/ProcessStatus'
 import React from 'react'
 import { Button } from '@carbon/react'
-import { Pause, Play, TrashCan, Copy, Renew } from '@carbon/icons-react'
+import { Copy } from '@carbon/icons-react'
 import styles from '../styles/InstanceDetail.module.css'
-import { WrenchIcon } from './Icons'
+import { InstanceActions } from '../../shared/components/InstanceActions'
 import { formatDurationMs } from './activityDetailUtils'
 import type { UiAuthzDecision } from '@enterpriseglue/shared/authz/permission-actions.js'
 
@@ -41,11 +41,6 @@ interface InstanceInfoBarProps {
   incidentCount?: number
 }
 
-function getDeniedReason(decision?: UiAuthzDecision | null): string | null {
-  if (!decision || decision.allowed) return null
-  return decision.reason || 'Action unavailable'
-}
-
 export function InstanceInfoBar({
   historyContext,
   defName,
@@ -69,12 +64,8 @@ export function InstanceInfoBar({
   terminateDecision,
   incidentCount = 0,
 }: InstanceInfoBarProps) {
-  const isTerminalStatus = status === 'COMPLETED' || status === 'CANCELED' || status === 'EXTERNALLY_TERMINATED' || status === 'INTERNALLY_TERMINATED'
-  const suspensionDeniedReason = getDeniedReason(suspensionDecision)
-  const retryDeniedReason = getDeniedReason(retryDecision)
-  const modifyDeniedReason = getDeniedReason(modifyDecision)
-  const terminateDeniedReason = getDeniedReason(terminateDecision)
-
+  const lifecycle = instanceState(status)
+  const isTerminalStatus = lifecycle === 'completed' || lifecycle === 'canceled'
   const current = historyContext ?? histData
   const duration = formatDurationMs(historyContext?.durationMs, current?.startTime, current?.endTime)
   const label = historyContext ? historyContext.statusLabel : status
@@ -121,63 +112,16 @@ export function InstanceInfoBar({
       </div>
       {!isTerminalStatus && (
         <div className={styles.instanceActions} role="group" aria-label="Instance actions">
-          {onRetry && incidentCount > 0 && (
-            <Button
-              hasIconOnly
-              size="sm"
-              kind="ghost"
-              disabled={!!retryDeniedReason}
-              title={retryDeniedReason || undefined}
-              renderIcon={Renew}
-              iconDescription="Retry failed jobs & tasks"
-              onClick={onRetry}
-            />
-          )}
-          {status === 'ACTIVE' && (
-            <Button
-              hasIconOnly
-              size="sm"
-              kind="ghost"
-              disabled={!!suspensionDeniedReason}
-              title={suspensionDeniedReason || undefined}
-              renderIcon={Pause}
-              iconDescription="Suspend process instance"
-              onClick={onSuspend}
-            />
-          )}
-          {status === 'SUSPENDED' && (
-            <Button
-              hasIconOnly
-              size="sm"
-              kind="ghost"
-              disabled={!!suspensionDeniedReason}
-              title={suspensionDeniedReason || undefined}
-              renderIcon={Play}
-              iconDescription="Resume process instance"
-              onClick={onResume}
-            />
-          )}
-          {showModifyAction && (
-            <Button
-              hasIconOnly
-              size="sm"
-              kind="ghost"
-              disabled={!!modifyDeniedReason}
-              title={modifyDeniedReason || undefined}
-              renderIcon={WrenchIcon}
-              iconDescription="Modify / fix this process instance"
-              onClick={onModify}
-            />
-          )}
-          <Button
-            hasIconOnly
-            size="sm"
-            kind="danger--ghost"
-            disabled={!!terminateDeniedReason}
-            title={terminateDeniedReason || undefined}
-            renderIcon={TrashCan}
-            iconDescription="Cancel process instance"
-            onClick={onTerminate}
+          <InstanceActions
+            suspended={status === 'SUSPENDED'}
+            suspensionDecision={suspensionDecision}
+            retryDecision={retryDecision}
+            modifyDecision={modifyDecision}
+            terminateDecision={terminateDecision}
+            onRetry={incidentCount > 0 ? onRetry : undefined}
+            onToggle={status === 'ACTIVE' ? onSuspend : status === 'SUSPENDED' ? onResume : undefined}
+            onModify={showModifyAction ? onModify : undefined}
+            onTerminate={onTerminate}
           />
         </div>
       )}

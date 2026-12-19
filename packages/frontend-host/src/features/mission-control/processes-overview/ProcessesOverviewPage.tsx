@@ -3,7 +3,9 @@ import { ContextJobs } from '../jobs/ContextJobs'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { useTenantNavigate } from '../../../shared/hooks/useTenantNavigate'
 import { sanitizePathParam } from '../../../shared/utils/sanitize'
-import { Pause, Play, TrashCan, Renew, Migrate, Launch, Information } from '@carbon/icons-react'
+import { Play, Migrate, Launch, Information } from '@carbon/icons-react'
+import actionStyles from '../shared/components/InstanceActions.module.css'
+import { CancelIcon, ResumeIcon, RetryIcon, SuspendIcon } from '../shared/components/RuntimeActionIcons'
 import {
   BreadcrumbItem, Button, Pagination, InlineNotification, Modal, TextArea, TextInput,
   DismissibleTag, SelectableTag, Toggletip, ToggletipButton, ToggletipContent,
@@ -103,7 +105,7 @@ function stateReason(instance: BulkProcessInstance): string {
 
 function actionPastTense(action: BulkProcessAction): string {
   if (action === 'retry') return 'retried'
-  if (action === 'activate') return 'activated'
+  if (action === 'activate') return 'resumed'
   if (action === 'suspend') return 'suspended'
   if (action === 'delete') return 'canceled'
   return 'migrated'
@@ -763,7 +765,7 @@ export default function ProcessesOverviewPage() {
   const canDelete = hasSelection && deleteEligibility.allowed && !bulkOps.bulkDeleteBusy
   const canMigrate = hasSelection && migrateEligibility.allowed && migrateSameProcess && migrateSameVersion
   const retryTitle = retryEligibility.summary || 'Retry failed jobs (Batch)'
-  const activateTitle = activateEligibility.summary || 'Activate (Batch)'
+  const activateTitle = activateEligibility.summary || 'Resume (Batch)'
   const suspendTitle = suspendEligibility.summary || 'Suspend (Batch)'
   const deleteTitle = deleteEligibility.summary || 'Cancel (Batch)'
   const migrateTitle = migrateEligibility.summary || 'Migrate'
@@ -1114,14 +1116,9 @@ export default function ProcessesOverviewPage() {
               transition: 'max-width 0.36s ease, opacity 0.24s ease',
             }}>
               <button
-                style={getActionBtnStyle(canDelete)}
+                className={actionStyles.bulkCancel}
+                style={{ ...getActionBtnStyle(canDelete), background: undefined }}
                 disabled={!canDelete}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = 'var(--cds-button-primary-hover)'
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = 'transparent'
-                }}
                 onClick={() => {
                   const ids = Object.keys(selectedMap).filter(k => selectedMap[k])
                   if (ids.length === 0) return
@@ -1130,7 +1127,7 @@ export default function ProcessesOverviewPage() {
                 aria-label="Cancel (Batch)"
                 title={deleteTitle}
               >
-                <TrashCan size={16} />
+                <CancelIcon size={16} />
                 Cancel
               </button>
               <button
@@ -1150,7 +1147,7 @@ export default function ProcessesOverviewPage() {
                 aria-label="Suspend (Batch)"
                 title={suspendTitle}
               >
-                <Pause size={16} />
+                <SuspendIcon size={16} />
                 Suspend
               </button>
               <button
@@ -1206,11 +1203,11 @@ export default function ProcessesOverviewPage() {
                   if (ids.length === 0) return
                   bulkActivateModal.openModal()
                 }}
-                aria-label="Activate (Batch)"
+                aria-label="Resume (Batch)"
                 title={activateTitle}
               >
-                <Play size={16} />
-                Activate
+                <ResumeIcon size={16} />
+                Resume
               </button>
               <button
                 style={getActionBtnStyle(canRetry)}
@@ -1229,7 +1226,7 @@ export default function ProcessesOverviewPage() {
                 aria-label="Retry failed jobs (Batch)"
                 title={retryTitle}
               >
-                <Renew size={16} />
+                <RetryIcon size={16} />
                 Retry
               </button>
               <button

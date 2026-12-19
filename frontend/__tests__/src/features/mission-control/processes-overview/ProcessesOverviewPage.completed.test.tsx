@@ -80,7 +80,7 @@ vi.mock('@src/features/mission-control/processes-overview/hooks', async () => {
 });
 
 describe('ProcessesOverviewPage completed state', () => {
-  it('hides suspend/activate actions for completed instance', async () => {
+  it('hides runtime actions for completed instance', async () => {
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -94,8 +94,9 @@ describe('ProcessesOverviewPage completed state', () => {
     );
 
     await waitFor(() => {
-      expect(screen.queryByLabelText('Suspend')).not.toBeInTheDocument();
-      expect(screen.queryByLabelText('Activate')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Suspend process instance')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Cancel process instance')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Resume process instance')).not.toBeInTheDocument();
     });
   });
 });

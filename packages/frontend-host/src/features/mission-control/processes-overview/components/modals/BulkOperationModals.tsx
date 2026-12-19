@@ -105,8 +105,8 @@ export function BulkOperationModals({
         open={bulkActivateOpen}
         onClose={onBulkActivateClose}
         onConfirm={onBulkActivateConfirm}
-        title="Activate Process Instances"
-        description={`${selectedCount} instance${selectedCount === 1 ? '' : 's'} selected for activate operation. A batch operation will be created and processed asynchronously.`}
+        title="Resume Process Instances"
+        description={`${selectedCount} instance${selectedCount === 1 ? '' : 's'} selected to resume. A batch operation will be created and processed asynchronously.`}
         confirmText="Apply"
         busy={bulkActivateBusy}
         requireReason

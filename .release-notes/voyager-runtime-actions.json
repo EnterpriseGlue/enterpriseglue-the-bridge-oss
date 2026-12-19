@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "id": "voyager-runtime-actions",
+  "type": "fix",
+  "scope": "mission-control",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "developers"
+  ],
+  "summary": "Distinguish retry, suspend, resume and cancel actions in Voyager without changing their permissions.",
+  "userImpact": [
+    "The process list and instance details use black action icons on light backgrounds, with a retry arrow, filled pause and resume controls, and a stop square for cancellation. The pencil opens process instance modification mode. Hovering over or focusing the stop square highlights the destructive action before confirmation.",
+    "Read-only rows show a single lock with the reason. Selecting a group disables individual row controls for both mouse and keyboard users.",
+    "Batch and job views use the same action icons. Start, refresh and record deletion keep their distinct icons."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [],
+  "documentation": [
+    "docs/development/mission-control-engine-selection.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "Mission Control",
+    "pages": [],
+    "reason": "Clarifies the existing controls and aligns Resume with the instance detail terminology. The workflows and required permissions are unchanged."
+  },
+  "knownLimitations": [],
+  "rollback": [
+    "Restore the previous frontend host package."
+  ],
+  "validation": [
+    "Verify per-action permissions, read-only feedback and keyboard handling in the instance list and detail tests.",
+    "Check alignment, icon contrast, bulk selection, cancellation confirmation, process navigation and job actions in Chromium, Firefox and WebKit."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.32.0",
+      "newVersion": "0.32.1",
+      "impact": "patch"
+    }
+  ]
+}

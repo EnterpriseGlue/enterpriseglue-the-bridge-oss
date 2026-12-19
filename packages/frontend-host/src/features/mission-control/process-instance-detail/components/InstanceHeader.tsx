@@ -2,8 +2,8 @@ import { instanceDuration } from './activityDetailUtils'
 import React from 'react'
 import { useTenantNavigate } from '../../../../shared/hooks/useTenantNavigate'
 import { Button } from '@carbon/react'
-import { Pause, Play, TrashCan, Copy } from '@carbon/icons-react'
-import { WrenchIcon } from './Icons'
+import { Copy } from '@carbon/icons-react'
+import { CancelIcon, ModifyIcon, ResumeIcon, RetryIcon, SuspendIcon } from '../../shared/components/RuntimeActionIcons'
 import type { UiAuthzDecision } from '@enterpriseglue/shared/authz/permission-actions.js'
 import { withEngineContext } from '../../shared/engineContext'
 
@@ -182,7 +182,7 @@ export function InstanceHeader({
                 kind="ghost"
                 disabled={!!suspensionDeniedReason}
                 title={suspensionDeniedReason || undefined}
-                renderIcon={(props) => <Pause {...props} style={{ fill: 'white' }} />}
+                renderIcon={(props) => <SuspendIcon {...props} style={{ fill: 'white' }} />}
                 iconDescription="Suspend process instance"
                 onClick={onSuspend}
               />
@@ -193,7 +193,7 @@ export function InstanceHeader({
                 kind="ghost"
                 disabled={!!suspensionDeniedReason}
                 title={suspensionDeniedReason || undefined}
-                renderIcon={(props) => <Play {...props} style={{ fill: 'white' }} />}
+                renderIcon={(props) => <ResumeIcon {...props} style={{ fill: 'white' }} />}
                 iconDescription="Resume process instance"
                 onClick={onResume}
               />
@@ -203,7 +203,7 @@ export function InstanceHeader({
                 size="sm"
                 kind="ghost"
                 disabled
-                renderIcon={(props) => <Pause {...props} style={{ fill: 'rgba(255, 255, 255, 0.3)' }} />}
+                renderIcon={(props) => <SuspendIcon {...props} style={{ fill: 'rgba(255, 255, 255, 0.3)' }} />}
                 iconDescription="Process is completed"
               />
             )}
@@ -215,8 +215,8 @@ export function InstanceHeader({
               kind="ghost"
               disabled={isTerminalStatus || !!modifyDeniedReason}
               title={modifyDeniedReason || undefined}
-              renderIcon={(props) => <WrenchIcon {...props} style={{ fill: isTerminalStatus || modifyDeniedReason ? 'rgba(255, 255, 255, 0.3)' : 'white' }} />}
-              iconDescription={isTerminalStatus ? "Process is completed" : "Modify / fix this process instance"}
+              renderIcon={(props) => <ModifyIcon {...props} style={{ fill: isTerminalStatus || modifyDeniedReason ? 'rgba(255, 255, 255, 0.3)' : 'white' }} />}
+              iconDescription={isTerminalStatus ? "Process is completed" : "Modify process instance"}
               onClick={onModify}
             />
             
@@ -227,7 +227,7 @@ export function InstanceHeader({
               kind="danger--ghost"
               disabled={isTerminalStatus || !!terminateDeniedReason}
               title={terminateDeniedReason || undefined}
-              renderIcon={(props) => <TrashCan {...props} style={{ fill: isTerminalStatus || terminateDeniedReason ? 'rgba(255, 255, 255, 0.3)' : 'white' }} />}
+              renderIcon={(props) => <CancelIcon {...props} style={{ fill: isTerminalStatus || terminateDeniedReason ? 'rgba(255, 255, 255, 0.3)' : 'white' }} />}
               iconDescription={isTerminalStatus ? "Process is completed" : "Cancel process instance"}
               onClick={onTerminate}
             />
@@ -243,7 +243,7 @@ export function InstanceHeader({
             {incidentCount} incident{incidentCount === 1 ? '' : 's'} occurred in this instance.
           </div>
           <div>
-            <Button size="sm" kind="danger" disabled={!!retryDeniedReason} title={retryDeniedReason || undefined} onClick={onRetry}>
+            <Button size="sm" kind="danger" renderIcon={RetryIcon} disabled={!!retryDeniedReason} title={retryDeniedReason || undefined} onClick={onRetry}>
               Retry failed jobs & tasks
             </Button>
           </div>

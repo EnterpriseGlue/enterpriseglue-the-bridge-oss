@@ -1,5 +1,7 @@
 import React from 'react'
-import { Pause, Play, TrashCan, Renew, Migrate, Close } from '@carbon/icons-react'
+import { Migrate, Close } from '@carbon/icons-react'
+import actionStyles from '../../shared/components/InstanceActions.module.css'
+import { CancelIcon, ResumeIcon, RetryIcon, SuspendIcon } from '../../shared/components/RuntimeActionIcons'
 
 interface ProcessActionsProps {
   hasSelection: boolean
@@ -90,19 +92,14 @@ export function ProcessActions({
         transition: 'max-width 0.36s ease, opacity 0.24s ease',
       }}>
         <button
-          style={getActionBtnStyle(canDelete)}
+          className={actionStyles.bulkCancel}
+          style={{ ...getActionBtnStyle(canDelete), background: undefined }}
           disabled={!canDelete}
-          onMouseEnter={(e) => { 
-            e.currentTarget.style.background = 'var(--cds-button-primary-hover)'
-          }}
-          onMouseLeave={(e) => { 
-            e.currentTarget.style.background = 'transparent'
-          }}
           onClick={onDelete}
           aria-label="Cancel (Batch)"
           title="Cancel (Batch)"
         >
-          <TrashCan size={16} />
+          <CancelIcon size={16} />
           Cancel
         </button>
         <button
@@ -118,7 +115,7 @@ export function ProcessActions({
           aria-label="Suspend (Batch)"
           title="Suspend (Batch)"
         >
-          <Pause size={16} />
+          <SuspendIcon size={16} />
           Suspend
         </button>
         <button
@@ -147,11 +144,11 @@ export function ProcessActions({
             e.currentTarget.style.background = 'transparent'
           }}
           onClick={onActivate}
-          aria-label="Activate (Batch)"
-          title="Activate (Batch)"
+          aria-label="Resume (Batch)"
+          title="Resume (Batch)"
         >
-          <Play size={16} />
-          Activate
+          <ResumeIcon size={16} />
+          Resume
         </button>
         <button
           style={getActionBtnStyle(canRetry)}
@@ -166,7 +163,7 @@ export function ProcessActions({
           aria-label="Retry failed jobs (Batch)"
           title="Retry failed jobs (Batch)"
         >
-          <Renew size={16} />
+          <RetryIcon size={16} />
           Retry
         </button>
         <button

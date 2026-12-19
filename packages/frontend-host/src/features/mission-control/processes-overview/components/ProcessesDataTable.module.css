@@ -77,6 +77,13 @@
   text-decoration: underline;
 }
 
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  --instance-action-height: calc(var(--compact-row-height) - 1px);
+}
+
 @container instances (max-width: 1095px) {
   .viewport table {
     --compact-cell-padding: 5px;
@@ -99,6 +106,10 @@
   }
 
   .viewport col[data-column="operations"] {
-    --compact-column-width: 76px;
+    --compact-column-width: 82px;
+  }
+
+  .actions {
+    --instance-action-width: 24px;
   }
 }
