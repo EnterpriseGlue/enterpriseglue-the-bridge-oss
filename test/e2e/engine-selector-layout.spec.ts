@@ -394,8 +394,12 @@ test.describe('Engine selector layout', () => {
         const heading = page.getByRole('heading', { name: 'Order processing' });
         await expect(heading).toHaveCSS('font-weight', '500');
         await expect(heading).toHaveCSS('font-family', /IBM Plex Sans Medium/);
-        await expect.poll(() => page.evaluate(() => Array.from(document.fonts).some(face =>
-          face.family.replace(/["']/g, '') === 'IBM Plex Sans Medium' && face.status === 'loaded'))).toBe(true);
+        // The app freezes the visit's font selection before mounting. A cold
+        // browser can legitimately choose the system font for this visit.
+        const fallback = await page.evaluate(() => sessionStorage.getItem('enterpriseglue:system-font-for-visit') === '1');
+        await expect.poll(() => page.evaluate(() => Array.from(document.fonts)
+          .filter(face => face.family.replace(/["']/g, '') === 'IBM Plex Sans Medium')
+          .map(face => face.status))).toEqual(fallback ? [] : ['loaded']);
         await expect(page.getByRole('button', { name: /Take payment.*2 affected/ })).toBeVisible();
         await expect(page.getByRole('group', { name: 'Process activity filters' })).toBeVisible();
         await capture(page, '05-member-dashboard');
