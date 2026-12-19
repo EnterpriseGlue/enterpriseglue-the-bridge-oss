@@ -14,7 +14,7 @@ import {
   StructuredListWrapper,
   Tile,
 } from '@carbon/react'
-import { Add, UserAvatar, Document, FolderOpen, Chip, Activity, ArrowRight, FlowModeler, Table, Warning } from '@carbon/icons-react'
+import { Add, UserAvatar, Document, FolderOpen, Chip, Activity, ArrowRight, FlowModeler, Table } from '@carbon/icons-react'
 import { apiClient } from '../shared/api/client'
 import { configuredDocumentationOrigin } from '../utils/documentationAccess'
 import { fetchList } from '../shared/api/fetchList';
@@ -31,6 +31,7 @@ import { PageHeader, PageLayout, PAGE_GRADIENTS } from '../shared/components/Pag
 import { elapsed, filePath, readableEngine, useRecentFiles, workScope } from '../features/dashboard/workHistory'
 import { getEngineEnvironmentTags } from '../features/mission-control/engines/api/engines'
 import { engineActivity, openProcesses } from '../features/dashboard/engineActivity'
+import { IncidentRows } from '../features/dashboard/IncidentRows'
 import { WorkspaceStart } from '../features/dashboard/WorkspaceStart'
 import { ProcessMetricsPanel } from '../features/dashboard/ProcessMetricsPanel'
 import { DeploymentChanges } from '../features/dashboard/DeploymentChanges'
@@ -425,19 +426,8 @@ export default function Dashboard() {
                   </div>
                 </div>
                 {live.unavailable && <p role="status">Incident groups are unavailable.</p>}
-                {live.groups.map(group => {
-                  const definition = group.process + ' v' + group.version
-                  return <button key={group.id} className="eg-work-row" type="button" onClick={() =>
-                    openProcesses(navigateToProcesses, selectedEngineId, 'incidents', { group: diagramAllowed ? group : undefined })}>
-                    <Warning size={22} aria-hidden className="eg-work-warning" />
-                    <span>{group.activity || definition}
-                      <small>{group.affected} affected {group.affected === 1 ? 'instance' : 'instances'}
-                        {group.oldest != null && <> · <span>Oldest {elapsed(group.oldest, 'duration')}</span></>}
-                        {group.activity && <> · {definition}</>}
-                      </small></span>
-                    <strong>{diagramAllowed ? 'View model' : 'View instances'} <ArrowRight size={18} aria-hidden /></strong>
-                  </button>
-                })}
+                <IncidentRows key={JSON.stringify([scope, selectedEngineId, permissions?.authorizationVersion, incidentsAllowed, diagramAllowed])}
+                  engineId={selectedEngineId} groups={live.groups} diagramAllowed={diagramAllowed} />
                 {live.groups.length < 3 && <DeploymentChanges key={selectedEngineId} files={files} engineId={selectedEngineId} scope={work} />}
                 <footer>
                   <time dateTime={new Date(activity.dataUpdatedAt).toISOString()}>

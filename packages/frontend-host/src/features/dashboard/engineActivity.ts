@@ -1,6 +1,7 @@
 import type { IncidentGroupPage, ProcessInstancePage } from '@enterpriseglue/shared/schemas/mission-control/process.js'
 import { apiClient } from '../../shared/api/client'
 import { useProcessesFilterStore } from '../mission-control/shared/stores/processesFilterStore'
+import { instancePath, validId } from './workHistory'
 import { withEngineContext } from '../mission-control/shared/engineContext'
 
 export const processesPath = '/mission-control/processes'
@@ -9,7 +10,7 @@ const states = {
 }
 export type MetricState = keyof typeof states | 'running' | 'all'
 type StartWindow = { startedAfter: string; startedBefore: string }
-type Group = IncidentGroupPage['items'][number]
+export type IncidentGroup = IncidentGroupPage['items'][number]
 
 function localParts(iso?: string) {
   if (!iso) return ['', '']
@@ -22,7 +23,7 @@ function localParts(iso?: string) {
 // Use the existing editable filters and definition link. Mission Control resolves
 // the key and version against the selected engine's authorized definitions.
 export function openProcesses(navigate: (path: string) => void, engine: string, state: MetricState,
-  { range, group }: { range?: StartWindow; group?: Group } = {}) {
+  { range, group }: { range?: StartWindow; group?: IncidentGroup } = {}) {
   const params = new URLSearchParams()
   if (state === 'incidents' && group) {
     params.set('process', group.process)
@@ -40,6 +41,21 @@ export function openProcesses(navigate: (path: string) => void, engine: string, 
     startWindow: range && { startedAfter: range.startedAfter, startedBefore: range.startedBefore },
   })
   navigate(withEngineContext(processesPath + '?' + params, engine))
+}
+
+// A summary can be up to a minute old. Only resolve a member on a click,
+// and never treat the first member of a changed group as the user's choice.
+export async function singleIncidentPath(engineId: string, group: IncidentGroup) {
+  if (group.affected !== 1) return
+  const page = await apiClient.get<IncidentGroupPage>('/mission-control-api/incident-groups', {
+    engineId, groupId: group.id, process: group.process, version: group.version, maxResults: 2,
+  })
+  const current = page.items[0]
+  const id = page.members?.[0]?.id
+  if (page.total !== 1 || page.affected !== 1 || page.items.length !== 1 || page.members?.length !== 1 ||
+    current?.id !== group.id || current.definitionId !== group.definitionId || current.affected !== 1 ||
+    !validId(id)) return
+  return instancePath(engineId, id)
 }
 
 export async function firstIncident(engineId: string, range: StartWindow) {

@@ -329,7 +329,7 @@ describe('Dashboard', () => {
     renderDashboard();
     expect(await screen.findByText('Running now')).toHaveTextContent('8 Running now');
     expect(screen.getByRole('button', { name: '1 With incidents' })).toBeVisible();
-    expect(screen.getByRole('button', { name: /Take payment.*Orders v3.*View model/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: /Take payment.*Orders v3.*View instance/ })).toBeVisible();
     expect(screen.getByText('Showing the processes you can access')).toBeVisible();
     expect(screen.queryByText('Failure Rate')).not.toBeInTheDocument();
     expect(screen.queryByText('Summary')).not.toBeInTheDocument();

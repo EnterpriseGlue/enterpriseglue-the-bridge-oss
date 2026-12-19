@@ -296,7 +296,7 @@ test.describe('Engine selector layout', () => {
           acquiredAt: Date.now(), lastInteractionAt: Date.now(), heartbeatAt: Date.now(), expiresAt: Date.now() + 45000,
           sessionStatus: 'active', visibilityState: 'visible', visibilityChangedAt: Date.now() } });
       });
-      await page.route(/\/mission-control-api\/(?:history\/variable-instances|process-instances\/(?:one|two|instance-49|instance-50)\/(?:history\/activity-instances|jobs|failed-external-tasks))\?/, route =>
+      await page.route(/\/mission-control-api\/(?:history\/variable-instances|process-instances\/(?:one|two|order-24|instance-49|instance-50)\/(?:history\/activity-instances|jobs|failed-external-tasks))\?/, route =>
         route.fulfill({ json: [] }));
       await page.route('**/mission-control-api/process-instances/*/variables?*', route => route.fulfill({ json: {} }));
       await page.route('**/mission-control-api/process-instances/*/activity-instances?*', route =>
@@ -321,7 +321,7 @@ test.describe('Engine selector layout', () => {
       await page.route('**/mission-control-api/process-definitions?*', route => route.fulfill({ json: [
         { id: 'definition', key: 'orders', name: 'Order intake', version: 12 },
       ] }));
-      await page.route(/\/mission-control-api\/(?:history\/)?process-instances\/(one|two|instance-49|instance-50)\?/, route => {
+      await page.route(/\/mission-control-api\/(?:history\/)?process-instances\/(one|two|order-24|instance-49|instance-50)\?/, route => {
         const id = new URL(route.request().url()).pathname.split('/').pop();
         return route.fulfill({ json: { id, definitionId: 'definition', processDefinitionId: 'definition',
           processDefinitionKey: 'orders', processDefinitionName: 'Order intake', processDefinitionVersion: 12,
@@ -334,10 +334,10 @@ test.describe('Engine selector layout', () => {
       const oldest = Date.now() - 42 * 60000;
       const top = { id: 'a'.repeat(64), process: 'orders', version: 12, definitionId: 'definition', activity: 'payment',
         affected: large ? 23 : 2, oldest };
-      const other = ['Check address', 'Verify stock', 'Confirm delivery', 'Issue invoice', 'Validate tax', 'Calculate discount',
+      const other = ['ship', 'Verify stock', 'Confirm delivery', 'Issue invoice', 'Validate tax', 'Calculate discount',
         'Reserve stock', 'Send receipt', 'Authorize refund', 'Allocate courier', 'Update balance', 'Notify customer'];
       const groups = large ? [top, ...other.map((activity, index) => ({ id: (index + 1).toString(16).padStart(64, '0'),
-        process: ['shipping', 'fulfillment', 'orders'][index % 3], version: 12, definitionId: 'definition', activity, affected: 1,
+        process: index === 0 ? 'orders' : ['shipping', 'fulfillment', 'orders'][index % 3], version: 12, definitionId: 'definition', activity, affected: 1,
         oldest: oldest - (index + 1) * 3600000 }))] : [top];
       const overviewErrors: string[] = [];
       const overviewOpen = () => new URL(page.url()).pathname.includes('/mission-control/processes');
@@ -358,7 +358,14 @@ test.describe('Engine selector layout', () => {
       await page.route('**/mission-control-api/incident-groups?*', route => {
         const q = new URL(route.request().url()).searchParams;
         expect(q.get('engineId')).toBe('orders');
-        expect(q.has('groupId')).toBe(false);
+        if (q.has('groupId')) {
+          expect(large).toBe(true);
+          expect(q.get('groupId')).toBe(groups[1].id);
+          expect(q.get('process')).toBe('orders');
+          expect(q.get('version')).toBe('12');
+          expect(q.get('maxResults')).toBe('2');
+          return route.fulfill({ json: { items: [groups[1]], total: 1, affected: 1, members: [{ id: 'order-24' }] } });
+        }
         if (q.has('startedAfter')) {
           expect(Date.parse(q.get('startedBefore')!) - Date.parse(q.get('startedAfter')!)).toBe(7 * 86_400_000);
           expect(q.get('maxResults')).toBe('1');
@@ -420,7 +427,9 @@ test.describe('Engine selector layout', () => {
         return route.fulfill({ json: { items: items.slice(first, first + limit), total } });
       });
       await page.route('**/mission-control-api/process-instances/*/incidents*', route => route.fulfill({ json: [
-        { id: 'payment-timeout', activityId: 'payment', incidentTimestamp: new Date(Date.now() - 42 * 60000).toISOString() },
+        route.request().url().includes('/order-24/')
+          ? { id: 'shipping-timeout', activityId: 'ship', incidentTimestamp: new Date(oldest - 3600000).toISOString() }
+          : { id: 'payment-timeout', activityId: 'payment', incidentTimestamp: new Date(oldest).toISOString() },
       ] }));
       const engineRequests: string[] = [];
       page.on('request', request => {
@@ -445,6 +454,8 @@ test.describe('Engine selector layout', () => {
           await expect(page.getByRole('checkbox', { name: 'Incidents', exact: true })).toBeChecked({ checked: filter !== 'completed' });
           await expect(page.getByRole('checkbox', { name: 'Active', exact: true })).toBeChecked({ checked: filter === 'running' || filter === 'all' });
           await expect(page.getByRole('navigation', { name: 'Process views' })).toHaveCount(0);
+          await expect(page.getByRole('tab', { name: 'Incidents', exact: true })).toHaveCount(0);
+          await expect(page.getByText('Oldest incident', { exact: true })).toHaveCount(0);
           await expect(page.getByRole('link', { name: 'Explore process' })).toHaveCount(0);
           await expect(page.locator('.eg-result-sheet')).toHaveCount(0);
           if (filter === 'incident activity') {
@@ -461,8 +472,7 @@ test.describe('Engine selector layout', () => {
         };
         const breadcrumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
         const processes = breadcrumbs.getByRole('link', { name: 'Processes', exact: true });
-        const openInstance = async (id: string) => {
-          await instance(id).click();
+        const expectInstance = async (id: string) => {
           await expect(page).toHaveURL(url => url.pathname.endsWith('/processes/instances/' + id)
             && url.searchParams.get('engineId') === 'orders');
           await expect(breadcrumbs.getByText(id, { exact: true })).toBeVisible();
@@ -474,12 +484,24 @@ test.describe('Engine selector layout', () => {
           await expect(page.getByText(/NaNm/)).toHaveCount(0);
           expect(overviewErrors).toEqual([]);
         };
+        const openInstance = async (id: string) => {
+          await instance(id).click();
+          await expectInstance(id);
+        };
         if (large) {
           const activity = page.locator('.eg-dashboard-controls');
           await expect(activity.locator('.eg-work-row')).toHaveCount(3);
           await expect(activity.locator('.eg-work-row').first()).toContainText('23 affected');
           await expect(page.getByRole('button', { name: 'View successful instances' })).toBeVisible();
+          const single = activity.getByRole('button', { name: /ship.*1 affected instance.*View instance/ });
+          await expect(single).toBeVisible();
           await capture(page, '20-priorities');
+          await single.click();
+          await expectInstance('order-24');
+          await expect(page.getByText('1 incident occurred in this instance.')).toBeVisible();
+          await capture(page, '22-single-instance');
+          await page.goBack();
+          await expect(single).toBeEnabled();
           await page.getByRole('button', { name: '35 With incidents' }).click();
           await overview(23, 'incident activity');
           await capture(page, '15-live-model');

@@ -140,8 +140,14 @@ Each engine request reads at most 100 records. Complete aggregation still
 scans the current affected inventory, so pages can shift as incidents
 change.
 
-Dashboard links use the existing Mission Control Processes overview,
-its editable filters and its paginated instance table. The dashboard sets
+A dashboard row with one affected instance and diagram access requests
+up to two members by group ID on click. Only a matching group and definition
+with exactly one authorized member link directly to the existing instance
+page. The instance route independently authorizes the read. A changed group
+or failed lookup falls back to the original filtered Processes overview.
+
+Other dashboard incident links use that overview, its editable filters
+and its paginated instance table. The dashboard sets
 the incident state and passes the engine, process key, version and activity
 to the existing definition resolver. It verifies the version against the
 engine's available definitions before selecting the node. Diagram access
