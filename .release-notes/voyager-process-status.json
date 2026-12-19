@@ -38,6 +38,7 @@
     ]
   },
   "security": [
+    "The frontend image requires glibc-2.44-iconv-common 2.44-r34 or later to address CVE-2026-136270 and CVE-2026-146838.",
     "Removed the engine.saved-filters.read and engine.saved-filters.manage actions with their endpoints. Existing engine and tenant checks still apply to process queries."
   ],
   "documentation": [
