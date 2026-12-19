@@ -28,6 +28,17 @@ describe('runtime instance lookup source-to-OpenAPI parity', () => {
     expect(mounts).toMatch(/app\.use\(createTenantScopedRouter\(/);
   });
 
+  it('omits retired saved filters from engine routes, tenant aliases and the action registry', () => {
+    const filePath = 'packages/backend-host/src/modules/mission-control/engines/routes.ts';
+    const content = readFileSync(new URL(`../../../../../${filePath}`, import.meta.url), 'utf8');
+    const { routes } = scanBackendAuthzRoutes([{ filePath, content }]);
+    expect(routes.length).toBeGreaterThan(0);
+    const paths = [...routes.map(route => route.normalizedRoute), ...Object.keys(generateOpenApi().paths)];
+    expect(paths.filter(path => path.includes('/engines-api/saved-filters'))).toEqual([]);
+    expect(getAuthzActionDefinition('engine.saved-filters.read')).toBeUndefined();
+    expect(getAuthzActionDefinition('engine.saved-filters.manage')).toBeUndefined();
+  });
+
   it('keeps the generated operations in the strict action inventory with identical alias checks', () => {
     const document = generateOpenApi();
     expect(validateAuthzRouteInventory(document, {
@@ -92,9 +103,19 @@ describe('activity badge count API', () => {
     expect(routes).toHaveLength(1);
     expect(routes[0]).toMatchObject({ method: 'GET', authenticated: true });
 
+    const collections = scanBackendAuthzRoutes([{ filePath, content }]).routes.filter(route =>
+      route.method === 'GET' && route.route === '/mission-control-api/process-instances');
+    expect(collections).toHaveLength(1);
+    expect(collections[0].authenticated).toBe(true);
     const { paths } = generateOpenApi();
     for (const prefix of ['', '/t/{tenantSlug}']) {
       const operation = paths[`${prefix}${routes[0].normalizedRoute}`]?.get;
+      const page = paths[`${prefix}${collections[0].normalizedRoute}`]?.get;
+      expect(page?.['x-enterpriseglue-authz'].actionId).toBe('engine.runtime.process-instances.read');
+      for (const endpoint of [page, operation]) {
+        expect(endpoint.parameters).toContainEqual(expect.objectContaining({ name: 'statusMode', in: 'query', required: false }));
+      }
+      expect(operation.responses['200'].content['application/json'].schema.properties.summary).toBeDefined();
       expect(operation?.['x-enterpriseglue-authz'].actionId).toBe('engine.runtime.process-definitions.read');
       expect(operation.parameters).toEqual(expect.arrayContaining([
         expect.objectContaining({ name: 'engineId', in: 'query', required: true }),

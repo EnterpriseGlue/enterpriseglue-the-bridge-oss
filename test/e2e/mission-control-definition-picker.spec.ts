@@ -169,3 +169,45 @@ test('process and decision menus remember independent text and reset only the ac
   await decision.click();
   await expect(search).toHaveValue('review');
 });
+
+test('edits and clears evaluation time in Decisions without clearing search', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  let history = new URLSearchParams();
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/history/decisions')) history = url.searchParams;
+  });
+  await openOverview(page, 'decisions');
+  const search = page.locator('#sidebar-decision-search');
+  await search.fill('case-123');
+  await page.getByRole('button', { name: 'Set evaluation time' }).press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Filter by Evaluation Time' });
+  await expect(dialog).toBeVisible();
+  await dialog.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  for (const [bound, date] of [['from', '2026-12-12'], ['to', '2026-12-19']]) {
+    const input = dialog.locator(`#mc-decision-modal-date-${bound}`);
+    await input.fill(date);
+    await input.press(bound === 'from' ? 'Tab' : 'Enter');
+    await expect(input).toHaveValue(date);
+    await dialog.locator(`#mc-decision-modal-time-${bound}`).fill('20:48');
+  }
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await expect(dialog).toBeHidden();
+  const edit = page.getByRole('button', { name: 'Edit evaluation time' });
+  await expect(edit).toHaveAccessibleName('Edit evaluation time From 12 Dec 2026 20:48 To 19 Dec 2026 20:48');
+  const [after, before] = await page.evaluate(() => [
+    new Date('2026-12-12T20:48:00.000').toISOString(), new Date('2026-12-19T20:48:59.999').toISOString(),
+  ]);
+  await expect.poll(() => history.get('evaluatedAfter')).toBe(after);
+  await expect.poll(() => history.get('evaluatedBefore')).toBe(before);
+  await edit.click();
+  await expect(dialog.locator('#mc-decision-modal-date-from')).toHaveValue('2026-12-12');
+  await expect(dialog.locator('#mc-decision-modal-time-to')).toHaveValue('20:48');
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: 'Clear evaluation time' }).click();
+  await expect(page.getByRole('button', { name: 'Set evaluation time' })).toBeVisible();
+  await expect(search).toHaveValue('case-123');
+  await expect.poll(() => history.get('evaluatedAfter')).toBeNull();
+  await expect.poll(() => history.get('evaluatedBefore')).toBeNull();
+});

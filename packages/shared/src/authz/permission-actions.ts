@@ -259,13 +259,6 @@ export const AUTHZ_RESOURCE_RESOLVERS: AuthzResourceResolverDefinition[] = [
     failureMode: 'deny',
   },
   {
-    id: 'engine.bySavedFilterId',
-    resourceType: 'engine',
-    requiredParams: ['id'],
-    description: 'Resolve the engine associated with a saved filter id.',
-    failureMode: 'deny',
-  },
-  {
     id: 'engineSet.byId',
     resourceType: 'engine_set',
     requiredParams: ['engineSetId'],

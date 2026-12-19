@@ -281,6 +281,60 @@ describe('mission-control-service', () => {
     });
   });
 
+  it('counts distinct parents per node, deduplicates propagated roots and gives incidents priority', async () => {
+    const processDefinitionId = 'invoice:2:demo';
+    const process = (id: string) => ({ id, processDefinitionId });
+    const row = (processInstanceId: string, activityId = 'review') => ({ processInstanceId, activityId });
+    const endTime = '2026-12-19T13:00:00Z';
+    vi.mocked(camundaGet).mockImplementation(async (_engine, path, query) => {
+      expect(query?.processDefinitionId).toBe(processDefinitionId);
+      expect(query?.maxResults).toBe(100);
+      if (path === '/history/process-instance') return [
+        process('parent'), process('live'), process('paused'), { ...process('paid'), endTime },
+        { ...process('other'), processDefinitionId: 'other' },
+      ] as any;
+      if (path === '/process-instance') return query?.suspended
+        ? [{ id: 'parent' }, { id: 'paused' }] as any
+        : ['parent', 'paused', 'early'].map(id => ({ id, definitionId: processDefinitionId, suspended: id !== 'early' })) as any;
+      if (path === '/incident') return [
+        { ...row('parent'), id: 'i1', rootCauseIncidentId: 'child' },
+        { ...row('parent'), id: 'i2', causeIncidentId: 'i1', rootCauseIncidentId: 'child' },
+        { ...row('parent'), id: 'i3', causeIncidentId: 'i3' },
+        { ...row('other'), id: 'wrong-scope' },
+        { ...row('early', 'send'), id: 'async-before' },
+      ] as any;
+      if (query?.unfinished) return [row('live'), row('live'), row('parent'), row('parent', 'parallel'), row('paused')]
+        .map((item, index) => ({ ...item, id: 'activity-' + index })) as any;
+      if (query?.canceled) return [];
+      const end = { id: 'end', ...row('paid', 'end'), activityType: 'noneEndEvent', endTime };
+      return [end, { ...end, id: 'end-2' }] as any;
+    });
+    await expect(getActivityCountsByState('engine-1', processDefinitionId, { statusMode: 'instance' })).resolves.toEqual({
+      active: { review: 1 }, suspended: { review: 1 }, incidents: { review: 1, send: 1 },
+      canceled: {}, completed: { end: 1 },
+      summary: { active: 1, suspended: 1, incidents: 2, openIncidents: 3, completed: 1, canceled: 0, propagated: { review: 1 }, direct: { review: 1 } },
+    });
+  });
+
+  it('includes suspended failures and limits incident drill-down to the requested call site', async () => {
+    const processDefinitionId = 'invoice:2:demo';
+    vi.mocked(camundaGet).mockImplementation(async (_engine, path, query) => {
+      if (path === '/incident') return [
+        { id: 'incident-1', activityId: 'review', processInstanceId: 'parent' },
+        { id: 'incident-2', activityId: 'other', processInstanceId: 'elsewhere' },
+      ] as any;
+      if (path === '/history/process-instance') return [];
+      expect(path).toBe('/process-instance');
+      expect(query?.withIncident).toBe(true);
+      expect(query?.active).toBeUndefined();
+      return ['parent', 'elsewhere'].map(id => ({ id, definitionId: processDefinitionId, suspended: true })) as any;
+    });
+    const rows = await listProcessInstancesDetailed('engine-1', {
+      statusMode: 'instance', processDefinitionId, activityId: 'review', withIncidents: 'true',
+    });
+    expect(rows).toEqual([expect.objectContaining({ id: 'parent', state: 'SUSPENDED', hasIncident: true })]);
+  });
+
   it('counts activities from processes started within the inclusive range across all badge states', async () => {
     const processDefinitionId = 'invoice:1:id';
     const startedAfter = '2026-11-09T09:50:00.000Z';

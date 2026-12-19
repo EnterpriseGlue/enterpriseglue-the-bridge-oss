@@ -1,3 +1,4 @@
+import { StatusIcon, instanceState, processStatuses } from '../../../shared/components/viewer/ProcessStatus'
 import React from 'react'
 import { Button } from '@carbon/react'
 import { Pause, Play, TrashCan, Copy, Renew } from '@carbon/icons-react'
@@ -20,8 +21,7 @@ interface InstanceInfoBarProps {
   historyContext: HistoryContext | null
   defName?: string
   instanceId: string
-  defs: Array<{ key: string; version: number }>
-  defKey?: string
+  processVersion?: number | null
   histData?: { startTime?: string; endTime?: string | null }
   parentId?: string | null
   status?: string
@@ -50,8 +50,7 @@ export function InstanceInfoBar({
   historyContext,
   defName,
   instanceId,
-  defs,
-  defKey,
+  processVersion,
   histData,
   parentId,
   status,
@@ -70,212 +69,118 @@ export function InstanceInfoBar({
   terminateDecision,
   incidentCount = 0,
 }: InstanceInfoBarProps) {
-  const latestVersion = (defs || [])
-    .filter((d) => d.key === defKey)
-    .map((d) => d.version)
-    .sort((a, b) => b - a)[0]
   const isTerminalStatus = status === 'COMPLETED' || status === 'CANCELED' || status === 'EXTERNALLY_TERMINATED' || status === 'INTERNALLY_TERMINATED'
   const suspensionDeniedReason = getDeniedReason(suspensionDecision)
   const retryDeniedReason = getDeniedReason(retryDecision)
   const modifyDeniedReason = getDeniedReason(modifyDecision)
   const terminateDeniedReason = getDeniedReason(terminateDecision)
 
+  const current = historyContext ?? histData
+  const duration = formatDurationMs(historyContext?.durationMs, current?.startTime, current?.endTime)
+  const label = historyContext ? historyContext.statusLabel : status
+  // The incident row describes the failure. Keep concurrent suspension visible.
+  const state = instanceState(label)
+  const showState = label && label !== 'UNKNOWN' && (historyContext
+    ? state !== 'incidents' || !incidentCount
+    : state !== 'active' || !incidentCount)
+  const executions = historyContext?.executions
+
+  const instanceLink = (id: string, parent = false) => (
+    <span className={styles.instanceLink}>
+      {parent && <span className={styles.metaLabel}>Parent</span>}
+      <button type="button" className={styles.linkButton}
+        onClick={() => onNavigate(`/mission-control/processes/instances/${encodeURIComponent(id)}`)} title={id}>
+        {id.length > 15 ? `${id.slice(0, 6)}…${id.slice(-6)}` : id}
+      </button>
+      <Button hasIconOnly kind="ghost" size="sm" renderIcon={Copy} onClick={() => onCopy(id)}
+        iconDescription={parent ? 'Copy full parent process ID' : 'Copy full instance ID'} />
+    </span>
+  )
+
   return (
-    <div className={styles.infoBar}>
-      <div className={styles.infoBarContent}>
-        <div className={historyContext ? `${styles.infoBarGrid} ${styles.infoBarGridHistory}` : styles.infoBarGrid}>
-          {historyContext ? (
-            <>
-              <div className={styles.infoBarText}>{historyContext.activityName || '—'}</div>
-              <div className={styles.divider}></div>
-              <div className={styles.infoBarText}>
-                <span className={styles.badge}>Status</span>
-                {' '}{historyContext.statusLabel || '—'}
-              </div>
-              <div className={styles.divider}></div>
-              <div className={styles.infoBarText}>
-                {(() => {
-                  const start = historyContext.startTime ? fmt(historyContext.startTime) : '—'
-                  const end = historyContext.endTime ? fmt(historyContext.endTime) : '—'
-                  const ms = historyContext.durationMs
-                  if (!ms || !Number.isFinite(ms) || ms < 0) {
-                    return (
-                      <>
-                        <span className={styles.badge}>Start</span>
-                        {' '}{start}
-                        {'  '}
-                        <span className={styles.badge}>End</span>
-                        {' '}{end}
-                      </>
-                    )
-                  }
-                  const duration = formatDurationMs(ms, historyContext.startTime, historyContext.endTime)
-                  return (
-                    <>
-                      <span className={styles.badge}>Start</span>
-                      {' '}{start}
-                      {'  '}
-                      <span className={styles.badge}>End</span>
-                      {' '}{end}
-                      {'  '}({duration})
-                    </>
-                  )
-                })()}
-              </div>
-              <div className={styles.divider}></div>
-              <div className={styles.infoBarText}>
-                <span className={styles.badge}>Executions</span>
-                {' '}{historyContext.executions ?? '—'}
-              </div>
-              <div className={styles.divider}></div>
-            </>
-          ) : (
-            <>
-              <div className={styles.infoBarText}>{defName}</div>
-              <div className={styles.divider}></div>
-              <div className={styles.infoBarTextWithFlex}>
-                <button
-                  className={`cds--link ${styles.linkButton}`}
-                  onClick={() => onNavigate(`/mission-control/processes/instances/${instanceId}`)}
-                  title={instanceId}
-                >
-                  {instanceId.length > 15 ? `${instanceId.slice(0, 6)}...${instanceId.slice(-6)}` : instanceId}
-                </button>
-                <button
-                  className={styles.iconButton}
-                  onClick={() => onCopy(instanceId)}
-                  title="Copy full instance ID"
-                >
-                  <Copy size={16} className={styles.iconButtonWhite} />
-                </button>
-              </div>
-              <div className={styles.divider}></div>
-              <div className={styles.infoBarText}>
-                <span className={styles.badge}>ver.</span>
-                {' '}{latestVersion || ''}
-              </div>
-              <div className={styles.divider}></div>
-              <div className={styles.infoBarText}>
-                {(() => {
-                  const startTime = fmt(histData?.startTime)
-                  const startDate = new Date(histData?.startTime || '')
-                  const endTime = histData?.endTime ? fmt(histData?.endTime) : null
-                  const endDate = histData?.endTime ? new Date(histData?.endTime) : new Date()
-                  const diffMs = endDate.getTime() - startDate.getTime()
-                  const diffMins = Math.floor(diffMs / 60000)
-                  const days = Math.floor(diffMins / 1440)
-                  const hours = Math.floor((diffMins % 1440) / 60)
-                  const minutes = diffMins % 60
-                  let duration = ''
-                  if (days > 0) duration += `${days}d `
-                  if (hours > 0 || days > 0) duration += `${hours}h `
-                  duration += `${minutes}m`
-                  if (endTime) {
-                    return (
-                      <>
-                        <span className={styles.badge}>Started</span>
-                        {' '}{startTime} to {endTime} ({duration.trim()})
-                      </>
-                    )
-                  }
-                  return (
-                    <>
-                      <span className={styles.badge}>Started</span>
-                      {' '}{startTime} ({duration.trim()})
-                    </>
-                  )
-                })()}
-              </div>
-              <div className={styles.divider}></div>
-              <div className={styles.infoBarText}>
-                <span className={styles.badge}>Parent Process</span>
-                {' '}
-                {parentId ? (
-                  <div className={styles.inlineFlexContainer}>
-                    <button
-                      className={`cds--link ${styles.linkButton}`}
-                      onClick={() => onNavigate(`/mission-control/processes/instances/${parentId}`)}
-                      title={parentId}
-                    >
-                      {parentId.length > 15 ? `${parentId.slice(0, 6)}...${parentId.slice(-6)}` : parentId}
-                    </button>
-                    <button
-                      className={styles.iconButton}
-                      onClick={() => onCopy(parentId)}
-                      title="Copy full parent process ID"
-                    >
-                      <Copy size={16} className={styles.iconButtonWhite} />
-                    </button>
-                  </div>
-                ) : 'None'}
-              </div>
-              <div className={styles.divider}></div>
-            </>
-          )}
-          <div className={styles.infoBarTextWithFlex} style={{ justifyContent: 'flex-end' }}>
-            {onRetry && incidentCount > 0 && !isTerminalStatus && (
-              <Button
-                hasIconOnly
-                size="sm"
-                kind="ghost"
-                disabled={!!retryDeniedReason}
-                title={retryDeniedReason || undefined}
-                renderIcon={(props) => <Renew {...props} className={styles.iconButtonWhite} />}
-                iconDescription="Retry failed jobs & tasks"
-                onClick={onRetry}
-              />
-            )}
-            {status === 'ACTIVE' && (
-              <Button
-                hasIconOnly
-                size="sm"
-                kind="ghost"
-                disabled={!!suspensionDeniedReason}
-                title={suspensionDeniedReason || undefined}
-                renderIcon={(props) => <Pause {...props} className={styles.iconButtonWhite} />}
-                iconDescription="Suspend process instance"
-                onClick={onSuspend}
-              />
-            )}
-            {status === 'SUSPENDED' && (
-              <Button
-                hasIconOnly
-                size="sm"
-                kind="ghost"
-                disabled={!!suspensionDeniedReason}
-                title={suspensionDeniedReason || undefined}
-                renderIcon={(props) => <Play {...props} className={styles.iconButtonWhite} />}
-                iconDescription="Resume process instance"
-                onClick={onResume}
-              />
-            )}
-            {showModifyAction && !isTerminalStatus && (
-              <Button
-                hasIconOnly
-                size="sm"
-                kind="ghost"
-                disabled={!!modifyDeniedReason}
-                title={modifyDeniedReason || undefined}
-                renderIcon={(props) => <WrenchIcon {...props} className={styles.iconButtonWhite} />}
-                iconDescription="Modify / fix this process instance"
-                onClick={onModify}
-              />
-            )}
-            {!isTerminalStatus && (
-              <Button
-                hasIconOnly
-                size="sm"
-                kind="danger--ghost"
-                disabled={!!terminateDeniedReason}
-                title={terminateDeniedReason || undefined}
-                renderIcon={(props) => <TrashCan {...props} className={styles.iconButtonWhite} />}
-                iconDescription="Cancel process instance"
-                onClick={onTerminate}
-              />
-            )}
-          </div>
-        </div>
+    <div className={styles.infoBar} role="group" aria-label={historyContext ? 'Activity summary' : 'Instance summary'}>
+      <div className={styles.summaryIdentity}>
+        <strong className={styles.summaryName} title={historyContext?.activityName || defName}>
+          {historyContext ? historyContext.activityName || '—' : defName}
+        </strong>
+        {!historyContext && processVersion != null && <span className={styles.metaLabel}>v{processVersion}</span>}
+        {showState && (
+          <span className={styles.summaryState}>
+            <StatusIcon state={state} size={16} />
+            {processStatuses.find(item => item.id === state)?.label}
+          </span>
+        )}
       </div>
+      <div className={styles.summaryMeta}>
+        {!historyContext && instanceLink(instanceId)}
+        {current?.startTime && <span><span className={styles.metaLabel}>Started</span> {fmt(current.startTime)}</span>}
+        {current?.endTime && <span><span className={styles.metaLabel}>Ended</span> {fmt(current.endTime)}</span>}
+        {duration && <span><span className={styles.metaLabel}>{current?.endTime ? 'Duration' : 'Elapsed'}</span> {duration}</span>}
+        {executions != null && <span>{executions.toLocaleString()} {executions === 1 ? 'execution' : 'executions'}</span>}
+        {!historyContext && parentId && instanceLink(parentId, true)}
+      </div>
+      {!isTerminalStatus && (
+        <div className={styles.instanceActions} role="group" aria-label="Instance actions">
+          {onRetry && incidentCount > 0 && (
+            <Button
+              hasIconOnly
+              size="sm"
+              kind="ghost"
+              disabled={!!retryDeniedReason}
+              title={retryDeniedReason || undefined}
+              renderIcon={Renew}
+              iconDescription="Retry failed jobs & tasks"
+              onClick={onRetry}
+            />
+          )}
+          {status === 'ACTIVE' && (
+            <Button
+              hasIconOnly
+              size="sm"
+              kind="ghost"
+              disabled={!!suspensionDeniedReason}
+              title={suspensionDeniedReason || undefined}
+              renderIcon={Pause}
+              iconDescription="Suspend process instance"
+              onClick={onSuspend}
+            />
+          )}
+          {status === 'SUSPENDED' && (
+            <Button
+              hasIconOnly
+              size="sm"
+              kind="ghost"
+              disabled={!!suspensionDeniedReason}
+              title={suspensionDeniedReason || undefined}
+              renderIcon={Play}
+              iconDescription="Resume process instance"
+              onClick={onResume}
+            />
+          )}
+          {showModifyAction && (
+            <Button
+              hasIconOnly
+              size="sm"
+              kind="ghost"
+              disabled={!!modifyDeniedReason}
+              title={modifyDeniedReason || undefined}
+              renderIcon={WrenchIcon}
+              iconDescription="Modify / fix this process instance"
+              onClick={onModify}
+            />
+          )}
+          <Button
+            hasIconOnly
+            size="sm"
+            kind="danger--ghost"
+            disabled={!!terminateDeniedReason}
+            title={terminateDeniedReason || undefined}
+            renderIcon={TrashCan}
+            iconDescription="Cancel process instance"
+            onClick={onTerminate}
+          />
+        </div>
+      )}
     </div>
   )
 }

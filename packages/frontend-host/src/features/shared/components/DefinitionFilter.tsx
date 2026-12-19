@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Checkmark, ChevronRight, Close, Filter, Reset } from '@carbon/icons-react'
+import { Calendar, Checkmark, ChevronRight, Close, Filter, Reset } from '@carbon/icons-react'
 import { Button, ContentSwitcher, Dropdown, Search, Switch, Tag, Theme } from '@carbon/react'
 import { useQuery } from '@tanstack/react-query'
 import { useCanAction } from '../../../shared/auth/guards'
@@ -112,6 +112,49 @@ export function SidebarFilters({ compact, timeModalOpen, onReset, children }: {
         <SidebarDialog drawer label="Filters" onClose={close}>{filters}</SidebarDialog>
       )}
     </>
+  )
+}
+
+export function TimeRangeFilter({ label, dateFrom, dateTo, timeFrom, timeTo, onEdit, onClear }: {
+  label: 'Start time' | 'Evaluation time'
+  dateFrom: string
+  dateTo: string
+  timeFrom: string
+  timeTo: string
+  onEdit: () => void
+  onClear: () => void
+}) {
+  const hasRange = Boolean(dateFrom || dateTo)
+  return (
+    <div className={styles.filter}>
+      <div className={styles.label}>
+        {label}
+        <button type="button" className={styles.timeAction}
+          aria-label={`${hasRange ? 'Clear' : 'Set'} ${label.toLowerCase()}`}
+          aria-haspopup={hasRange ? undefined : 'dialog'} onClick={hasRange ? onClear : onEdit}>
+          {hasRange ? 'Clear' : <><Calendar aria-hidden="true" /> Set</>}
+        </button>
+      </div>
+      {hasRange && (
+        <button type="button" className={`${styles.trigger} ${styles.timeRange}`}
+          aria-haspopup="dialog" onClick={onEdit}>
+          <span className="cds--visually-hidden">Edit {label.toLowerCase()}</span>{' '}
+          <span className={styles.timeRows}>
+            {dateFrom && <>
+              <span>From</span>{' '}
+              <time dateTime={dateFrom}>{dateFormat.format(Date.parse(dateFrom))}</time>{' '}
+              <time>{timeFrom || '00:00'}</time>{' '}
+            </>}
+            {dateTo && <>
+              <span>To</span>{' '}
+              <time dateTime={dateTo}>{dateFormat.format(Date.parse(dateTo))}</time>{' '}
+              <time>{timeTo || '23:59'}</time>
+            </>}
+          </span>
+          <Calendar aria-hidden="true" />
+        </button>
+      )}
+    </div>
   )
 }
 

@@ -15,6 +15,7 @@ interface ActivityDetailPanelProps {
   sortedActs: any[]
   processName?: string
   incidentActivityIds: Set<string>
+  incidentExecutions?: Map<string, Set<string>>
   clickableActivityIds: Set<string>
   bpmnRef?: React.MutableRefObject<any>
   diagramImportRevision: number
@@ -99,6 +100,7 @@ export function ActivityDetailPanel({
   sortedActs,
   processName,
   incidentActivityIds,
+  incidentExecutions,
   clickableActivityIds,
   bpmnRef,
   diagramImportRevision,
@@ -175,13 +177,15 @@ export function ActivityDetailPanel({
 
   const groupedActivities = React.useMemo(
     () => buildActivityGroups({
+      suspended: status === 'SUSPENDED',
       sortedActs,
       incidentActivityIds,
+      incidentExecutions,
       clickableActivityIds,
       selectedActivityId,
       bpmnRef,
     }),
-    [sortedActs, incidentActivityIds, clickableActivityIds, selectedActivityId, bpmnRef, diagramImportRevision]
+    [status, sortedActs, incidentActivityIds, incidentExecutions, clickableActivityIds, selectedActivityId, bpmnRef, diagramImportRevision]
   )
 
   return [

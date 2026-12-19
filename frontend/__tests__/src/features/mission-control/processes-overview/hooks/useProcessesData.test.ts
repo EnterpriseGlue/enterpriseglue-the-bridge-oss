@@ -129,10 +129,10 @@ describe('useProcessesData', () => {
     for (const fn of [fetchProcessDefinitionXml, getActiveActivityCounts, fetchActivityCountsByState, listProcessInstancePage, fetchPreviewCount, setSelectedVersion]) expect(fn).not.toHaveBeenCalled();
     Object.assign(options, { selectedProcess: { key: 'target', label: 'Target' }, selectedVersion: 3, flowNode: 'Task_target', definitionLinkPending: false });
     rerender();
-    await waitFor(() => expect(listProcessInstancePage).toHaveBeenCalledWith(expect.objectContaining({ processDefinitionId: 'target:3:id', activityId: 'Task_target', engineId: 'engine-1' })));
+    await waitFor(() => expect(listProcessInstancePage).toHaveBeenCalledWith(expect.objectContaining({ statusMode: 'instance', processDefinitionId: 'target:3:id', activityId: 'Task_target', engineId: 'engine-1' })));
     expect(fetchProcessDefinitionXml).toHaveBeenCalledWith('target:3:id', 'engine-1');
-    expect(getActiveActivityCounts).toHaveBeenCalledWith('target:3:id', 'engine-1');
-    expect(fetchActivityCountsByState).toHaveBeenCalledWith('target:3:id', { engineId: 'engine-1' });
+    expect(getActiveActivityCounts).not.toHaveBeenCalled();
+    expect(fetchActivityCountsByState).toHaveBeenCalledWith('target:3:id', { statusMode: 'instance', engineId: 'engine-1' });
     expect(fetchPreviewCount).toHaveBeenCalledWith(expect.objectContaining({ processDefinitionId: 'target:3:id', engineId: 'engine-1' }));
     expect(vi.mocked(fetchPreviewCount).mock.calls.every(([body]) => body.processDefinitionId === 'target:3:id' && !body.processDefinitionKey)).toBe(true);
     expect(setSelectedVersion).not.toHaveBeenCalled();
@@ -145,7 +145,7 @@ describe('useProcessesData', () => {
     const options = { selectedVersion: 1, dateFrom: '', timeFrom: '', dateTo: '', timeTo: '' };
     const { result, rerender } = renderProcessesData(options);
     await waitFor(() => expect(result.current.countsByStateQ.isSuccess).toBe(true));
-    expect(fetchActivityCountsByState).toHaveBeenLastCalledWith('order-process:1:id', { engineId: 'engine-1' });
+    expect(fetchActivityCountsByState).toHaveBeenLastCalledWith('order-process:1:id', { statusMode: 'instance', engineId: 'engine-1' });
 
     Object.assign(options, { dateFrom: '2026-11-09', timeFrom: '13:50', dateTo: '2026-11-09', timeTo: '14:02' });
     rerender();
@@ -155,7 +155,7 @@ describe('useProcessesData', () => {
     };
     await waitFor(() => {
       expect(listProcessInstancePage).toHaveBeenLastCalledWith(expect.objectContaining(bounds));
-      expect(fetchActivityCountsByState).toHaveBeenLastCalledWith('order-process:1:id', { engineId: 'engine-1', ...bounds });
+      expect(fetchActivityCountsByState).toHaveBeenLastCalledWith('order-process:1:id', { statusMode: 'instance', engineId: 'engine-1', ...bounds });
     });
 
     options.dateFrom = '';
@@ -163,7 +163,7 @@ describe('useProcessesData', () => {
     rerender();
     await waitFor(() => {
       expect(listProcessInstancePage).toHaveBeenLastCalledWith(expect.objectContaining({ startedAfter: undefined, startedBefore: undefined }));
-      expect(fetchActivityCountsByState).toHaveBeenLastCalledWith('order-process:1:id', { engineId: 'engine-1' });
+      expect(fetchActivityCountsByState).toHaveBeenLastCalledWith('order-process:1:id', { statusMode: 'instance', engineId: 'engine-1' });
     });
   });
 });

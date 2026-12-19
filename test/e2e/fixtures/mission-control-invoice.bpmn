@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="InvoiceFixture" targetNamespace="https://enterpriseglue.ai/test">
+<collaboration id="diagram">
+<participant id="pool" name="Invoice Receipt" processRef="InvoiceReceipt"/>
+</collaboration>
+<process id="InvoiceReceipt" isExecutable="false">
+<laneSet id="lanes">
+<lane id="assistant" name="Team Assistant">
+<flowNodeRef>start</flowNodeRef>
+<flowNodeRef>assign</flowNodeRef>
+<flowNodeRef>review</flowNodeRef>
+<flowNodeRef>success</flowNodeRef>
+<flowNodeRef>reject</flowNodeRef>
+</lane>
+<lane id="approver" name="Approver">
+<flowNodeRef>approve</flowNodeRef>
+<flowNodeRef>decision</flowNodeRef>
+</lane>
+<lane id="accountant" name="Accountant">
+<flowNodeRef>transfer</flowNodeRef>
+<flowNodeRef>archive</flowNodeRef>
+<flowNodeRef>paid</flowNodeRef>
+</lane>
+</laneSet>
+<startEvent id="start" name="Invoice received">
+</startEvent>
+<businessRuleTask id="assign" name="Assign Approver Group">
+</businessRuleTask>
+<userTask id="approve" name="Approve Invoice">
+</userTask>
+<exclusiveGateway id="decision" name="Invoice approved?">
+</exclusiveGateway>
+<callActivity id="review" name="Review Invoice" calledElement="invoice_review">
+</callActivity>
+<exclusiveGateway id="success" name="Review successful?">
+</exclusiveGateway>
+<endEvent id="reject" name="Invoice not processed">
+</endEvent>
+<userTask id="transfer" name="Prepare Bank Transfer">
+</userTask>
+<serviceTask id="archive" name="Archive Invoice">
+<multiInstanceLoopCharacteristics isSequential="false" />
+</serviceTask>
+<endEvent id="paid" name="Invoice processed">
+</endEvent>
+<sequenceFlow id="start_assign" sourceRef="start" targetRef="assign" />
+<sequenceFlow id="assign_approve" sourceRef="assign" targetRef="approve" />
+<sequenceFlow id="approve_decision" sourceRef="approve" targetRef="decision" />
+<sequenceFlow id="decision_review" sourceRef="decision" targetRef="review" name="No"/>
+<sequenceFlow id="review_success" sourceRef="review" targetRef="success" />
+<sequenceFlow id="success_approve" sourceRef="success" targetRef="approve" name="Yes"/>
+<sequenceFlow id="success_reject" sourceRef="success" targetRef="reject" name="No"/>
+<sequenceFlow id="decision_transfer" sourceRef="decision" targetRef="transfer" name="Yes"/>
+<sequenceFlow id="transfer_archive" sourceRef="transfer" targetRef="archive" />
+<sequenceFlow id="archive_paid" sourceRef="archive" targetRef="paid" />
+</process>
+<bpmndi:BPMNDiagram id="previewDiagram">
+<bpmndi:BPMNPlane id="previewPlane" bpmnElement="diagram">
+<bpmndi:BPMNShape id="shape_pool" bpmnElement="pool" isHorizontal="true">
+<dc:Bounds x="0" y="0" width="1100" height="420"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="shape_assistant" bpmnElement="assistant" isHorizontal="true">
+<dc:Bounds x="30" y="0" width="1070" height="140"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="shape_approver" bpmnElement="approver" isHorizontal="true">
+<dc:Bounds x="30" y="140" width="1070" height="140"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="shape_accountant" bpmnElement="accountant" isHorizontal="true">
+<dc:Bounds x="30" y="280" width="1070" height="140"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="shape_start" bpmnElement="start" >
+<dc:Bounds x="87" y="60" width="36" height="36"/>
+<bpmndi:BPMNLabel>
+<dc:Bounds x="60" y="105" width="90" height="32"/>
+</bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="shape_assign" bpmnElement="assign" >
+<dc:Bounds x="173" y="38" width="144" height="80"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="shape_approve" bpmnElement="approve" >
+<dc:Bounds x="351" y="170" width="144" height="80"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="shape_decision" bpmnElement="decision" isMarkerVisible="true">
+<dc:Bounds x="550" y="187" width="46" height="46"/>
+<bpmndi:BPMNLabel>
+<dc:Bounds x="600" y="194" width="94" height="34"/>
+</bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="shape_review" bpmnElement="review" >
+<dc:Bounds x="636" y="38" width="144" height="80"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="shape_success" bpmnElement="success" isMarkerVisible="true">
+<dc:Bounds x="832" y="55" width="46" height="46"/>
+<bpmndi:BPMNLabel>
+<dc:Bounds x="807" y="104" width="96" height="32"/>
+</bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="shape_reject" bpmnElement="reject" >
+<dc:Bounds x="1014" y="60" width="36" height="36"/>
+<bpmndi:BPMNLabel>
+<dc:Bounds x="976" y="103" width="112" height="34"/>
+</bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="shape_transfer" bpmnElement="transfer" >
+<dc:Bounds x="636" y="310" width="144" height="80"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="shape_archive" bpmnElement="archive" >
+<dc:Bounds x="826" y="310" width="144" height="80"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="shape_paid" bpmnElement="paid" >
+<dc:Bounds x="1014" y="332" width="36" height="36"/>
+<bpmndi:BPMNLabel>
+<dc:Bounds x="982" y="377" width="100" height="34"/>
+</bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="di_start_assign" bpmnElement="start_assign">
+<di:waypoint x="123" y="78"/>
+<di:waypoint x="173" y="78"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_assign_approve" bpmnElement="assign_approve">
+<di:waypoint x="317" y="78"/>
+<di:waypoint x="332" y="78"/>
+<di:waypoint x="332" y="210"/>
+<di:waypoint x="351" y="210"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_approve_decision" bpmnElement="approve_decision">
+<di:waypoint x="495" y="210"/>
+<di:waypoint x="550" y="210"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_decision_review" bpmnElement="decision_review">
+<di:waypoint x="573" y="187"/>
+<di:waypoint x="573" y="78"/>
+<di:waypoint x="636" y="78"/>
+<bpmndi:BPMNLabel>
+<dc:Bounds x="589" y="53" width="26" height="20"/>
+</bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_review_success" bpmnElement="review_success">
+<di:waypoint x="780" y="78"/>
+<di:waypoint x="832" y="78"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_success_approve" bpmnElement="success_approve">
+<di:waypoint x="855" y="55"/>
+<di:waypoint x="855" y="15"/>
+<di:waypoint x="423" y="15"/>
+<di:waypoint x="423" y="170"/>
+<bpmndi:BPMNLabel>
+<dc:Bounds x="788" y="17" width="32" height="18"/>
+</bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_success_reject" bpmnElement="success_reject">
+<di:waypoint x="878" y="78"/>
+<di:waypoint x="1014" y="78"/>
+<bpmndi:BPMNLabel>
+<dc:Bounds x="905" y="53" width="28" height="20"/>
+</bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_decision_transfer" bpmnElement="decision_transfer">
+<di:waypoint x="573" y="233"/>
+<di:waypoint x="573" y="350"/>
+<di:waypoint x="636" y="350"/>
+<bpmndi:BPMNLabel>
+<dc:Bounds x="585" y="325" width="32" height="20"/>
+</bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_transfer_archive" bpmnElement="transfer_archive">
+<di:waypoint x="780" y="350"/>
+<di:waypoint x="826" y="350"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_archive_paid" bpmnElement="archive_paid">
+<di:waypoint x="970" y="350"/>
+<di:waypoint x="1014" y="350"/>
+</bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane>
+</bpmndi:BPMNDiagram>
+</definitions>

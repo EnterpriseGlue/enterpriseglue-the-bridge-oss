@@ -2042,91 +2042,14 @@ describe('mission-control engines routes', () => {
     expect(typeof response.body.checkedAt).toBe('number');
   });
 
-  it('lists saved filters only for engines authorized by the action resolver', async () => {
-    const engineFind = vi.fn().mockResolvedValue([
-      { id: 'e1', tenantId: 'tenant-default', tenancyMode: 'dedicated' },
-      { id: 'e2', tenantId: 'tenant-default', tenancyMode: 'dedicated' },
-    ]);
-    const filterFind = vi.fn().mockResolvedValue([
-      {
-        id: 'filter-1',
-        engineId: 'e1',
-        name: 'Open incidents',
-        defKeys: '["payment-process"]',
-        active: true,
-        incidents: true,
-        completed: false,
-        canceled: false,
-        version: null,
-        createdAt: 1,
-      },
-    ]);
-    permissionServiceMock.getKnownEngineIdsForUser.mockResolvedValue(['e1', 'e2']);
-    permissionServiceMock.hasPermission.mockImplementation(async (permission: string, context: { resourceId?: string }) =>
-      permission === 'engine:instance:view' && context.resourceId === 'e1'
-    );
-    (getDataSource as any).mockResolvedValue({
-      getRepository: (entity: any) => entity?.name === 'SavedFilter'
-        ? { find: filterFind }
-        : { find: engineFind },
-    });
-
-    const response = await request(server).get('/engines-api/saved-filters');
-
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual([
-      expect.objectContaining({
-        id: 'filter-1',
-        engineId: 'e1',
-        defKeys: ['payment-process'],
-        version: null,
-      }),
-    ]);
-    expect(filterFind).toHaveBeenCalledWith({
-      where: { engineId: expect.anything() },
-    });
-    expect(permissionServiceMock.hasPermission).toHaveBeenCalledWith('engine:instance:view', expect.objectContaining({
-      userId: 'user-1',
-      resourceType: 'engine',
-      resourceId: 'e1',
-    }));
-  });
-
-  it('creates saved filters only after resolving the target engine action', async () => {
-    const engineFindOne = vi.fn().mockResolvedValue({ id: 'e1', tenantId: 'tenant-default', tenancyMode: 'dedicated' });
-    const filterInsert = vi.fn().mockResolvedValue({});
-    (getDataSource as any).mockResolvedValue({
-      getRepository: (entity: any) => entity?.name === 'SavedFilter'
-        ? { insert: filterInsert }
-        : { findOne: engineFindOne },
-    });
-
-    const response = await request(server)
-      .post('/engines-api/saved-filters')
-      .send({
-        name: 'Open incidents',
-        engineId: 'e1',
-        defKeys: ['payment-process'],
-        active: true,
-        incidents: true,
-      });
-
-    expect(response.status).toBe(201);
-    expect(response.body).toMatchObject({
-      name: 'Open incidents',
-      engineId: 'e1',
-      defKeys: ['payment-process'],
-      active: true,
-      incidents: true,
-    });
-    expect(engineFindOne).toHaveBeenCalledWith({
-      where: { id: 'e1' },
-      select: ['id', 'tenantId', 'tenancyMode', 'tenantResolutionStatus'],
-    });
-    expect(filterInsert).toHaveBeenCalledWith(expect.objectContaining({
-      engineId: 'e1',
-      defKeys: '["payment-process"]',
-    }));
+  it('does not expose the retired saved-filter endpoints', async () => {
+    const collection = '/engines-api/saved-filters';
+    const item = `${collection}/77777777-7777-4777-8777-777777777777`;
+    await request(server).get(collection).expect(404);
+    await request(server).post(collection).send({}).expect(404);
+    await request(server).get(item).expect(404);
+    await request(server).put(item).send({}).expect(404);
+    await request(server).delete(item).expect(404);
   });
 
   it('rejects localhost engine URLs when running in Docker', async () => {

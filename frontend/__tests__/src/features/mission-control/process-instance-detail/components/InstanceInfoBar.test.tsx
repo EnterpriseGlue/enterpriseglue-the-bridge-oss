@@ -20,8 +20,7 @@ describe('InstanceInfoBar', () => {
         historyContext={null}
         defName="Order Process"
         instanceId="inst-1"
-        defs={[{ key: 'order', version: 2 }]}
-        defKey="order"
+        processVersion={2}
         histData={{ startTime: new Date('2024-01-01T00:00:00Z').toISOString() }}
         parentId={null}
         status="ACTIVE"
@@ -38,7 +37,37 @@ describe('InstanceInfoBar', () => {
 
     expect(screen.getByText('Order Process')).toBeInTheDocument();
     expect(screen.getByText('inst-1')).toBeInTheDocument();
-    expect(screen.getByText('ver.')).toBeInTheDocument();
+    expect(screen.getByText('v2')).toBeInTheDocument();
+  });
+
+  it('keeps completed activity timing separate from incidents elsewhere in the instance', () => {
+    render(
+      <InstanceInfoBar
+        historyContext={{
+          activityName: 'Check stock', statusLabel: 'COMPLETED', executions: 2,
+          startTime: '2026-01-03T11:00:00Z', endTime: '2026-01-03T11:01:00Z',
+        }}
+        instanceId="inst-1"
+        status="ACTIVE"
+        incidentCount={1}
+        showModifyAction={false}
+        fmt={(ts) => String(ts || '')}
+        onNavigate={vi.fn()}
+        onCopy={vi.fn()}
+        onSuspend={vi.fn()}
+        onResume={vi.fn()}
+        onModify={vi.fn()}
+        onTerminate={vi.fn()}
+      />
+    );
+
+    const header = screen.getByRole('group', { name: 'Activity summary' });
+    expect(header).toHaveTextContent('Check stock');
+    expect(header).toHaveTextContent('Completed');
+    expect(header).toHaveTextContent('Ended 2026-01-03T11:01:00Z');
+    expect(header).toHaveTextContent('Duration 1 min');
+    expect(header).toHaveTextContent('2 executions');
+    expect(header).not.toHaveTextContent('Elapsed');
   });
 
   it('disables runtime mutation actions when the engine-scoped decisions are denied', () => {
@@ -47,8 +76,7 @@ describe('InstanceInfoBar', () => {
         historyContext={null}
         defName="Order Process"
         instanceId="inst-1"
-        defs={[{ key: 'order', version: 2 }]}
-        defKey="order"
+        processVersion={2}
         histData={{ startTime: new Date('2024-01-01T00:00:00Z').toISOString() }}
         parentId={null}
         status="ACTIVE"

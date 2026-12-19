@@ -306,7 +306,6 @@ async function installGalleryStack(page: Page): Promise<void> {
   await page.route('**/api/authz/external-engine-systems**', (route) => json(route, []));
   await page.route('**/api/identity/mappings', (route) => json(route, []));
   await page.route('**/engines-api/engines', (route) => json(route, [engine]));
-  await page.route('**/engines-api/saved-filters**', (route) => json(route, []));
   await page.route('**/mission-control-api/process-definitions**', (route) => json(route, []));
   await page.route('**/mission-control-api/process-instances**', (route) => json(route, new URL(route.request().url()).searchParams.has('includeTotal') ? { items: [], total: 0 } : []));
   await page.route('**/api/admin/projects**', (route) => json(route, [{

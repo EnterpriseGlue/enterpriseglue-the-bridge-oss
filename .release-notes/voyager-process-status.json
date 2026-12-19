@@ -1,0 +1,84 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "voyager-process-status",
+  "type": "feature",
+  "scope": "voyager",
+  "breaking": true,
+  "audiences": [
+    "users",
+    "operators",
+    "developers"
+  ],
+  "summary": "Show consistent process status and adaptive BPMN badges in Mission Control and remove saved process filters.",
+  "userImpact": [
+    "Filter process instances by status and activity and inspect incidents without obscuring BPMN markers or adding table columns.",
+    "Review and clear start times in Processes and evaluation times in Decisions without resetting other criteria.",
+    "The process overview keeps current criteria in memory. Reloading resets them. Named process filters are no longer available."
+  ],
+  "upgrade": {
+    "required": true,
+    "instructions": [
+      "Update the frontend and host together. Remove any client calls to the retired saved-filter endpoints before upgrading."
+    ]
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "breaking",
+    "changes": [
+      "GET activity-counts-by-state and GET process-instances accept optional statusMode=instance. The former adds definition totals and call incident counts to its response in this mode.",
+      "Removed GET and POST on /engines-api/saved-filters and GET, PUT and DELETE on /engines-api/saved-filters/{id}, along with their shared request and response schemas."
+    ]
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": [
+      "Existing saved_filters rows remain intact."
+    ]
+  },
+  "security": [
+    "Removed the engine.saved-filters.read and engine.saved-filters.manage actions with their endpoints. Existing engine and tenant checks still apply to process queries."
+  ],
+  "documentation": [
+    "docs/development/mission-control-engine-selection.md"
+  ],
+  "customerDocumentation": {
+    "impact": "required",
+    "owner": "EnterpriseGlue",
+    "pages": [
+      "mission-control"
+    ]
+  },
+  "knownLimitations": [
+    "Complete activity counts require engine history. Called-instance navigation requires an authorized execution link."
+  ],
+  "rollback": [
+    "Restore the previous frontend, host and shared packages together. No data migration is required."
+  ],
+  "validation": [
+    "Verify that process start time and decision evaluation time use independent bounds and that clearing a range preserves the other criteria.",
+    "Test corner badge layout, filtering, activity links and incident state transitions in the overview and single-instance viewer.",
+    "Verify the saved-filter controls are absent, requests to retired routes return 404 and the overview starts fresh on reload."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.32.1",
+      "newVersion": "0.33.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.31.0",
+      "newVersion": "0.32.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.39.0",
+      "newVersion": "0.40.0",
+      "impact": "minor"
+    }
+  ]
+}
