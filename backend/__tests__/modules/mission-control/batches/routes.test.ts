@@ -8,6 +8,9 @@ import { Batch } from '@enterpriseglue/shared/infrastructure/persistence/entitie
 import { permissionService } from '@enterpriseglue/shared/services/platform-admin/permissions.js';
 import { markBatchPollerViewer } from '../../../../../packages/backend-host/src/poller/batchPoller.js';
 import {
+  fetchBatchStatistics,
+  fetchJobsByDefinitionIds,
+  fetchJobStacktrace,
   deleteProcessInstancesBatch,
   suspendProcessInstancesBatch,
   processRetries,
@@ -269,6 +272,45 @@ describe('mission-control batches routes', () => {
     }));
     expect(markBatchPollerViewer as unknown as Mock).toHaveBeenCalled();
   });
+
+  it('restricts paged failures to this batch and redacts details before returning them', async () => {
+    batchRepo.findOne.mockResolvedValue({ ...batchDetailRow, camundaBatchId: 'native', batchJobDefinitionId: 'execution', metadata: null })
+    const jobs = Array.from({length:7}, (_,i) => ({
+      id:'job-'+(i+1),batchId:'native',jobDefinitionId:'execution',retries:0,exceptionMessage:'private-value',
+    }))
+    vi.mocked(fetchBatchStatistics).mockResolvedValueOnce({remainingJobs:7,failedJobs:7})
+    vi.mocked(fetchJobsByDefinitionIds).mockResolvedValueOnce([
+      ...jobs, jobs[1], {...jobs[0],id:'foreign',batchId:'other'}, {...jobs[0],id:'unrelated',jobDefinitionId:'other'},
+    ])
+    vi.mocked(fetchJobStacktrace).mockResolvedValue('private-value\n at org.camunda.bpm.engine.X.run(X.java:1)\n at private.Frame(private-value)')
+    const response = await request(app).get('/mission-control-api/batches/batch-1?engineId=engine-1&failurePage=2')
+    expect(response.status).toBe(200)
+    expect(response.body.failedJobCount).toBe(7)
+    expect(response.body.failedJobDetails.map((j:{id:string})=>j.id)).toEqual(['job-6','job-7'])
+    expect(fetchJobStacktrace).toHaveBeenCalledTimes(2)
+    expect(response.text).toContain('org.camunda.bpm.engine.X.run')
+    expect(response.text).not.toContain('private-value')
+  })
+
+  it('leaves tracking unchanged if the engine refuses cancellation', async () => {
+    batchRepo.findOne.mockResolvedValue({ ...batchDetailRow, camundaBatchId:'native', metadata:null })
+    vi.mocked(deleteBatch).mockRejectedValueOnce(new Error('engine refused'))
+    const response = await request(app).delete('/mission-control-api/batches/batch-1?engineId=engine-1')
+    expect(response.status).toBe(500)
+    expect(batchRepo.update).not.toHaveBeenCalled()
+  })
+
+  it.each([{}, { remainingJobs: 0, completedJobs: 10, failedJobs: 0, awaitingMonitor: true }, { remainingJobs: 4, completedJobs: 6, failedJobs: 0 }, { completedJobs: 10 }])(
+    'does not infer completion from an empty failure list and statistics %j', async stats => {
+      batchRepo.findOne.mockResolvedValue({ ...batchDetailRow, camundaBatchId: 'native', totalJobs: 10, metadata: null })
+      vi.mocked(fetchBatchStatistics).mockResolvedValueOnce(stats)
+      const response = await request(app).get('/mission-control-api/batches/batch-1?engineId=engine-1')
+      expect(response.status).toBe(200)
+      expect(response.body.batch.status).toBe('RUNNING')
+      expect(response.body.statistics?.remainingJobs).toBe('remainingJobs' in stats ? stats.remainingJobs : undefined)
+      expect(batchRepo.update).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ status: 'COMPLETED' }))
+    },
+  )
 
   it('marks the batch poller viewer on detail fetch', async () => {
     batchRepo.findOne.mockResolvedValue({

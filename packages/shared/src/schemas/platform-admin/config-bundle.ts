@@ -9,6 +9,7 @@ import {
   IdentityProviderSyncConfigurationSchema,
   IdentityProviderDisplayNameSchema,
   IdentityProviderLoginDomainSchema,
+  IdentityProviderMembershipPolicySchema,
   LdapIdentityProviderConfigurationSchema,
   OidcIdentityProviderConfigurationSchema,
   SamlIdentityProviderConfigurationSchema,
@@ -1235,7 +1236,7 @@ const CommonIdentityProviderSchema = z.object({
   loginDomains: z.array(IdentityProviderLoginDomainSchema).max(20).default([]),
   enabled: z.boolean().default(true),
   authenticationMode: z.enum(['direct', 'claims_only']).default('claims_only'),
-  allowVerifiedEmailLinking: z.boolean().default(false).describe('Single-tenant compatibility option. In pooled mode, verified email alone never links an existing shared account; independent account-control verification is required.'),
+  ...IdentityProviderMembershipPolicySchema.shape,
   authorizationAttributeKeys: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_.-]{0,127}$/)).max(20).optional(),
   directoryTenantId: z.string().min(1).max(255).optional(),
   sync: IdentityProviderSyncConfigurationSchema,
@@ -1261,6 +1262,15 @@ export const ConfigIdentityProvidersFileSchema = z.object({
   identityProviders: z.array(ConfigIdentityProviderSchema),
 }).strict().superRefine((file, ctx) => {
   uniqueKeys(file.identityProviders, ctx, 'identityProviders');
+  file.identityProviders.forEach((provider, index) => {
+    const protocol = provider.type === 'oidc' ? provider.oidc : provider.type === 'saml' ? provider.saml : provider.ldap;
+    for (const key of Object.keys(IdentityProviderMembershipPolicySchema.shape)) {
+      if (key in protocol) ctx.addIssue({
+        code: 'custom', path: ['identityProviders', index, provider.type, key],
+        message: `Set ${key} on the identity provider, outside its protocol configuration`,
+      });
+    }
+  });
   const preferred = file.identityProviders.filter((provider) => provider.preferred);
   if (preferred.length > 1) {
     ctx.addIssue({

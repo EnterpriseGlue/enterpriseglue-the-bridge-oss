@@ -19,6 +19,7 @@ import {
   missionControlRoute,
   enginesAndFiltersRoute,
   batchesRoute,
+  batchManagementRoute,
   migrationRoute,
   directRoute,
   processDefinitionsRoute,
@@ -28,7 +29,10 @@ import {
   messagesRoute,
   decisionsRoute,
   jobsRoute,
+  jobManagementRoute,
   historyExtendedRoute,
+  historyCleanupRoute,
+  monitoringRoute,
   metricsRoute,
   modifyRoute,
 } from '@modules/mission-control/index.js';
@@ -132,6 +136,7 @@ function createTenantScopedRouter(options: CreateTenantScopedRouterOptions = {})
   router.use(missionControlRoute);
   router.use(enginesAndFiltersRoute);
   router.use(batchesRoute);
+  router.use(batchManagementRoute);
   router.use(migrationRoute);
   router.use(directRoute);
   router.use(processInstancesRoute);
@@ -139,7 +144,10 @@ function createTenantScopedRouter(options: CreateTenantScopedRouterOptions = {})
   router.use(externalTasksRoute);
   router.use(messagesRoute);
   router.use(jobsRoute);
+  router.use(jobManagementRoute);
   router.use(historyExtendedRoute);
+  router.use(historyCleanupRoute);
+  router.use(monitoringRoute);
   router.use(metricsRoute);
   router.use(modifyRoute);
 

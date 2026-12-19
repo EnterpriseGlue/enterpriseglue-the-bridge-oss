@@ -529,7 +529,7 @@ describe('configBundleApplyService', () => {
         identityProviders: [{
           key: 'identity.corporate-oidc', type: 'oidc', enabled: true, authenticationMode: 'direct', directoryTenantId: 'corporate-directory',
           displayName: 'Microsoft Entra ID', organization: 'Example Corporation', displayOrder: 10, preferred: true, loginDomains: ['example.com'],
-          allowVerifiedEmailLinking: true, authorizationAttributeKeys: ['department'],
+          allowVerifiedEmailLinking: false, roleMappingMode: 'existing_only', authorizationAttributeKeys: ['department'],
           sync: { triggers: ['login', 'manual'], requiredForLogin: true, incompleteEntitlements: 'fail_closed', connectorCapability: 'claim_only', scheduled: false },
           oidc: { issuerUrl: 'https://login.example.test/tenant/v2.0', clientId: 'enterpriseglue-web', clientSecretRef: 'env://CORPORATE_OIDC_CLIENT_SECRET', callbackUrl: 'http://localhost:5173/api/auth/identity/callback', scopes: ['openid', 'groups'], groupClaim: 'groups', expectedAudience: 'enterpriseglue-web' },
           ownershipMode: 'config_warn',
@@ -557,6 +557,9 @@ describe('configBundleApplyService', () => {
       configurationJson: expect.stringContaining('"expectedAudience":"enterpriseglue-web"'),
       syncJson: expect.stringContaining('"connectorCapability":"claim_only"'),
     }));
+    expect(JSON.parse(providerRepo.insert.mock.calls[0][0].configurationJson)).toMatchObject({
+      allowVerifiedEmailLinking: false, roleMappingMode: 'existing_only', authorizationAttributeKeys: ['department'],
+    });
   });
 
   it('persists config-warning ownership for roles and groups', async () => {
@@ -1653,6 +1656,9 @@ describe('configBundleApplyService', () => {
     const preview = configBundlePreviewService.preview({ bundle: providerBundle, files: providerFiles });
     await configBundleApplyService.apply({ bundle: providerBundle, files: providerFiles, expectedPreviewHash: preview.canonicalHash!, tenantId: 'tenant-a', actorId: 'admin-1' });
     expect(providerRepo.insert).toHaveBeenCalledWith(expect.objectContaining({ key: 'identity.oidc.main', protocol: 'oidc', sourceRef: 'config_bundle:acme.authz' }));
+    expect(JSON.parse(providerRepo.insert.mock.calls[0][0].configurationJson)).toMatchObject({
+      allowVerifiedEmailLinking: true, roleMappingMode: 'combine',
+    });
   });
 
   it('applies a config-owned Runtime Resource Set against a configured engine', async () => {

@@ -25,7 +25,7 @@ import {
 import { logAudit, AuditActions } from '@enterpriseglue/shared/services/audit.js';
 import { buildUserCapabilities } from '@enterpriseglue/shared/services/capabilities.js';
 import { config } from '@enterpriseglue/shared/config/index.js';
-import { createAuthenticatedSessionContext } from '@enterpriseglue/shared/utils/session-identity.js';
+import { createAuthenticatedSessionContext, sessionAccountFields } from '@enterpriseglue/shared/utils/session-identity.js';
 import { getActivePlatformAdministratorUserIds } from '@enterpriseglue/shared/services/platform-admin/PlatformAdministratorMembershipService.js';
 import { AccountVersionSchema, AuthenticatedSessionUserSchema } from '@enterpriseglue/shared/schemas/auth/session.js';
 import { productVersion } from '@enterpriseglue/shared/utils/release-version.js';
@@ -65,18 +65,19 @@ router.get('/api/auth/me', apiLimiter, requireCloudAccountOrTenantAuth, asyncHan
   const isEmailVerified = Boolean(user.isEmailVerified) || isAdminVerificationExempt;
   const platformAdministratorUserIds = await getActivePlatformAdministratorUserIds([user.id], dataSource);
 
+  const passkeyEnrollment = req.user!.sessionClass === 'cloud_account'
+    && req.user!.authenticationMethod === 'email_link' && !!req.user!.sessionId
+    && !platformAdministratorUserIds.has(user.id) && !user.mustResetPassword && Boolean(user.isEmailVerified);
+
   res.json(AuthenticatedSessionUserSchema.parse({
     id: user.id,
     email: user.email,
     firstName: user.firstName,
     lastName: user.lastName,
-    platformRole: platformAdministratorUserIds.has(user.id) ? 'admin' : 'user',
+    ...sessionAccountFields(platformAdministratorUserIds.has(user.id), passkeyEnrollment),
     capabilities: {
       ...capabilities,
-      ...(req.user!.sessionClass === 'cloud_account' ? {
-        canEnrollPasskey: req.user!.authenticationMethod === 'email_link' && !!req.user!.sessionId
-          && !platformAdministratorUserIds.has(user.id) && !user.mustResetPassword && Boolean(user.isEmailVerified),
-      } : {}),
+      ...(req.user!.sessionClass === 'cloud_account' ? { canEnrollPasskey: passkeyEnrollment } : {}),
     },
     isActive: Boolean(user.isActive),
     isEmailVerified,
@@ -138,7 +139,7 @@ router.patch('/api/auth/me', apiLimiter, requireCloudAccountOrTenantAuth, valida
     email: user.email,
     firstName: user.firstName,
     lastName: user.lastName,
-    platformRole: platformAdministratorUserIds.has(user.id) ? 'admin' : 'user',
+    ...sessionAccountFields(platformAdministratorUserIds.has(user.id)),
     capabilities,
     isActive: Boolean(user.isActive),
     isEmailVerified: Boolean(user.isEmailVerified),

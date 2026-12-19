@@ -365,6 +365,8 @@ describe('configBundleExportService', () => {
     const exportedProvider = (result.files['./identity-providers.json'] as any).identityProviders[0];
     expect(exportedProvider.allowVerifiedEmailLinking).toBe(true);
     expect(exportedProvider.oidc.allowVerifiedEmailLinking).toBeUndefined();
+    expect(exportedProvider.roleMappingMode).toBe('combine');
+    expect(exportedProvider.oidc.roleMappingMode).toBeUndefined();
   });
 
   it('exports tenant roles and assignments against the bundle tenant without a raw tenant reference', async () => {

@@ -1,3 +1,4 @@
+import { backgroundTasks } from '../backgroundTasks.js';
 import { createHash } from 'node:crypto';
 
 import {
@@ -105,10 +106,10 @@ export class PluginEngineEventPollerV1 {
 
   start(): void {
     if (this.timer) return;
-    this.timer = setInterval(() => {
+    const cycle = async () => {
       if (this.running) return;
       this.running = true;
-      this.runOnce()
+      await this.runOnce()
         .then((result) => {
           if (result.failed > 0) {
             console.error(
@@ -122,12 +123,13 @@ export class PluginEngineEventPollerV1 {
         .finally(() => {
           this.running = false;
         });
-    }, this.intervalMs);
+    };
+    this.timer = backgroundTasks.register(setInterval(() => backgroundTasks.run(cycle), this.intervalMs));
     this.timer.unref();
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer);
+    if (this.timer) backgroundTasks.cancel(this.timer);
     this.timer = undefined;
   }
 

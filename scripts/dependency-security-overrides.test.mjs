@@ -102,7 +102,7 @@ test('approved mail/Git upgrades and compatible runtime dependencies cannot regr
     'cross-spawn': [7, 1, 1],
     'react-router': [7, 18, 5],
     'react-router-dom': [7, 18, 5],
-    vite: [7, 3, 7],
+    vite: [7, 3, 8],
     vitest: [4, 1, 12],
     '@vitest/mocker': [4, 1, 12],
     zod: [4, 6, 6],

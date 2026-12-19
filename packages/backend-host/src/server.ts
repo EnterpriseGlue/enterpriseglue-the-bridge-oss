@@ -7,6 +7,7 @@ import { bootstrapAdmin, bootstrapDefaultEmailConfig } from '@enterpriseglue/sha
 import { requireAuth } from '@enterpriseglue/shared/middleware/auth.js';
 import { requirePlatformAdmin } from '@enterpriseglue/shared/middleware/platformAuth.js';
 import { requireAction, requireCompositeAction } from '@enterpriseglue/shared/middleware/requireAction.js';
+import { startMonitoring } from './poller/monitoring.js';
 import { startBatchPollerIfActive } from './poller/batchPoller.js';
 import { startSsoDiagnosticsPollerIfEnabled } from './poller/ssoDiagnosticsPoller.js';
 import { startRuntimeInventoryPollerIfEnabled } from './poller/runtimeInventoryPoller.js';
@@ -14,7 +15,10 @@ import { startConfigBundleIdentityReplayPollerIfEnabled } from './poller/configB
 import { startConfigBundleRuntimeReconciliationPollerIfEnabled } from './poller/configBundleRuntimeReconciliationPoller.js';
 import { startCamundaNativeGrantSnapshotRetentionPoller } from './poller/camundaNativeGrantSnapshotRetentionPoller.js';
 import { runConfigBundleBootstrap } from './services/configBundleBootstrap.js';
-import { createLazyConnectionPool } from '@enterpriseglue/shared/db/db-pool.js';
+import { backgroundTasks } from './backgroundTasks.js';
+import { createShutdown } from './serverShutdown.js';
+import { closeDataSource } from '@enterpriseglue/shared/db/data-source.js';
+import { closeConnectionPool, createLazyConnectionPool } from '@enterpriseglue/shared/db/db-pool.js';
 import type { EnterpriseBackendContext } from '@enterpriseglue/enterprise-plugin-api/backend';
 import { createEnterpriseDatabaseContext } from './services/enterpriseDatabaseContext.js';
 import {
@@ -146,8 +150,9 @@ export async function startServer() {
     }
   }
 
+  let server: import('node:http').Server | undefined;
   if (servesHttp) {
-    app.listen(config.port, () => {
+    server = app.listen(config.port, () => {
       logger.info(`Voyager API listening on http://localhost:${config.port}`);
       logger.info(`API docs: http://localhost:${config.port}/api/docs`);
     });
@@ -157,15 +162,24 @@ export async function startServer() {
 
   // Start background pollers
   if (runsWorkers) {
-    void startBatchPollerIfActive();
-    void startSsoDiagnosticsPollerIfEnabled();
-    void startRuntimeInventoryPollerIfEnabled();
-    void startConfigBundleIdentityReplayPollerIfEnabled();
-    void startConfigBundleRuntimeReconciliationPollerIfEnabled();
-    void startCamundaNativeGrantSnapshotRetentionPoller();
+    startMonitoring();
+    backgroundTasks.run(startBatchPollerIfActive);
+    backgroundTasks.run(startSsoDiagnosticsPollerIfEnabled);
+    backgroundTasks.run(startRuntimeInventoryPollerIfEnabled);
+    backgroundTasks.run(startConfigBundleIdentityReplayPollerIfEnabled);
+    backgroundTasks.run(startConfigBundleRuntimeReconciliationPollerIfEnabled);
+    backgroundTasks.run(startCamundaNativeGrantSnapshotRetentionPoller);
   }
 
-  // Graceful shutdown
-  process.on('SIGINT', () => process.exit(0));
-  process.on('SIGTERM', () => process.exit(0));
+  const shutdown = createShutdown({
+    tasks: backgroundTasks,
+    server,
+    disconnect: async () => { await Promise.all([closeConnectionPool(), closeDataSource()]); },
+    exit: status => {
+      if (status) logger.error('Server shutdown did not complete cleanly');
+      process.exit(status);
+    },
+  });
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }

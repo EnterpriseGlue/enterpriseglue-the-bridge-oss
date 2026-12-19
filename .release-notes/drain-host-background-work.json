@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "drain-host-background-work",
+  "type": "fix",
+  "scope": "backend-host",
+  "breaking": false,
+  "audiences": ["operators", "developers"],
+  "summary": "Wait for active HTTP responses, pollers and plugin dispatchers during server shutdown.",
+  "userImpact": ["The host stops accepting new work during termination and gives active cycles time to finish."],
+  "upgrade": {"required": false, "instructions": []},
+  "configuration": ["Allow at least 30 seconds for termination after any pre-stop hook."],
+  "api": {"compatibility": "none", "changes": []},
+  "database": {"migrations": [], "rollbackSupported": true, "notes": []},
+  "security": [],
+  "documentation": ["docs/runbooks/kubernetes-production-host.md"],
+  "customerDocumentation": {"impact": "none", "owner": "Backend host", "pages": [], "reason": "Only the internal process shutdown sequence changes. User workflows are unchanged."},
+  "knownLimitations": ["Shutdown fails after 25 seconds. External writes still require separate settlement evidence."],
+  "rollback": ["Restore the previous backend host package and drain workloads before stopping the previous host."],
+  "validation": ["Exercise shutdown during a request and a running poller, duplicate signals, a timeout and failed database closure."],
+  "packages": [{"name": "@enterpriseglue/backend-host", "previousVersion": "0.32.0", "newVersion": "0.32.1", "impact": "patch"}]
+}

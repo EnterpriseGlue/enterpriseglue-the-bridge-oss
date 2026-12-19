@@ -1,0 +1,16 @@
+{
+  "engineId": "example-engine",
+  "operation": "processRemoval",
+  "options": {
+    "mode": "calculated",
+    "hierarchical": true
+  },
+  "filters": {
+    "keys": [
+      "invoice-review"
+    ]
+  },
+  "selected": [
+    "instance-1"
+  ]
+}

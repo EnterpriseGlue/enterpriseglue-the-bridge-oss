@@ -150,7 +150,6 @@ function bundleFor(input: { bundleKey: string; providerKey: string; groupKey: st
         type: 'oidc',
         enabled: true,
         authenticationMode: 'direct',
-        allowVerifiedEmailLinking: true,
         sync: {
           triggers: ['login'],
           requiredForLogin: true,
@@ -230,6 +229,10 @@ test.describe('Local OIDC configuration-to-login authorization rehearsal', () =>
       await chooser.close();
 
       const operator = await signInWithKeycloak(operatorContext, providerKey, true, 'Configured OIDC identity');
+      if (process.env.LOCAL_OIDC_PASSWORD_USER_ID) {
+        const session = await requestJson<{ id: string }>(operator, '/api/auth/me');
+        expect(session.body?.id).toBe(process.env.LOCAL_OIDC_PASSWORD_USER_ID);
+      }
       const visible = await requestJson<Engine[]>(operator, '/engines-api/engines');
       expect(visible.status, JSON.stringify(visible.body)).toBe(200);
       expect(visible.body).toHaveLength(1);

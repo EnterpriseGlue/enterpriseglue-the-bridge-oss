@@ -193,14 +193,26 @@ test.describe('Smoke: fine-grained local engine access', () => {
     await loginAs(page, fixture.runtimeScopedEmail!, fixture.runtimeScopedPassword!);
     await page.goto(`/t/default/mission-control/processes?engineId=${encodeURIComponent(fixture.runtimeScopedEngineId!)}`);
 
-    const processPicker = page.getByRole('combobox', { name: 'Process', exact: true });
+    const processPicker = page.locator('#sidebar-process-filter');
     await expect(processPicker).toBeVisible();
     await processPicker.click();
-    await expect(page.getByRole('option', { name: 'Invoice Approval', exact: true })).toBeVisible();
-    await expect(page.getByRole('option', { name: 'invoice-sequential-review', exact: true })).toHaveCount(0);
+    const dialog = page.getByRole('dialog', { name: 'Choose a process', exact: true });
+    const options = dialog.getByRole('listbox').getByRole('option');
+    await expect(options).toHaveCount(1);
+    await expect(options.locator('strong')).toHaveText('Invoice Approval');
+    await expect(options.locator('code')).toHaveText('invoice-process');
+    await expect(dialog.getByText('Invoice Sequential Review', { exact: true })).toHaveCount(0);
 
-    await page.getByRole('option', { name: 'Invoice Approval', exact: true }).click();
-    await expect(processPicker).toHaveValue('Invoice Approval');
+    // A direct key search must not reveal a sibling hidden by the initial list.
+    await dialog.getByRole('combobox').fill('invoice-sequential-review');
+    await expect(dialog.getByRole('heading', { name: 'No matching processes' })).toBeVisible();
+    await expect(options).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Clear search', exact: true }).click();
+    await expect(options).toHaveCount(1);
+    await options.click();
+    await expect(dialog).toHaveCount(0);
+    await expect(processPicker.locator('strong')).toHaveText('Invoice Approval');
+    await expect(processPicker.locator('code')).toHaveText('invoice-process');
   });
 
   test('does not honor an expired scoped assignment', async ({ page }) => {

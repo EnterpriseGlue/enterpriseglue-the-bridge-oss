@@ -89,6 +89,7 @@ export const BatchDetailSchema = z.object({
   batch: BatchSchema,
   engine: BatchEngineInfoSchema.nullable().optional(),
   statistics: BatchStatisticsSchema.nullable().optional(),
+  failedJobCount: z.number().int().nonnegative().optional(),
   failedJobDetails: z.array(BatchFailedJobDetailSchema).optional(),
   runtimeActionDecisions: BatchRuntimeActionDecisionsSchema.optional(),
 }).strict();

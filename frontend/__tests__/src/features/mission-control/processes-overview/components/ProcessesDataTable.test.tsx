@@ -78,6 +78,50 @@ function LocationProbe() {
 }
 
 describe('ProcessesDataTable', () => {
+  it('preserves the checkbox and label through hover, selection and deselection', () => {
+    const data = [{ id: 'pi-1', state: 'ACTIVE' }, { id: 'pi-2', state: 'COMPLETED' }] satisfies ProcessesDataTableData;
+    function SelectableTable() {
+      const [hoveredRowId, setHoveredRowId] = React.useState<string | null>(null);
+      const [selectedMap, setSelectedMap] = React.useState<Record<string, boolean>>({});
+      return (
+        <ProcessesDataTable
+          data={data}
+          onActivate={vi.fn()} onSuspend={vi.fn()} onRetry={vi.fn()} onTerminate={vi.fn()}
+          hoveredRowId={hoveredRowId} setHoveredRowId={setHoveredRowId}
+          selectedMap={selectedMap} setSelectedMap={setSelectedMap} retryingMap={{}}
+        />
+      );
+    }
+    render(<MemoryRouter><SelectableTable /></MemoryRouter>);
+    const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select instance pi-1' });
+    const label = checkbox.labels![0];
+    const selectAll = screen.getByRole('checkbox', { name: 'Select all instances on this page' });
+    const row = checkbox.closest('tr')!;
+
+    fireEvent.mouseDown(label);
+    fireEvent.mouseEnter(row);
+    expect(checkbox).toBeInTheDocument();
+    expect(checkbox.labels![0]).toBe(label);
+    fireEvent.mouseUp(label);
+    fireEvent.click(label);
+    expect(checkbox).toBeChecked();
+    expect(selectAll).toBePartiallyChecked();
+
+    checkbox.focus();
+    fireEvent.mouseLeave(row);
+    fireEvent.click(checkbox);
+    expect(checkbox).not.toBeChecked();
+    expect(checkbox).toHaveFocus();
+    expect(selectAll).not.toBePartiallyChecked();
+
+    selectAll.focus();
+    fireEvent.click(selectAll);
+    expect(selectAll).toHaveFocus();
+    expect(selectAll).toBeChecked();
+    expect(checkbox).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select instance pi-2' })).toBeChecked();
+  });
+
   it.each(['empty response', 'unmatched search'])('keeps the table empty state for %s', (scenario) => {
     renderTable(scenario === 'unmatched search' ? 'no-matching-process' : '', scenario === 'empty response' ? [] : undefined);
 
@@ -118,6 +162,25 @@ describe('ProcessesDataTable', () => {
 
     expect(screen.getByTestId('location')).toHaveTextContent(
       '/t/default/mission-control/processes/instances/pi-1?engineId=engine-2',
+    );
+  });
+
+  it.each([
+    ['237fad73...024b01', '237fad73-8913-4b51-bf77-825dfc024b01'],
+    ['c5527e50...8110d7', 'c5527e50-1758-45af-9844-aa13978110d7'],
+  ])('uses the full identifier behind %s for filtering and navigation', (display, fullId) => {
+    renderTable(fullId, [{
+      id: '237fad73-8913-4b51-bf77-825dfc024b01',
+      superProcessInstanceId: 'c5527e50-1758-45af-9844-aa13978110d7',
+      processDefinitionKey: 'invoice-receipt',
+      state: 'ACTIVE',
+    }], undefined, 'engine-2');
+
+    const link = screen.getByRole('button', { name: display });
+    expect(link).toHaveAttribute('title', fullId);
+    fireEvent.click(link);
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      `/t/default/mission-control/processes/instances/${fullId}?engineId=engine-2`,
     );
   });
 

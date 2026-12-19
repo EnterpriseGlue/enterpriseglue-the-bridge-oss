@@ -245,6 +245,9 @@ export const EnginePermissions = {
   PROCESS_CANCEL: 'engine:process:cancel',
   PROCESS_MODIFY: 'engine:process:modify',
   
+  HISTORY_RUN: 'engine:history:run',
+  HISTORY_RETRY: 'engine:history:retry',
+  HISTORY_RETENTION: 'engine:history:retention',
   INSTANCE_VIEW: 'engine:instance:view',
   INSTANCE_DELETE: 'engine:instance:delete',
   INSTANCE_RETRY: 'engine:instance:retry',
@@ -1181,6 +1184,9 @@ export const ProjectRolePermissions: Record<string, ProjectPermission[]> = {
 export const EngineRolePermissions: Record<string, EnginePermission[]> = {
   owner: [
     EnginePermissions.ENGINE_EDIT,
+    EnginePermissions.HISTORY_RUN,
+    EnginePermissions.HISTORY_RETRY,
+    EnginePermissions.HISTORY_RETENTION,
     EnginePermissions.ENGINE_DELETE,
     EnginePermissions.ENGINE_ACTIVATE,
     EnginePermissions.SECRETS_VIEW,
@@ -1214,6 +1220,9 @@ export const EngineRolePermissions: Record<string, EnginePermission[]> = {
   ],
   delegate: [
     EnginePermissions.ENGINE_EDIT,
+    EnginePermissions.HISTORY_RUN,
+    EnginePermissions.HISTORY_RETRY,
+    EnginePermissions.HISTORY_RETENTION,
     EnginePermissions.ENGINE_ACTIVATE,
     EnginePermissions.SECRETS_VIEW,
     EnginePermissions.SECRETS_MANAGE,

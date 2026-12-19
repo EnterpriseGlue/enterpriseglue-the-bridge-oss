@@ -2656,7 +2656,7 @@ r.get('/engines-api/engines/:id/health', engineLimiter, requireAuth, requireEngi
     }
   }
   // Select all then sort in memory
-  const rows = (await healthRepo.find({ where: { engineId } })).map((row) => ({
+  const rows = (await healthRepo.find({ where: { engineId, status: Not('monitoring-v1') } })).map((row) => ({
     ...row,
     // TypeORM transformers cover normal entity hydration. Keep this response
     // boundary defensive for driver-specific and legacy repository results.

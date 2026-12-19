@@ -1,3 +1,4 @@
+import { backgroundTasks } from '../backgroundTasks.js';
 import { randomUUID } from 'node:crypto';
 
 import {
@@ -139,25 +140,26 @@ export class PluginContributionAvailabilityDispatcherV1 {
 
   start(): void {
     if (this.timer) return;
-    void this.runOnce().catch(() => {
+    backgroundTasks.run(() => this.runOnce().catch(() => {
       console.error('[Plugin availability] Initial refresh cycle failed');
-    });
-    this.timer = setInterval(() => {
+    }));
+    const cycle = async () => {
       if (this.running) return;
       this.running = true;
-      this.runOnce()
+      await this.runOnce()
         .catch(() => {
           console.error('[Plugin availability] Refresh cycle failed');
         })
         .finally(() => {
           this.running = false;
         });
-    }, this.intervalMs);
+    };
+    this.timer = backgroundTasks.register(setInterval(() => backgroundTasks.run(cycle), this.intervalMs));
     this.timer.unref();
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer);
+    if (this.timer) backgroundTasks.cancel(this.timer);
     this.timer = undefined;
   }
 

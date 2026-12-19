@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
+import { ConfigIdentityProviderSchema } from '@enterpriseglue/shared/schemas/platform-admin/config-bundle.js';
 import { AuthzGroup } from '@enterpriseglue/shared/infrastructure/persistence/entities/AuthzGroup.js';
 import { Engine } from '@enterpriseglue/shared/infrastructure/persistence/entities/Engine.js';
 import { EngineBackstopGroupMapping } from '@enterpriseglue/shared/infrastructure/persistence/entities/EngineBackstopGroupMapping.js';
@@ -829,6 +830,33 @@ describe('configBundleDiffService', () => {
     expect(result.changes).toEqual(expect.arrayContaining([
       expect.objectContaining({ objectType: 'identity_provider', key: 'identity.oidc.main', operation: 'create' }),
     ]));
+  });
+
+  it('keeps legacy provider exports idempotent and detects independent changes to either policy', async () => {
+    const oidc = { issuerUrl: 'https://login.example.test', clientId: 'enterpriseglue',
+      callbackUrl: 'https://app.example.test/callback', scopes: ['openid', 'email'] };
+    const provider = ConfigIdentityProviderSchema.parse({
+      key: 'identity.oidc.main', type: 'oidc', sync: { triggers: ['login'] }, oidc,
+    });
+    const persisted = {
+      id: 'existing', tenantId: 'tenant-a', key: provider.key, sourceRef: 'config_bundle:acme.authz',
+      protocol: 'oidc', isEnabled: provider.enabled, authenticationMode: provider.authenticationMode,
+      loginDomainsJson: '[]', organization: null, directoryTenantId: null, ownershipMode: 'config_locked',
+      syncJson: JSON.stringify(provider.sync), configurationJson: JSON.stringify(oidc),
+    };
+    const operation = async (policy: Record<string, unknown>) => {
+      mockDataSource([], [], [], [], [persisted]);
+      const result = await configBundleDiffService.diff({
+        bundle: { ...bundle, imports: ['./identity-providers.json'] },
+        files: { './identity-providers.json': { identityProviders: [{ ...provider, ...policy }] } },
+      }, 'tenant-a');
+      return result.changes.find(change => change.objectType === 'identity_provider')?.operation;
+    };
+    expect(await operation({ allowVerifiedEmailLinking: false, roleMappingMode: 'combine' })).toBe('noop');
+    expect(await operation({ allowVerifiedEmailLinking: true })).toBe('update');
+    expect(await operation({ roleMappingMode: 'existing_only' })).toBe('update');
+    persisted.configurationJson = JSON.stringify({ ...oidc, allowVerifiedEmailLinking: true, roleMappingMode: 'existing_only' });
+    expect(await operation({})).toBe('noop');
   });
 
   it('identifies creation for a provider-neutral identity mapping', async () => {

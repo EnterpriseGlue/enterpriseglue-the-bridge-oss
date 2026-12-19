@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "id": "voyager-process-checkbox",
+  "type": "fix",
+  "scope": "mission-control",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "developers"
+  ],
+  "summary": "Keep process instance checkboxes mounted when the pointer enters a row in Voyager.",
+  "userImpact": [
+    "The first click on a process instance checkbox now selects the row reliably in WebKit. Keyboard focus stays on the checkbox when the selection changes."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [],
+  "documentation": [
+    "docs/development/mission-control-engine-selection.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "Mission Control",
+    "pages": [],
+    "reason": "Restores existing checkbox behavior without changing the selection workflow or available actions."
+  },
+  "knownLimitations": [],
+  "rollback": [
+    "Restore the previous frontend host package."
+  ],
+  "validation": [
+    "Exercise checkbox identity, focus, and page selection in the process table component test.",
+    "Run the existing process paging and search test in WebKit, Chromium, and Firefox."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.30.0",
+      "newVersion": "0.30.1",
+      "impact": "patch"
+    }
+  ]
+}

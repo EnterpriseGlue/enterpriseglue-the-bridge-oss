@@ -30,6 +30,9 @@ const ProcessInstanceDetailPage = React.lazy(() => import('../features/mission-c
 const Decisions = React.lazy(() => import('../features/mission-control/decisions-overview/components/Decisions'))
 const DecisionHistoryDetail = React.lazy(() => import('../features/mission-control/decision-instance-detail/components/DecisionHistoryDetail'))
 const BatchesPage = React.lazy(() => import('../features/mission-control/batches/BatchesPage'))
+const JobsPage = React.lazy(() => import('../features/mission-control/jobs/JobsPage'))
+const MonitoringPage = React.lazy(() => import('../features/mission-control/monitoring/MonitoringPage'))
+const HistoryCleanupPage = React.lazy(() => import('../features/mission-control/history-cleanup/HistoryCleanupPage'))
 const MigrationWizardPage = React.lazy(() => import('../features/mission-control/migration-wizard/MigrationWizardPage'))
 
 // Platform Admin pages
@@ -86,6 +89,7 @@ import {
   hasPlatformPermission,
   hasStarbaseUiAccess,
   MISSION_CONTROL_BATCHES_ENGINE_PERMISSIONS,
+  MISSION_CONTROL_CLEANUP_ENGINE_PERMISSIONS,
   MISSION_CONTROL_DECISIONS_ENGINE_PERMISSIONS,
   MISSION_CONTROL_MIGRATION_ENGINE_PERMISSIONS,
   MISSION_CONTROL_NAV_ENGINE_PERMISSIONS,
@@ -604,6 +608,42 @@ export function createProtectedChildRoutes(isRootLevel: boolean, directoryPath?:
       )
     },
     { 
+      path: `${pathPrefix}mission-control/jobs`,
+      element: (
+        <FeatureFlagGuard flag="missionControl" fallback={<Navigate to={fallbackPath} replace />}>
+          <MissionControlRoleGuard requiredEnginePermissions={MISSION_CONTROL_BATCHES_ENGINE_PERMISSIONS}>
+            <LazyRoute message="Loading jobs...">
+              <JobsPage />
+            </LazyRoute>
+          </MissionControlRoleGuard>
+        </FeatureFlagGuard>
+      )
+    },
+    {
+      path: `${pathPrefix}mission-control/monitoring`,
+      element: (
+        <FeatureFlagGuard flag="missionControl" fallback={<Navigate to={fallbackPath} replace />}>
+          <MissionControlRoleGuard requiredEnginePermissions={MISSION_CONTROL_CLEANUP_ENGINE_PERMISSIONS}>
+            <LazyRoute message="Loading monitoring...">
+              <MonitoringPage />
+            </LazyRoute>
+          </MissionControlRoleGuard>
+        </FeatureFlagGuard>
+      )
+    },
+    {
+      path: `${pathPrefix}mission-control/history-cleanup`,
+      element: (
+        <FeatureFlagGuard flag="missionControl" fallback={<Navigate to={fallbackPath} replace />}>
+          <MissionControlRoleGuard requiredEnginePermissions={MISSION_CONTROL_CLEANUP_ENGINE_PERMISSIONS}>
+            <LazyRoute message="Loading history cleanup...">
+              <HistoryCleanupPage />
+            </LazyRoute>
+          </MissionControlRoleGuard>
+        </FeatureFlagGuard>
+      )
+    },
+    {
       path: `${pathPrefix}mission-control/migration/new`, 
       element: (
         <FeatureFlagGuard flag="missionControl" fallback={<Navigate to={fallbackPath} replace />}>

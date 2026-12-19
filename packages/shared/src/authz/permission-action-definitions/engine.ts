@@ -448,6 +448,130 @@ export const ENGINE_AUTHZ_ACTIONS = [
       ],
     },
   {
+      actionId: 'engine.runtime.batches.manage',
+      permissionId: 'engine:edit',
+      resourceType: 'engine',
+      operation: 'read',
+      risk: 'medium',
+      audit: false,
+      category: 'Mission Control Batches',
+      description: 'Inspect batches across a dedicated engine.',
+      ui: [{ surfaceId: 'mission-control.batches.manage', behavior: 'hide' }],
+      routes: [
+        {
+          method: 'GET',
+          route: '/mission-control-api/batch-management',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'GET',
+          route: '/t/{tenantSlug}/mission-control-api/batch-management',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
+          route: '/mission-control-api/batch-management/preview',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/batch-management/preview',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+      ],
+    },
+  {
+      actionId: 'engine.runtime.batches.history.delete',
+      permissionId: 'engine:instance:delete',
+      resourceType: 'engine',
+      operation: 'delete',
+      risk: 'critical',
+      audit: true,
+      category: 'Mission Control Batches',
+      description: 'Delete reviewed historical data.',
+      ui: [{ surfaceId: 'mission-control.batches.history.delete', behavior: 'hide' }],
+      routes: [
+        {
+          method: 'POST',
+          route: '/mission-control-api/batch-management/delete-instances',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/batch-management/delete-instances',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
+          route: '/mission-control-api/batch-management/delete-history',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/batch-management/delete-history',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+      ],
+    },
+  {
+      actionId: 'engine.runtime.batches.removal-time',
+      permissionId: 'engine:history:retention',
+      resourceType: 'engine',
+      operation: 'update',
+      risk: 'high',
+      audit: true,
+      category: 'Mission Control Batches',
+      description: 'Change historical removal times.',
+      ui: [{ surfaceId: 'mission-control.batches.removal-time', behavior: 'hide' }],
+      routes: [
+        {
+          method: 'POST',
+          route: '/mission-control-api/batch-management/removal-time',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/batch-management/removal-time',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+      ],
+    },
+  {
+      actionId: 'engine.runtime.batches.jobs.skip',
+      permissionId: 'engine:instance:delete',
+      resourceType: 'engine',
+      operation: 'delete',
+      risk: 'critical',
+      audit: true,
+      category: 'Mission Control Batches',
+      description: 'Skip a single failed execution job in a batch.',
+      ui: [{ surfaceId: 'mission-control.batches.jobs.skip', behavior: 'hide' }],
+      routes: [
+        {
+          method: 'POST',
+          route: '/mission-control-api/batch-management/skip',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/batch-management/skip',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+      ],
+    },
+  {
       actionId: 'engine.runtime.batches.read',
       permissionId: 'engine:instance:view',
       resourceType: 'engine',
@@ -485,6 +609,18 @@ export const ENGINE_AUTHZ_ACTIONS = [
       routes: [
         {
           method: 'POST',
+          route: '/mission-control-api/batch-management/cancel-instances',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/batch-management/cancel-instances',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
           route: '/mission-control-api/batches/process-instances/delete',
           resourceResolver: 'engine.byId',
           additionalChecks: ['engineId is resolved from request body by action middleware'],
@@ -502,6 +638,18 @@ export const ENGINE_AUTHZ_ACTIONS = [
       description: 'Create an async batch that suspends process instances on an engine.',
       ui: [{ surfaceId: 'mission-control.batches.suspend-instances', behavior: 'disable' }],
       routes: [
+        {
+          method: 'POST',
+          route: '/mission-control-api/batch-management/suspend',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/batch-management/suspend',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
         {
           method: 'POST',
           route: '/mission-control-api/batches/process-instances/suspend',
@@ -523,6 +671,18 @@ export const ENGINE_AUTHZ_ACTIONS = [
       routes: [
         {
           method: 'POST',
+          route: '/mission-control-api/batch-management/activate',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/batch-management/activate',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
           route: '/mission-control-api/batches/process-instances/activate',
           resourceResolver: 'engine.byId',
           additionalChecks: ['engineId is resolved from request body by action middleware'],
@@ -540,6 +700,30 @@ export const ENGINE_AUTHZ_ACTIONS = [
       description: 'Create an async batch that retries failed jobs for process instances on an engine.',
       ui: [{ surfaceId: 'mission-control.batches.retry-jobs', behavior: 'disable' }],
       routes: [
+        {
+          method: 'POST',
+          route: '/mission-control-api/batch-management/retries',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/batch-management/retries',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
+          route: '/mission-control-api/batch-management/retry',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/batch-management/retry',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
         {
           method: 'POST',
           route: '/mission-control-api/batches/jobs/retries',
@@ -560,6 +744,18 @@ export const ENGINE_AUTHZ_ACTIONS = [
       ui: [{ surfaceId: 'mission-control.batches.suspension-toggle', behavior: 'disable' }],
       routes: [
         {
+          method: 'POST',
+          route: '/mission-control-api/batch-management/suspension',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/batch-management/suspension',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
           method: 'PUT',
           route: '/mission-control-api/batches/{id}/suspended',
           resourceResolver: 'engine.byId',
@@ -579,6 +775,18 @@ export const ENGINE_AUTHZ_ACTIONS = [
       ui: [{ surfaceId: 'mission-control.batches.cancel', behavior: 'disable' }],
       routes: [
         {
+          method: 'POST',
+          route: '/mission-control-api/batch-management/cancel',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/batch-management/cancel',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
           method: 'DELETE',
           route: '/mission-control-api/batches/{id}',
           resourceResolver: 'engine.byId',
@@ -597,6 +805,18 @@ export const ENGINE_AUTHZ_ACTIONS = [
       description: 'Delete a completed, failed, or canceled local async batch record.',
       ui: [{ surfaceId: 'mission-control.batches.delete-record', behavior: 'disable' }],
       routes: [
+        {
+          method: 'POST',
+          route: '/mission-control-api/batch-management/remove',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/batch-management/remove',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
         {
           method: 'DELETE',
           route: '/mission-control-api/batches/{id}/record',
@@ -1119,6 +1339,18 @@ export const ENGINE_AUTHZ_ACTIONS = [
       routes: [
         {
           method: 'POST',
+          route: '/mission-control-api/batch-management/variables',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/batch-management/variables',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
           route: '/mission-control-api/process-instances/{id}/variables',
           resourceResolver: 'engine.byId',
           additionalChecks: ['engineId is resolved from request body by action middleware', 'engine:variables:value:view is required at the same scope to prevent blind writes'],
@@ -1631,6 +1863,18 @@ export const ENGINE_AUTHZ_ACTIONS = [
       routes: [
         {
           method: 'POST',
+          route: '/mission-control-api/batch-management/message',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/batch-management/message',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Dedicated tenant-owned engine and engine-wide batch access'],
+        },
+        {
+          method: 'POST',
           route: '/mission-control-api/messages',
           resourceResolver: 'engine.byId',
           additionalChecks: ['engineId is resolved from request body by action middleware'],
@@ -1835,6 +2079,56 @@ export const ENGINE_AUTHZ_ACTIONS = [
       ],
     },
   {
+      actionId: 'engine.runtime.jobs.due-date.update',
+      permissionId: 'engine:process:modify',
+      resourceType: 'engine',
+      operation: 'update',
+      risk: 'high',
+      audit: true,
+      category: 'Mission Control Jobs',
+      description: 'Edit or recalculate the due date of a job.',
+      ui: [{ surfaceId: 'mission-control.jobs.due-date', behavior: 'disable', coverage: 'runtime-enforced' }],
+      routes: [
+        {
+          method: 'POST',
+          route: '/mission-control-api/job-management/{id}/due-date',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Review runtime process and tenant scope'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/job-management/{id}/due-date',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Review runtime process and tenant scope'],
+        },
+      ],
+    },
+  {
+      actionId: 'engine.runtime.job-definitions.priority.update',
+      permissionId: 'engine:process:modify',
+      resourceType: 'engine',
+      operation: 'update',
+      risk: 'high',
+      audit: true,
+      category: 'Mission Control Jobs',
+      description: 'Override or restore job definition priority.',
+      ui: [{ surfaceId: 'mission-control.jobs.priority', behavior: 'disable', coverage: 'runtime-enforced' }],
+      routes: [
+        {
+          method: 'POST',
+          route: '/mission-control-api/job-management/{id}/priority',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Review runtime process and tenant scope'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/job-management/{id}/priority',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Review runtime process and tenant scope'],
+        },
+      ],
+    },
+  {
       actionId: 'engine.runtime.jobs.read',
       permissionId: 'engine:instance:view',
       resourceType: 'engine',
@@ -1845,6 +2139,18 @@ export const ENGINE_AUTHZ_ACTIONS = [
       description: 'Read executable jobs from an engine.',
       ui: [{ surfaceId: 'mission-control.jobs.list', behavior: 'hide', coverage: 'runtime-enforced' }],
       routes: [
+        {
+          method: 'GET',
+          route: '/mission-control-api/job-management',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Review runtime process and tenant scope'],
+        },
+        {
+          method: 'GET',
+          route: '/t/{tenantSlug}/mission-control-api/job-management',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Review runtime process and tenant scope'],
+        },
         {
           method: 'GET',
           route: '/mission-control-api/jobs',
@@ -1880,8 +2186,20 @@ export const ENGINE_AUTHZ_ACTIONS = [
       audit: true,
       category: 'Mission Control Jobs',
       description: 'Execute a job immediately.',
-      ui: [{ surfaceId: 'mission-control.jobs.execute', behavior: 'disable', coverage: 'api-only' }],
+      ui: [{ surfaceId: 'mission-control.jobs.execute', behavior: 'disable', coverage: 'runtime-enforced' }],
       routes: [
+        {
+          method: 'POST',
+          route: '/mission-control-api/job-management/{id}/execute',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Review runtime process and tenant scope'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/job-management/{id}/execute',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Review runtime process and tenant scope'],
+        },
         {
           method: 'POST',
           route: '/mission-control-api/jobs/{id}/execute',
@@ -1899,8 +2217,20 @@ export const ENGINE_AUTHZ_ACTIONS = [
       audit: true,
       category: 'Mission Control Jobs',
       description: 'Set retry count for a job.',
-      ui: [{ surfaceId: 'mission-control.jobs.retries', behavior: 'disable', coverage: 'api-only' }],
+      ui: [{ surfaceId: 'mission-control.jobs.retries', behavior: 'disable', coverage: 'runtime-enforced' }],
       routes: [
+        {
+          method: 'POST',
+          route: '/mission-control-api/job-management/{id}/retry',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Review runtime process and tenant scope'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/job-management/{id}/retry',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Review runtime process and tenant scope'],
+        },
         {
           method: 'PUT',
           route: '/mission-control-api/jobs/{id}/retries',
@@ -1918,8 +2248,20 @@ export const ENGINE_AUTHZ_ACTIONS = [
       audit: true,
       category: 'Mission Control Jobs',
       description: 'Suspend or activate a job.',
-      ui: [{ surfaceId: 'mission-control.jobs.suspension', behavior: 'disable', coverage: 'api-only' }],
+      ui: [{ surfaceId: 'mission-control.jobs.suspension', behavior: 'disable', coverage: 'runtime-enforced' }],
       routes: [
+        {
+          method: 'POST',
+          route: '/mission-control-api/job-management/{id}/suspension',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Review runtime process and tenant scope'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/job-management/{id}/suspension',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Review runtime process and tenant scope'],
+        },
         {
           method: 'PUT',
           route: '/mission-control-api/jobs/{id}/suspended',
@@ -1937,7 +2279,7 @@ export const ENGINE_AUTHZ_ACTIONS = [
       audit: false,
       category: 'Mission Control Jobs',
       description: 'Read job definitions from an engine.',
-      ui: [{ surfaceId: 'mission-control.job-definitions.list', behavior: 'hide', coverage: 'api-only' }],
+      ui: [{ surfaceId: 'mission-control.job-definitions.list', behavior: 'hide', coverage: 'runtime-enforced' }],
       routes: [
         {
           method: 'GET',
@@ -1956,8 +2298,20 @@ export const ENGINE_AUTHZ_ACTIONS = [
       audit: true,
       category: 'Mission Control Jobs',
       description: 'Set retry count for a job definition.',
-      ui: [{ surfaceId: 'mission-control.job-definitions.retries', behavior: 'disable', coverage: 'api-only' }],
+      ui: [{ surfaceId: 'mission-control.job-definitions.retries', behavior: 'disable', coverage: 'runtime-enforced' }],
       routes: [
+        {
+          method: 'POST',
+          route: '/mission-control-api/job-management/{id}/definition-retry',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Review runtime process and tenant scope'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/job-management/{id}/definition-retry',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Review runtime process and tenant scope'],
+        },
         {
           method: 'PUT',
           route: '/mission-control-api/job-definitions/{id}/retries',
@@ -1975,13 +2329,200 @@ export const ENGINE_AUTHZ_ACTIONS = [
       audit: true,
       category: 'Mission Control Jobs',
       description: 'Suspend or activate a job definition.',
-      ui: [{ surfaceId: 'mission-control.job-definitions.suspension', behavior: 'disable', coverage: 'api-only' }],
+      ui: [{ surfaceId: 'mission-control.job-definitions.suspension', behavior: 'disable', coverage: 'runtime-enforced' }],
       routes: [
+        {
+          method: 'POST',
+          route: '/mission-control-api/job-management/{id}/definition-suspension',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Review runtime process and tenant scope'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/job-management/{id}/definition-suspension',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Review runtime process and tenant scope'],
+        },
         {
           method: 'PUT',
           route: '/mission-control-api/job-definitions/{id}/suspended',
           resourceResolver: 'engine.byId',
           additionalChecks: ['engineId is resolved from request body by action middleware'],
+        },
+      ],
+    },
+  {
+    actionId: 'engine.runtime.history-cleanup.run',
+    permissionId: 'engine:history:run',
+    resourceType: 'engine',
+    operation: 'update',
+    risk: 'high',
+    audit: true,
+    category: 'Mission Control History Cleanup',
+    description: 'Request immediate cleanup across the selected engine.',
+    ui: [{ surfaceId: 'mission-control.history-cleanup.run', behavior: 'disable' }],
+    routes: [
+      {
+        method: 'POST',
+        route: '/mission-control-api/history-cleanup/run',
+        resourceResolver: 'engine.byId',
+        additionalChecks: ['Requires instance view and edit on a dedicated engine owned by the active tenant'],
+      },
+      {
+        method: 'POST',
+        route: '/t/{tenantSlug}/mission-control-api/history-cleanup/run',
+        resourceResolver: 'engine.byId',
+        additionalChecks: ['Requires instance view and edit on a dedicated engine owned by the active tenant'],
+      },
+    ],
+  },
+  {
+    actionId: 'engine.runtime.history-cleanup.retry',
+    permissionId: 'engine:history:retry',
+    resourceType: 'engine',
+    operation: 'update',
+    risk: 'high',
+    audit: true,
+    category: 'Mission Control History Cleanup',
+    description: 'Restore one retry for an exhausted cleanup worker.',
+    ui: [{ surfaceId: 'mission-control.history-cleanup.retry', behavior: 'disable' }],
+    routes: [
+      {
+        method: 'POST',
+        route: '/mission-control-api/history-cleanup/retry',
+        resourceResolver: 'engine.byId',
+        additionalChecks: ['Requires instance view and edit on a dedicated engine owned by the active tenant'],
+      },
+      {
+        method: 'POST',
+        route: '/t/{tenantSlug}/mission-control-api/history-cleanup/retry',
+        resourceResolver: 'engine.byId',
+        additionalChecks: ['Requires instance view and edit on a dedicated engine owned by the active tenant'],
+      },
+    ],
+  },
+  {
+    actionId: 'engine.runtime.history-cleanup.retention',
+    permissionId: 'engine:history:retention',
+    resourceType: 'engine',
+    operation: 'update',
+    risk: 'high',
+    audit: true,
+    category: 'Mission Control History Cleanup',
+    description: 'Change retention on a single deployed process or decision version.',
+    ui: [{ surfaceId: 'mission-control.history-cleanup.retention', behavior: 'disable' }],
+    routes: [
+      {
+        method: 'POST',
+        route: '/mission-control-api/history-cleanup/retention',
+        resourceResolver: 'engine.byId',
+        additionalChecks: ['Requires instance view and edit on a dedicated engine owned by the active tenant'],
+      },
+      {
+        method: 'POST',
+        route: '/t/{tenantSlug}/mission-control-api/history-cleanup/retention',
+        resourceResolver: 'engine.byId',
+        additionalChecks: ['Requires instance view and edit on a dedicated engine owned by the active tenant'],
+      },
+    ],
+  },
+  {
+    actionId: 'engine.runtime.history-cleanup.failure',
+    permissionId: 'engine:edit',
+    resourceType: 'engine',
+    operation: 'read',
+    risk: 'medium',
+    audit: true,
+    category: 'Mission Control History Cleanup',
+    description: 'Read sanitized diagnostics for a failed cleanup worker.',
+    ui: [{ surfaceId: 'mission-control.history-cleanup.failure', behavior: 'hide' }],
+    routes: [
+      {
+        method: 'GET',
+        route: '/mission-control-api/history-cleanup/failure',
+        resourceResolver: 'engine.byId',
+        additionalChecks: ['Requires instance view and edit on a dedicated engine owned by the active tenant'],
+      },
+      {
+        method: 'GET',
+        route: '/t/{tenantSlug}/mission-control-api/history-cleanup/failure',
+        resourceResolver: 'engine.byId',
+        additionalChecks: ['Requires instance view and edit on a dedicated engine owned by the active tenant'],
+      },
+    ],
+  },
+  {
+      actionId: 'engine.runtime.monitoring.read',
+      permissionId: 'engine:edit',
+      resourceType: 'engine',
+      operation: 'read',
+      risk: 'medium',
+      audit: false,
+      category: 'Mission Control Monitoring',
+      description: 'Inspect operational alerts and trends on a dedicated engine.',
+      ui: [{ surfaceId: 'mission-control.monitoring', behavior: 'hide' }],
+      routes: [
+        {
+          method: 'GET',
+          route: '/mission-control-api/monitoring',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Requires engine:instance:view and a ready, dedicated engine owned by the active tenant with engine-wide access'],
+        },
+        {
+          method: 'GET',
+          route: '/t/{tenantSlug}/mission-control-api/monitoring',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Requires engine:instance:view and a ready, dedicated engine owned by the active tenant with engine-wide access'],
+        },
+      ],
+    },
+  {
+      actionId: 'engine.runtime.monitoring.acknowledge',
+      permissionId: 'engine:instance:retry',
+      resourceType: 'engine',
+      operation: 'update',
+      risk: 'medium',
+      audit: true,
+      category: 'Mission Control Monitoring',
+      description: 'Acknowledge one current alert occurrence on a dedicated engine.',
+      ui: [{ surfaceId: 'mission-control.monitoring.acknowledge', behavior: 'disable' }],
+      routes: [
+        {
+          method: 'POST',
+          route: '/mission-control-api/monitoring/acknowledge',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Requires engine:edit, engine:instance:view and a ready, dedicated engine owned by the active tenant with engine-wide access'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/monitoring/acknowledge',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Requires engine:edit, engine:instance:view and a ready, dedicated engine owned by the active tenant with engine-wide access'],
+        },
+      ],
+    },
+  {
+      actionId: 'engine.runtime.history-cleanup.read',
+      permissionId: 'engine:edit',
+      resourceType: 'engine',
+      operation: 'read',
+      risk: 'medium',
+      audit: false,
+      category: 'Mission Control History Cleanup',
+      description: 'Inspect engine-wide history cleanup on a dedicated engine.',
+      ui: [{ surfaceId: 'mission-control.history-cleanup', behavior: 'hide' }],
+      routes: [
+        {
+          method: 'GET',
+          route: '/mission-control-api/history-cleanup',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Requires engine:instance:view and a ready, dedicated engine owned by the active tenant with engine-wide access'],
+        },
+        {
+          method: 'GET',
+          route: '/t/{tenantSlug}/mission-control-api/history-cleanup',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['Requires engine:instance:view and a ready, dedicated engine owned by the active tenant with engine-wide access'],
         },
       ],
     },

@@ -28,7 +28,7 @@ import { IdentityProvider } from '@enterpriseglue/shared/infrastructure/persiste
 import { ExternalIdentity } from '@enterpriseglue/shared/infrastructure/persistence/entities/ExternalIdentity.js';
 import { auditFromRequest, logAudit, AuditActions } from '@enterpriseglue/shared/services/audit.js';
 import { config, shouldUseSecureCookies } from '@enterpriseglue/shared/config/index.js';
-import { createAuthenticatedSessionContext } from '@enterpriseglue/shared/utils/session-identity.js';
+import { createAuthenticatedSessionContext, sessionAccountFields } from '@enterpriseglue/shared/utils/session-identity.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { RefreshToken } from '@enterpriseglue/shared/infrastructure/persistence/entities/RefreshToken.js';
 import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
@@ -373,7 +373,7 @@ async function authenticateDirectLdap(req: Request, res: Response, provider: Ide
         email: user.email,
         firstName: user.firstName,
         lastName: user.lastName,
-        platformRole: platformAdministratorUserIds.has(user.id) ? 'admin' : 'user',
+        ...sessionAccountFields(platformAdministratorUserIds.has(user.id)),
         session: createAuthenticatedSessionContext(user.id, session.tenantId),
       },
       expiresIn: config.jwtAccessTokenExpires,

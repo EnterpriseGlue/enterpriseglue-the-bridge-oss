@@ -23,6 +23,24 @@ shown explicitly rather than leaving an empty runtime shell. This behavior is
 shared by the dashboard, Mission Control overview pages, detail routes, and
 other consumers of `useSelectedEngine`.
 
+## Overview definition filters
+
+`ProSidebar` shares the process and decision inventory queries with their
+respective overviews. `DefinitionFilter` groups rows by definition key, using
+the highest numeric version for each label and version badge. Choosing a new
+key updates the existing filter store in one operation and clears process node
+state. Choosing the current key preserves the version, including the `null`
+value for all versions. `ProSidebar` keeps separate process and decision
+queries in memory, independent of the instance search. Opening the picker
+selects the full query once. Reset clears the active query, and switching
+engine or authorization scope clears both.
+
+Deployment ordering uses timestamps from the latest rows. If needed and
+permitted by `engine.deployments.read`, the open picker joins the engine's
+deployment list by `deploymentId`. Its query cache is scoped to the engine
+and the current engine selection scope. Undated rows sort last by name. If
+no dates are available the picker reports the fallback to name order.
+
 ## Variable transport
 
 Runtime variable reads verify the same engine's live process identity before
@@ -85,7 +103,27 @@ the actual frontend write adapter and shared read transport against real engine
 persistence; the host HTTP hop is stubbed, so API authorization and live tenant
 isolation still require their own gates. Failure blocks candidate qualification.
 
+## Process instance table
+
+The Processes overview opts into a fixed table layout through the compact
+table's viewport class. Keep column sizing tied to the column IDs. The name
+column absorbs remaining space, and the table viewport scrolls horizontally
+when its columns no longer fit. Only clipped names need a keyboard stop and a
+tooltip. The Decisions overview retains the shared component's default sizing.
+
+Both identifier links retain the full value for filtering, clipboard access
+and navigation with the current engine. Only the visible label is shortened.
+The browser test in `test/e2e/mission-control-instance-table.spec.ts` exercises
+these rows at desktop and narrow widths with a simulated engine.
+
 ## Browser coverage
+
+The process paging test in `test/e2e/mission-control-process-paging.spec.ts`
+clicks the first row's checkbox label directly. Keep this first click in the
+WebKit check. Hovering the row in advance can hide a lost click when React
+replaces the label between pointer press and release. The process table keeps
+the selection column's renderers at module scope and reads the current page's
+selection from a table-local context.
 
 The process-instance smoke test deliberately removes the persisted
 `engine-selector` value before navigating directly to a detail URL. It then

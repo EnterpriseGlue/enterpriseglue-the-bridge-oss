@@ -22,7 +22,7 @@ import { EngineProjectAccess } from '@enterpriseglue/shared/infrastructure/persi
 import { EngineAccessRequest } from '@enterpriseglue/shared/infrastructure/persistence/entities/EngineAccessRequest.js';
 import { EnvironmentTag } from '@enterpriseglue/shared/infrastructure/persistence/entities/EnvironmentTag.js';
 import { ProjectEngineTarget } from '@enterpriseglue/shared/infrastructure/persistence/entities/ProjectEngineTarget.js';
-import { In, IsNull, type EntityManager } from 'typeorm';
+import { In, Not, IsNull, type EntityManager } from 'typeorm';
 import { CascadeDeleteService } from '@enterpriseglue/shared/services/cascade-delete.js';
 import { engineTenancyVisibilityWhere } from '@enterpriseglue/shared/engine-tenancy/visibility.js';
 import { OSS_DEFAULT_TENANT_ID } from '@enterpriseglue/shared/authz/tenant-scope.js';
@@ -681,7 +681,7 @@ r.get('/starbase-api/projects/:projectId/engine-access', apiLimiter, requireAuth
     
     // Get latest health status for all engines
     const healthRows = await engineHealthRepo.find({
-      where: { engineId: In(visibleEngineIds) },
+      where: { engineId: In(visibleEngineIds), status: Not('monitoring-v1') },
       order: { checkedAt: 'DESC' },
       select: ['engineId', 'status', 'latencyMs', 'checkedAt']
     });

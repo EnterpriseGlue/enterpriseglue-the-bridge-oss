@@ -1,12 +1,13 @@
 import React from 'react'
 import { Tile, Button } from '@carbon/react'
-import { FlowData, BatchJob, DecisionTree, GameConsole } from '@carbon/icons-react'
+import { Activity, FlowData, BatchJob, DecisionTree, GameConsole, Time } from '@carbon/icons-react'
 import { PageLayout, PageHeader, PAGE_GRADIENTS } from '../../../shared/components/PageLayout'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { useTenantNavigate } from '../../../shared/hooks/useTenantNavigate'
 import {
   hasMissionControlSectionAccess,
   MISSION_CONTROL_BATCHES_ENGINE_PERMISSIONS,
+  MISSION_CONTROL_CLEANUP_ENGINE_PERMISSIONS,
   MISSION_CONTROL_DECISIONS_ENGINE_PERMISSIONS,
   MISSION_CONTROL_PROCESSES_ENGINE_PERMISSIONS,
 } from '../../../shared/auth/permissions'
@@ -40,6 +41,24 @@ export default function MissionControlHome() {
       actionIds: ['engine.instances.read'],
     },
     {
+      title: 'Monitoring',
+      description: 'Review alerts, check observation coverage and follow history cleanup trends.',
+      icon: Activity,
+      path: '/mission-control/monitoring',
+      color: 'var(--color-info)',
+      permissions: MISSION_CONTROL_CLEANUP_ENGINE_PERMISSIONS,
+      actionIds: [],
+    },
+    {
+      title: 'Jobs',
+      description: 'Inspect timers, suspended jobs and failures on the selected engine.',
+      icon: Activity,
+      path: '/mission-control/jobs',
+      color: 'var(--color-info)',
+      permissions: MISSION_CONTROL_PROCESSES_ENGINE_PERMISSIONS,
+      actionIds: ['engine.runtime.jobs.read'],
+    },
+    {
       title: 'Batches',
       description: 'Track batch operations and background jobs. Monitor the status of bulk operations like retries, suspensions, and deletions.',
       icon: BatchJob,
@@ -56,6 +75,15 @@ export default function MissionControlHome() {
       color: 'var(--color-warning)',
       permissions: MISSION_CONTROL_DECISIONS_ENGINE_PERMISSIONS,
       actionIds: ['engine.instances.read'],
+    },
+    {
+      title: 'History cleanup',
+      description: 'Check the cleanup window, review retention and see how much history is eligible for removal.',
+      icon: Time,
+      path: '/mission-control/history-cleanup',
+      color: 'var(--color-info)',
+      permissions: MISSION_CONTROL_CLEANUP_ENGINE_PERMISSIONS,
+      actionIds: [],
     },
   ].filter((section) => hasMissionControlSectionAccess(permissions, user, section.permissions) || hasRequiredEngineActions(permissions, section.actionIds))
 

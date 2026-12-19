@@ -78,6 +78,7 @@ async function installAccount(page: Page, memberships: Array<typeof alpha & { la
       return authenticated ? json(route, {
         id: 'workspace-account', email: 'ada@example.test', firstName: 'Ada', lastName: 'Lovelace',
         platformRole: operator ? 'admin' : 'user', authProvider: 'oidc', isActive: true, isEmailVerified: true,
+        accountAccess: { platformAdministrator: operator, passkeyEnrollment: false },
         mustResetPassword: false, createdAt: 1_700_000_000_000,
         session: { principal: { type: 'user', id: 'workspace-account' }, tenant: {
           id: selected?.tenantId ?? null,

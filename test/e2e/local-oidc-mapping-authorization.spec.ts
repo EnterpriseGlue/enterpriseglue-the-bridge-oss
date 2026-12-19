@@ -157,8 +157,8 @@ async function createProviderThroughUi(page: Page, providerKey: string): Promise
   await fillProviderField(page, '#identity-provider-expected-audience', clientId);
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Membership', exact: true })).toBeFocused();
-  const emailLinkingToggle = page.getByLabel('Allow verified email account linking');
-  if (await emailLinkingToggle.getAttribute('aria-checked') !== 'true') await emailLinkingToggle.press('Space');
+  const emailLinkingToggle = page.getByLabel('Automatically link accounts by verified email');
+  await expect(page.getByLabel('SSO roles')).toHaveValue('combine');
   await expect(emailLinkingToggle).toHaveAttribute('aria-checked', 'true');
   if (directoryTenantId) await fillProviderField(page, '#identity-provider-directory-tenant', directoryTenantId);
   // Carbon renders this toggle as a button with role=switch, not a native
@@ -323,6 +323,10 @@ test.describe('Local OIDC mapping authorization rehearsal', () => {
       await captureLiveScreenshot(admin, '61a-identity-mapping-live-oidc-configuration.png');
 
       const operator = await signInWithProvider(operatorContext, providerKey);
+      if (process.env.LOCAL_OIDC_PASSWORD_USER_ID) {
+        const session = await requestJson<SessionUser>(operator, '/api/auth/me');
+        expect(session.body?.id).toBe(process.env.LOCAL_OIDC_PASSWORD_USER_ID);
+      }
       const initialInventory = await requestJson<Engine[]>(operator, '/engines-api/engines');
       expect(initialInventory.status, JSON.stringify(initialInventory.body)).toBe(200);
       expect(initialInventory.body?.map((engine) => engine.id)).toEqual([allowedEngine.id]);

@@ -94,6 +94,13 @@ describe('mission-control jobs routes', () => {
     expect(listJobs).toHaveBeenCalledWith('engine-1', {});
   });
 
+  it('parses bounded HTTP job filters without treating false as true', async () => {
+    await request(app).get('/mission-control-api/jobs')
+      .query({ engineId: 'engine-1', firstResult: '20', maxResults: '21', suspended: 'false', timers: 'true' }).expect(200)
+    expect(listJobs).toHaveBeenLastCalledWith('engine-1', { firstResult: 20, maxResults: 21, suspended: false, timers: true })
+    await request(app).get('/mission-control-api/jobs').query({ engineId: 'engine-1', maxResults: '-1' }).expect(400)
+  })
+
   it('gets job by id', async () => {
     const response = await request(app)
       .get('/mission-control-api/jobs/j1')

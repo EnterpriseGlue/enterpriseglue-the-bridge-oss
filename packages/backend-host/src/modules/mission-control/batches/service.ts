@@ -2,12 +2,12 @@
  * Mission Control batch service
  */
 
+import { readBatchProgress } from './statistics.js'
 import { logger } from '@enterpriseglue/shared/utils/logger.js'
 import {
   camundaGet,
   deleteBatchById,
   getBatchInfo,
-  getBatchStatistics,
   postJobRetriesAsync,
   postProcessInstanceDeleteAsync,
   postProcessInstanceSuspendedAsync,
@@ -140,18 +140,18 @@ export async function processRetries(engineId: string, batchId: string, processI
 
     // PHASE 4: Monitor Camunda batch completion (if exists)
     if (camundaBatchId) {
-      await monitorCamundaBatch(engineId, batchId, camundaBatchId, metadata)
+      if (!await monitorCamundaBatch(engineId, batchId, camundaBatchId, metadata)) return
     }
 
     // Final status update
     const finalMeta = await getFinalMetadata(batchId)
-    const allCompleted = finalMeta.jobsCompleted + finalMeta.externalTasksCompleted === totalItems
+    if (!camundaBatchId && finalMeta.externalTasksCompleted + finalMeta.externalTasksFailed < totalItems) return
     const hasFailed = finalMeta.jobsFailed + finalMeta.externalTasksFailed > 0
 
     await batchRepo.update(
       { id: batchId },
       {
-        status: allCompleted ? 'COMPLETED' : (hasFailed ? 'FAILED' : 'COMPLETED'),
+        status: hasFailed ? 'FAILED' : 'COMPLETED',
         progress: 100,
         completedJobs: finalMeta.jobsCompleted + finalMeta.externalTasksCompleted,
         failedJobs: finalMeta.jobsFailed + finalMeta.externalTasksFailed,
@@ -267,11 +267,11 @@ export async function monitorCamundaBatch(engineId: string, batchId: string, cam
   const dataSource = await getDataSource()
   const batchRepo = dataSource.getRepository(Batch)
 
-  let done = false
-  while (!done) {
+  for (let attempt = 0; attempt < 30; attempt++) {
     await new Promise((r) => setTimeout(r, 2000))
-    const statsRaw = await getBatchStatistics<any>(engineId, camundaBatchId)
+    const statsRaw = await readBatchProgress(engineId, camundaBatchId)
     const stats = normalizeBatchStatistics(statsRaw)
+    if (stats.remainingJobs == null || stats.failedJobs == null || stats.completedJobs == null) continue
 
     const completedJobs = stats.completedJobs ?? 0
     const failedJobs = stats.failedJobs ?? 0
@@ -296,10 +296,11 @@ export async function monitorCamundaBatch(engineId: string, batchId: string, cam
       }
     )
 
-    if (remainingJobs === 0) {
-      done = true
-    }
+    if (!statsRaw?.awaitingMonitor && (remainingJobs === 0 || remainingJobs === failedJobs) && completedJobs + failedJobs > 0 &&
+      (statsRaw?.totalJobs == null || completedJobs + failedJobs === statsRaw.totalJobs)) return true
   }
+  // The viewer poller reconciles requests still running after this bounded wait.
+  return false
 }
 
 export async function getFinalMetadata(batchId: string) {
@@ -343,7 +344,9 @@ export async function fetchBatchInfo(engineId: string, id: string) {
 }
 
 export async function fetchBatchStatistics(engineId: string, id: string) {
-  return normalizeBatchStatistics(await getBatchStatistics<any>(engineId, id))
+  const snapshot = await readBatchProgress(engineId, id)
+  const stats = normalizeBatchStatistics(snapshot)
+  return snapshot?.awaitingMonitor ? { ...stats, awaitingMonitor: true } : stats
 }
 
 export async function deleteBatch(engineId: string, id: string) {

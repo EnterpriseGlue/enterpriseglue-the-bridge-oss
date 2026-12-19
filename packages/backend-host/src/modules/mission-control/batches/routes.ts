@@ -16,6 +16,7 @@ import {
   deleteProcessInstancesBatch,
   setBatchSuspended,
 } from './service.js'
+import { sanitizedTrace } from '../shared/trace.js'
 import { markBatchPollerViewer } from '../../../poller/batchPoller.js'
 import { piiRedactionService } from '@enterpriseglue/shared/services/pii/PiiRedactionService.js'
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js'
@@ -284,29 +285,16 @@ r.get('/mission-control-api/batches/:id', requireAuth, requireRuntimeCollectionA
       // De-dupe by id
       const byId = new Map<string, any>()
       for (const j of all) {
-        if (j?.id) byId.set(String(j.id), j)
+        if (j?.id && batchJobDefIds.has(j.jobDefinitionId) && (!j.batchId || j.batchId === row!.camundaBatchId)) byId.set(String(j.id), j)
       }
       return Array.from(byId.values()).filter((j: any) => j?.exceptionMessage)
+        .sort((a,b) => String(a.id).localeCompare(String(b.id)))
     }
 
-    // If statistics API failed or returned nothing, query jobs directly to detect failures
-    if (!stats || typeof stats !== 'object' || Object.keys(stats).length === 0) {
-      try {
-        failedJobs = await fetchFailedBatchJobs()
-        const failedCount = failedJobs.length
-        const totalJobs = engine?.totalJobs || row.totalJobs || undefined
-        stats = {
-          failedJobs: failedCount,
-          remainingJobs: 0,
-          completedJobs: typeof totalJobs === 'number' ? Math.max(0, totalJobs - failedCount) : undefined,
-        }
-      } catch (e) { logger.debug('Failed to fetch failed batch jobs', { batchId, error: e }) }
-    } else {
-      // Even when stats exist, we still want failed job details (but only for the batch job definitions)
-      try {
-        failedJobs = await fetchFailedBatchJobs()
-      } catch (e) { logger.debug('Failed to fetch failed batch jobs', { batchId, error: e }) }
-    }
+    // A failed-job query alone cannot establish whether any work remains.
+    try {
+      failedJobs = await fetchFailedBatchJobs()
+    } catch (e) { logger.debug('Failed to fetch failed batch jobs', { batchId, error: e }) }
   }
   // Synthesize statistics for completed batches if engine has already GC'd stats
   let outStats: any = stats && typeof stats === 'object' ? { ...stats } : {}
@@ -331,10 +319,9 @@ r.get('/mission-control-api/batches/:id', requireAuth, requireRuntimeCollectionA
 
   // Heal incorrect FAILED status when we have explicit stats and they indicate success.
   // This can happen if earlier logic accidentally attributed unrelated failing jobs to the batch.
-  const hasExplicitStats =
-    typeof outStats.failedJobs === 'number' ||
-    typeof outStats.remainingJobs === 'number' ||
-    typeof outStats.completedJobs === 'number'
+  const hasExplicitStats = !stats?.awaitingMonitor && stats?.remainingJobs === 0 && stats.failedJobs === 0 &&
+    typeof stats.completedJobs === 'number' && stats.completedJobs > 0 &&
+    (total == null || stats.completedJobs === total)
   if (
     row.status === 'FAILED' &&
     hasExplicitStats &&
@@ -376,10 +363,10 @@ r.get('/mission-control-api/batches/:id', requireAuth, requireRuntimeCollectionA
   
   // Update local batch status if we detected failures and there are no remaining jobs
   let batchError: string | null = null
-  if ((row!.status === 'RUNNING' || row!.status === 'COMPLETED') && failed > 0 && remaining === 0) {
+  if ((row!.status === 'RUNNING' || row!.status === 'COMPLETED') && failed > 0 && (remaining === failed || remaining === 0)) {
     // All jobs processed, some failed - mark as FAILED
     const errorMsg = failedJobs.length > 0
-      ? failedJobs[0].exceptionMessage
+      ? 'Exception details redacted'
       : (typeof total === 'number' ? `${failed} of ${total} jobs failed` : `${failed} job(s) failed`)
     await batchRepo.update({ id: batchId }, { 
       status: 'FAILED', 
@@ -395,21 +382,23 @@ r.get('/mission-control-api/batches/:id', requireAuth, requireRuntimeCollectionA
     batchError = errorMsg
   } else if (failedJobs.length > 0 && !row!.lastError) {
     // Store the error message for display even if batch is still running
-    batchError = failedJobs[0].exceptionMessage
+    batchError = 'Exception details redacted'
   }
   
+  const page = Number(req.query.failurePage ?? 1)
+  if (!Number.isSafeInteger(page) || page < 1 || page > 1000000) throw Errors.validation('Invalid failure page')
   const failedJobDetails = await Promise.all(
-    failedJobs.slice(0, 5).map(async (j: any) => {
+    failedJobs.slice((page - 1) * 5, page * 5).map(async (j: any) => {
       let stacktrace: string | undefined
       try {
         if (j?.id) {
           const trace = await fetchJobStacktrace(engineId, j.id)
-          if (typeof trace === 'string') stacktrace = trace
+          stacktrace = sanitizedTrace(trace)?.join('\n')
         }
       } catch (e) { logger.debug('Failed to fetch job stacktrace', { jobId: j?.id, error: e }) }
       return {
         id: j.id,
-        exceptionMessage: j.exceptionMessage,
+        exceptionMessage: 'Exception details redacted',
         retries: j.retries,
         jobDefinitionId: j.jobDefinitionId,
         processInstanceId: j.processInstanceId,
@@ -435,6 +424,7 @@ r.get('/mission-control-api/batches/:id', requireAuth, requireRuntimeCollectionA
     engine,
     statistics: outStats,
     failedJobDetails,
+    failedJobCount: failedJobs.length,
     ...(runtimeActionDecisions ? { runtimeActionDecisions } : {}),
   }, 'errors')
 
@@ -450,7 +440,8 @@ r.delete('/mission-control-api/batches/:id', requireAuth, requireRuntimeCollecti
   if (!row) throw Errors.notFound('Batch', batchId)
   requireVisibleBatch(row, req.authorizedRuntimeResourceKeys)
   if (row.camundaBatchId) {
-    try { await deleteBatch(engineId, row.camundaBatchId) } catch (e) { logger.debug('Failed to delete batch from engine (best-effort)', { batchId, error: e }) }
+    // Only persist cancellation after an acknowledged engine delete.
+    await deleteBatch(engineId, row.camundaBatchId)
   }
   const now = Date.now()
   await batchRepo.update({ id: batchId }, { status: 'CANCELED', updatedAt: now })

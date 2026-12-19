@@ -1,3 +1,4 @@
+import { backgroundTasks } from '../backgroundTasks.js';
 import { ssoSyncDiagnosticsService } from '@enterpriseglue/shared/services/platform-admin/SsoSyncDiagnosticsService.js';
 import { logger } from '@enterpriseglue/shared/utils/logger.js';
 import { identityProviderService } from '@enterpriseglue/shared/services/platform-admin/IdentityProviderService.js';
@@ -161,19 +162,17 @@ export async function startSsoDiagnosticsPollerIfEnabled(options: SsoDiagnostics
     }
   };
 
-  timer = setInterval(() => {
-    void tick();
-  }, intervalMs);
+  timer = backgroundTasks.every(tick, intervalMs);
 
   if (runOnStart) {
-    void tick();
+    backgroundTasks.run(tick);
   }
 
   return timer;
 }
 
 export function stopSsoDiagnosticsPoller() {
-  if (timer) clearInterval(timer);
+  if (timer) backgroundTasks.cancel(timer);
   timer = null;
   running = false;
 }

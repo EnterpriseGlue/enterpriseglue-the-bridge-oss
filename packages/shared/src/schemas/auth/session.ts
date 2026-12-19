@@ -37,6 +37,11 @@ export const AuthenticatedSessionUserSchema = z.object({
   firstName: z.string().nullable().optional(),
   lastName: z.string().nullable().optional(),
   platformRole: z.enum(['admin', 'user']).optional(),
+  // Account state comes from the authenticated host, independently of tenant grants.
+  accountAccess: z.object({
+    platformAdministrator: z.boolean(),
+    passkeyEnrollment: z.boolean(),
+  }).optional(),
   capabilities: z.record(z.string(), z.boolean()).optional(),
   isActive: z.boolean().optional(),
   isEmailVerified: z.boolean().optional(),

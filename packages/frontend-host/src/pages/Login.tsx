@@ -814,7 +814,7 @@ export default function Login() {
 
         {managedMfaRecovery && (tenantSlug
           ? <Button as={RouterLink} to="/admin-recovery">Open platform recovery</Button>
-          : isAuthenticated && user?.platformRole === 'admin'
+          : isAuthenticated && user?.accountAccess?.platformAdministrator === true
             ? recoverySessionActive
               ? <InlineNotification kind="success" lowContrast hideCloseButton title="Recovery session active"
                   subtitle="Use the recovery session within five minutes." />

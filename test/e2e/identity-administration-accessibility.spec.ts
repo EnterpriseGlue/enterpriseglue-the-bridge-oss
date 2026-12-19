@@ -126,13 +126,23 @@ test.describe('Identity Provider and Mapping accessibility release checks', () =
     await page.route('**/api/identity/providers', (route) => fulfillJson(route, { error: 'Identity provider service unavailable' }, 503));
     await page.route('**/api/identity/mappings', (route) => fulfillJson(route, { error: 'Identity mapping service unavailable' }, 503));
 
-    await page.goto('/admin/settings/identity-providers');
+    // Start the announcement check after the first failed request. A cold
+    // page load and the query's retry delay otherwise share one timeout.
+    const [providerResponse] = await Promise.all([
+      page.waitForResponse('**/api/identity/providers'),
+      page.goto('/admin/settings/identity-providers'),
+    ]);
+    expect(providerResponse.status()).toBe(503);
     const providerError = page.getByText('Identity providers could not be loaded', { exact: true });
     await expect(providerError).toBeVisible();
     await expect(providerError.locator('xpath=ancestor-or-self::*[@role="alert" or @role="alertdialog" or @aria-live="assertive"][1]')).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
 
-    await activateSettingsSection(page, 'Identity Mappings');
+    const [mappingResponse] = await Promise.all([
+      page.waitForResponse('**/api/identity/mappings'),
+      activateSettingsSection(page, 'Identity Mappings'),
+    ]);
+    expect(mappingResponse.status()).toBe(503);
     const mappingError = page.getByText('Identity mappings could not be loaded', { exact: true });
     await expect(mappingError).toBeVisible();
     await expect(mappingError.locator('xpath=ancestor-or-self::*[@role="alert" or @aria-live="assertive"][1]')).toHaveCount(1);
@@ -237,8 +247,17 @@ test.describe('Identity Provider and Mapping accessibility release checks', () =
     await signatures.press('a');
     await expect(signatures).toHaveValue('assertion');
     await next.click();
+    const linking = form.getByLabel('Automatically link accounts by verified email');
+    await expect(linking).toHaveAttribute('aria-checked', 'false');
+    await linking.press('Space');
+    await expect(linking).toHaveAttribute('aria-checked', 'true');
+    const roles = form.getByRole('combobox', { name: 'SSO roles' });
+    await expect(roles).toHaveValue('combine');
+    await roles.press('k');
+    await expect(roles).toHaveValue('existing_only');
     await next.click();
     await expect(form.getByText('Assertion only', { exact: true })).toBeVisible();
+    await expect(form.getByText('Keep existing roles only', { exact: true })).toBeVisible();
   });
 
   test('keeps config-warning provider mutations available while showing the ownership warning @identity-accessibility', async ({ page }) => {

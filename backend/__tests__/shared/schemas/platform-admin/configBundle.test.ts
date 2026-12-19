@@ -25,6 +25,12 @@ import {
 import { IdentityProviderSyncConfigurationSchema } from '@enterpriseglue/shared/schemas/platform-admin/identity.js';
 
 describe('EnterpriseGlue configuration bundle contracts', () => {
+  it('accepts the published provider example with both policies at the provider root', () => {
+    const file = resolve(import.meta.dirname, '../../../../../docs/examples/identity-providers.json');
+    const example = ConfigIdentityProvidersFileSchema.parse(JSON.parse(readFileSync(file, 'utf8')));
+    expect(example.identityProviders[0]).toMatchObject({ allowVerifiedEmailLinking: true, roleMappingMode: 'combine' });
+  });
+
   it('keeps canonical alpha and beta fixtures semantically equivalent', () => {
     const root = resolve(import.meta.dirname, '../../../../..');
     const alpha = JSON.parse(readFileSync(resolve(root, 'test/authz/config-bundle-v1alpha1.fixture.json'), 'utf8'));
@@ -556,6 +562,10 @@ describe('EnterpriseGlue configuration bundle contracts', () => {
     }
     expect(ConfigIdentityProvidersFileSchema.safeParse({ identityProviders: [{ ...provider, saml: { ...provider.saml, signingCertificateRef: undefined } }] }).success).toBe(false);
     expect(ConfigIdentityProvidersFileSchema.parse({ identityProviders: [{ ...provider, allowVerifiedEmailLinking: true }] }).identityProviders[0].allowVerifiedEmailLinking).toBe(true);
+    for (const invalid of [{ roleMappingMode: 'replace' }, { allowVerifiedEmailLinking: 'false' },
+      { saml: { ...provider.saml, allowVerifiedEmailLinking: false } }, { saml: { ...provider.saml, roleMappingMode: 'existing_only' } }]) {
+      expect(ConfigIdentityProvidersFileSchema.safeParse({ identityProviders: [{ ...provider, ...invalid }] }).success).toBe(false);
+    }
   });
 
   it('canonicalizes object key order but preserves array order for exact preview hashes', () => {

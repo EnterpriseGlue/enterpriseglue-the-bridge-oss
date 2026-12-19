@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { sessionAccountFields } from '@enterpriseglue/shared/utils/session-identity.js';
+import { useOpenApiFixture } from '../../../../test/utils/openapi-fixture.js';
 import {
   AuthenticatedSessionLoginResponseSchema,
   AuthenticatedSessionOnboardingResponseSchema,
@@ -12,6 +14,31 @@ const session = {
 };
 
 describe('authenticated browser-session contracts', () => {
+  const document = useOpenApiFixture();
+
+  it('keeps verified administrator status independent of passkey enrollment', () => {
+    const profile = { id: 'user-1', email: 'user@example.com', session };
+    expect(sessionAccountFields(true, true)).toEqual({
+      platformRole: 'admin', accountAccess: { platformAdministrator: true, passkeyEnrollment: false },
+    });
+    const reader = { ...profile, ...sessionAccountFields(false, true) };
+    expect(AuthenticatedSessionUserSchema.parse(reader).accountAccess).toEqual({
+      platformAdministrator: false, passkeyEnrollment: true,
+    });
+    expect(AuthenticatedSessionUserSchema.safeParse({
+      ...profile, accountAccess: { platformAdministrator: 'false', passkeyEnrollment: true },
+    }).success).toBe(false);
+  });
+
+  it.each(['get', 'patch'])('documents account state for %s /api/auth/me', (method) => {
+    const operation = document().paths['/api/auth/me'][method];
+    const schema = operation.responses[200].content['application/json'].schema;
+    expect(schema.required).not.toContain('accountAccess');
+    expect(schema.properties.accountAccess.properties).toMatchObject({
+      platformAdministrator: { type: 'boolean' }, passkeyEnrollment: { type: 'boolean' },
+    });
+  });
+
   it('accepts the minimum direct-provider session while retaining compatible profile fields', () => {
     expect(AuthenticatedSessionLoginResponseSchema.parse({
       user: {

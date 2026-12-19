@@ -14,3 +14,11 @@ export function createAuthenticatedSessionContext(
     tenant: { id: tenantId ?? null, ...(tenantId && tenantSlug ? { slug: tenantSlug } : {}) },
   };
 }
+
+/** Keep legacy clients and the typed browser account state on the same authority. */
+export function sessionAccountFields(platformAdministrator: boolean, passkeyEnrollment = false) {
+  return {
+    platformRole: platformAdministrator ? 'admin' as const : 'user' as const,
+    accountAccess: { platformAdministrator, passkeyEnrollment: !platformAdministrator && passkeyEnrollment },
+  };
+}

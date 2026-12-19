@@ -1,4 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DataSource } from 'typeorm';
+import { AuditLog } from '@enterpriseglue/shared/infrastructure/persistence/entities/AuditLog.js';
+import { AuthzGroup } from '@enterpriseglue/shared/infrastructure/persistence/entities/AuthzGroup.js';
+import { DEFAULT_PLATFORM_GROUP_IDS } from '@enterpriseglue/shared/services/platform-admin/AuthzGroupService.js';
+import { identityProviderProvisioningService } from '@enterpriseglue/shared/services/platform-admin/IdentityProviderProvisioningService.js';
+import { ssoNormalizedIdentityService } from '@enterpriseglue/shared/services/platform-admin/SsoNormalizedIdentityService.js';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { AuthzGroupMembership } from '@enterpriseglue/shared/infrastructure/persistence/entities/AuthzGroupMembership.js';
 import { ExternalIdentity } from '@enterpriseglue/shared/infrastructure/persistence/entities/ExternalIdentity.js';
@@ -90,6 +96,84 @@ describe('identityProviderService', () => {
 
     expect(tenantFindOne).toHaveBeenCalledWith({ where: { id: 'tenant-a' }, select: ['slug'] });
   });
+  it('defaults new providers to combined access and links only in single mode, preserving opt-outs on edits', async () => {
+    const previous = config.tenancyMode;
+    const input = { key: 'main', protocol: 'oidc' as const, configuration: { issuerUrl: 'https://login.example.test', clientId: 'client' } };
+    try {
+      for (const tenancy of ['single', 'pooled'] as const) {
+        config.tenancyMode = tenancy;
+        const created = await identityProviderService.upsert(input);
+        expect(JSON.parse(created.configurationJson)).toMatchObject({
+          allowVerifiedEmailLinking: tenancy === 'single', roleMappingMode: 'combine',
+        });
+      }
+      config.tenancyMode = 'single';
+      const settings = { allowVerifiedEmailLinking: false, roleMappingMode: 'existing_only' };
+      const optedOut = await identityProviderService.upsert({ ...input, configuration: { ...input.configuration, ...settings } });
+      findOne.mockResolvedValueOnce(optedOut);
+      const edited = await identityProviderService.upsert({ ...input, displayName: 'Renamed' });
+      expect(JSON.parse(edited.configurationJson)).toMatchObject(settings);
+    } finally { config.tenancyMode = previous; }
+  });
+
+  it('links one password account and reconciles only this provider’s grants across policy changes', async () => {
+    const db = await new DataSource({ type: 'sqljs', synchronize: true, entities: [
+      User, AuthzGroup, AuthzGroupMembership, AuditLog, IdentityProvider, IdentityEntitlementMapping,
+      ExternalIdentity, SsoNormalizedIdentity, RefreshToken,
+    ] }).initialize();
+    vi.mocked(getDataSource).mockResolvedValue(db);
+    try {
+      const timestamps = { createdAt: Date.now(), updatedAt: Date.now() };
+      await db.getRepository(AuthzGroup).insert({
+        id: DEFAULT_PLATFORM_GROUP_IDS.AUTHENTICATED_USERS, key: 'authenticated-users', name: 'Authenticated Users',
+        groupKeyIdentity: 'platform:authenticated-users', source: 'system', isSystem: true, ...timestamps,
+      });
+      const user = { id: 'existing', email: 'operator@example.test', authProvider: 'local', passwordHash: 'original',
+        isActive: true, isEmailVerified: true, ...timestamps };
+      await db.getRepository(User).insert(user);
+      const memberships = db.getRepository(AuthzGroupMembership);
+      const grants = () => memberships.findBy({ userId: user.id, groupId: 'operators' });
+      await memberships.insert({ id: 'manual', groupId: 'operators', userId: user.id, source: 'manual', ...timestamps });
+      const input = {
+        key: 'workforce', protocol: 'oidc' as const, authenticationMode: 'direct' as const, isEnabled: true,
+        configuration: { issuerUrl: 'https://login.example.test', clientId: 'client' },
+      };
+      const provider = await identityProviderService.upsert(input);
+      await db.getRepository(IdentityEntitlementMapping).insert({
+        id: 'mapping', providerId: provider.id, entitlementType: 'group', externalId: 'ops',
+        targetGroupId: 'operators', syncMode: 'authoritative', ...timestamps,
+      });
+      const claims = { sub: 'stable', email: user.email, email_verified: true, groups: ['ops'] };
+      const signIn = (current: IdentityProvider, groups = claims.groups) =>
+        identityProviderProvisioningService.provisionOidcUser(current, { ...claims, groups } as any);
+      expect(await signIn(provider)).toMatchObject({ id: user.id });
+      await signIn(provider);
+      expect(await db.getRepository(User).find()).toMatchObject([{ id: user.id, passwordHash: 'original' }]);
+      expect(await db.getRepository(ExternalIdentity).find()).toMatchObject([{ userId: user.id, subjectId: 'stable' }]);
+      expect(await db.getRepository(AuditLog).findBy({ action: 'identity.provider.account_linked' })).toMatchObject([{
+        userId: user.id, resourceId: provider.id, details: JSON.stringify({ protocol: 'oidc', method: 'verified_email' }),
+      }]);
+      expect((await grants()).map(row => row.source).sort()).toEqual(['identity_provider', 'manual']);
+      await signIn(provider, []);
+      expect(await grants()).toMatchObject([{ id: 'manual' }]);
+      await signIn(provider);
+      const restricted = await identityProviderService.upsert({
+        ...input, configuration: { ...input.configuration, roleMappingMode: 'existing_only' },
+      });
+      expect(await grants()).toMatchObject([{ id: 'manual' }]);
+      await signIn(restricted);
+      expect(await ssoNormalizedIdentityService.previewMemberships({ providerId: provider.id })).toMatchObject({ additions: 0 });
+      expect(await ssoNormalizedIdentityService.replayMemberships({ providerIds: [provider.id] }))
+        .toMatchObject({ scanned: 1, failed: 0, created: 0 });
+      expect(await grants()).toMatchObject([{ id: 'manual' }]);
+      const restored = await identityProviderService.upsert({
+        ...input, configuration: { ...input.configuration, roleMappingMode: 'combine', allowVerifiedEmailLinking: false },
+      });
+      await signIn(restored);
+      expect((await grants()).map(row => row.source).sort()).toEqual(['identity_provider', 'manual']);
+    } finally { await db.destroy(); }
+  });
+
   it('creates OIDC providers with secret references only', async () => {
     const provider = await identityProviderService.upsert({ key: 'entra', protocol: 'oidc', configuration: { issuerUrl: 'https://login.example.test', clientId: 'client', clientSecretRef: 'EG_ENTRA_SECRET' } });
     expect(provider.key).toBe('entra');
@@ -230,7 +314,9 @@ describe('identityProviderService', () => {
     expect(insert).not.toHaveBeenCalled();
     await save(false);
     expect(insert.mock.calls[0][0].tenantId).toBe('tenant-a');
-    expect(JSON.parse(insert.mock.calls[0][0].configurationJson)).toEqual({ ...configuration, requireSignedResponse: false });
+    expect(JSON.parse(insert.mock.calls[0][0].configurationJson)).toEqual({
+      ...configuration, requireSignedResponse: false, allowVerifiedEmailLinking: true, roleMappingMode: 'combine',
+    });
   });
 
   it('invalidates an enabled provider’s sessions only when its SAML signature policy changes', async () => {
@@ -255,6 +341,10 @@ describe('identityProviderService', () => {
     } };
     transaction.mockImplementation(async (work: (store: typeof manager) => Promise<unknown>) => work(manager));
     await identityProviderService.upsert({ ...input, displayName: 'New label' });
+    expect(revoke).not.toHaveBeenCalled();
+    await identityProviderService.upsert({ ...input, configuration: {
+      roleMappingMode: 'combine', allowVerifiedEmailLinking: false, ...configuration,
+    } });
     expect(revoke).not.toHaveBeenCalled();
     await identityProviderService.upsert({ ...input, configuration: { ...configuration, requireSignedResponse: false } });
     expect(revoke).toHaveBeenCalledWith(expect.objectContaining({ identityProviderId: 'saml-1' }), { revokedAt: expect.any(Number) });

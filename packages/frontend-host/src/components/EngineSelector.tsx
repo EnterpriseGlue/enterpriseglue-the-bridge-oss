@@ -127,9 +127,10 @@ interface EngineSelectorProps {
   label?: string
   enabled?: boolean
   showLabel?: boolean
+  autoAlign?: boolean
 }
 
-export function EngineSelector({ style, size = 'sm', label = 'Engine', enabled = true, showLabel = false }: EngineSelectorProps) {
+export function EngineSelector({ style, size = 'sm', label = 'Engine', enabled = true, showLabel = false, autoAlign = true }: EngineSelectorProps) {
   const { setSelectedEngineIdForScope } = useEngineSelectorStore()
   const inputId = React.useId()
   const trigger = React.useRef<HTMLButtonElement>(null)
@@ -179,7 +180,7 @@ export function EngineSelector({ style, size = 'sm', label = 'Engine', enabled =
       size={size}
       items={items}
       itemToString={(item) => item?.label || ''}
-      autoAlign
+      autoAlign={autoAlign}
       selectedItem={currentItem}
       onChange={({ selectedItem }) => {
         if (selectedItem?.id) {

@@ -206,7 +206,7 @@ export default function ProjectOverview() {
   const location = useLocation()
   const { pathname } = location
   const { hasPlatformPermission, hasProjectPermission, permissions, user, sessionRevision } = useAuth()
-  const showAccessDiagnostics = getTenancyCapabilities().mode !== 'pooled' || user?.platformRole === 'admin'
+  const showAccessDiagnostics = getTenancyCapabilities().mode !== 'pooled' || user?.accountAccess?.platformAdministrator === true
   const authority = JSON.stringify([user?.session?.principal.id || user?.id || null, user?.session?.tenant.id || null, sessionRevision ?? null, permissionSnapshotAuthorityKey(permissions)])
 
   const authoritySession = React.useRef({ authority, revision: getBrowserSessionRevision() })
