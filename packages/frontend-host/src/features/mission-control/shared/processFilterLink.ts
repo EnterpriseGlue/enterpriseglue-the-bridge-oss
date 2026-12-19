@@ -23,7 +23,7 @@ export function applyProcessFilters(state: MetricState, range?: StartWindow) {
     .filter(([id]) => state === 'all' || id === state || (state === 'running' && (id === 'active' || id === 'incidents')))
     .map(([id, label]) => ({ id, label }))
   useProcessesFilterStore.setState({
-    selectedProcess: null, selectedVersion: null, flowNode: '', flowNodes: [], searchValue: '',
+    focusedState: null, selectedProcess: null, selectedVersion: null, flowNode: '', flowNodes: [], searchValue: '',
     selectedStates, dateFrom, timeFrom, dateTo, timeTo,
     startWindow: range && { startedAfter: range.startedAfter, startedBefore: range.startedBefore },
   })

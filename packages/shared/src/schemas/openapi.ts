@@ -144,9 +144,6 @@ const {
   UpdateEngineRequestSchema,
   ExternalEngineRegistrationRequestSchema,
   ExternalEngineDecommissionRequestSchema,
-  SavedFilterSchema,
-  SavedFilterCreateRequestSchema,
-  SavedFilterUpdateRequestSchema,
   BatchSchema,
   BatchDeleteOperationRequestSchema,
   BatchDetailSchema,
@@ -1829,7 +1826,7 @@ registry.registerPath({
 });
 
 // -----------------------------
-// Engines API: Engines & Saved Filters
+// Engines API: Engines
 // -----------------------------
 registry.register('Engine', EngineSchema)
 registry.register('EngineConnectionMode', EngineConnectionModeSchema)
@@ -2203,47 +2200,6 @@ registry.registerPath({
   ...authzExtension('engine.inventory.read', 'GET', '/engines-api/engines/{id}/health'),
   request: { params: z.object({ id: z.string() }) },
   responses: { 200: { description: 'Last recorded health or null', content: { 'application/json': { schema: EngineConnectionHealthResponseSchema.nullable() } } } },
-})
-
-registry.register('SavedFilter', SavedFilterSchema)
-
-registry.registerPath({
-  method: 'get',
-  path: '/engines-api/saved-filters',
-  ...authzExtension('engine.saved-filters.read', 'GET', '/engines-api/saved-filters'),
-  responses: { 200: { description: 'List saved filters', content: { 'application/json': { schema: z.array(SavedFilterSchema) } } } },
-})
-
-registry.registerPath({
-  method: 'post',
-  path: '/engines-api/saved-filters',
-  ...authzExtension('engine.saved-filters.manage', 'POST', '/engines-api/saved-filters'),
-  request: { body: { content: { 'application/json': { schema: SavedFilterCreateRequestSchema } } } },
-  responses: { 201: { description: 'Created', content: { 'application/json': { schema: SavedFilterSchema } } } },
-})
-
-registry.registerPath({
-  method: 'get',
-  path: '/engines-api/saved-filters/{id}',
-  ...authzExtension('engine.saved-filters.read', 'GET', '/engines-api/saved-filters/{id}'),
-  request: { params: z.object({ id: z.string() }) },
-  responses: { 200: { description: 'Saved filter', content: { 'application/json': { schema: SavedFilterSchema } } }, 404: { description: 'Not found' } },
-})
-
-registry.registerPath({
-  method: 'put',
-  path: '/engines-api/saved-filters/{id}',
-  ...authzExtension('engine.saved-filters.manage', 'PUT', '/engines-api/saved-filters/{id}'),
-  request: { params: z.object({ id: z.string() }), body: { content: { 'application/json': { schema: SavedFilterUpdateRequestSchema } } } },
-  responses: { 200: { description: 'Updated', content: { 'application/json': { schema: SavedFilterSchema } } } },
-})
-
-registry.registerPath({
-  method: 'delete',
-  path: '/engines-api/saved-filters/{id}',
-  ...authzExtension('engine.saved-filters.manage', 'DELETE', '/engines-api/saved-filters/{id}'),
-  request: { params: z.object({ id: z.string() }) },
-  responses: { 204: { description: 'Deleted' } },
 })
 
 // -----------------------------
@@ -4652,7 +4608,7 @@ registerProcessInstanceRead({
   path: '/mission-control-api/process-definitions/{id}/activity-counts-by-state',
   ...authzExtension('engine.runtime.process-definitions.read', 'GET', '/mission-control-api/process-definitions/{id}/activity-counts-by-state'),
   request: { params: z.object({ id: z.string() }), query: ActivityCountsByStateQueryParamsSchema },
-  responses: { 200: { description: 'Activity counts by state for processes started within the supplied bounds. With neither bound, returns counts for the entire definition.', content: { 'application/json': { schema: ActivityCountsByStateSchema } } } },
+  responses: { 200: { description: 'With statusMode=instance, distinct process counts per activity and definition totals, including open incident and propagated incident counts. Otherwise activity counts by state for processes started within the supplied bounds. With neither bound, returns counts for the entire definition.', content: { 'application/json': { schema: ActivityCountsByStateSchema } } } },
 });
 
 // POST /mission-control-api/process-definitions/key/{key}/start

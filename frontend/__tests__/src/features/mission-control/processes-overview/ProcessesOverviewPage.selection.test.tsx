@@ -1,17 +1,11 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ProcessesOverviewPage from '@src/features/mission-control/processes-overview/ProcessesOverviewPage';
 import { AuthContext, type AuthContextValue } from '@src/contexts/AuthContext';
 import { PlatformPermission } from '@src/shared/auth/permissions';
-import {
-  createSavedProcessFilter,
-  deleteSavedProcessFilter,
-  listSavedProcessFilters,
-} from '@src/features/mission-control/processes-overview/api/processDefinitions';
 import { useProcessesFilterStore } from '@src/features/mission-control/shared/stores/processesFilterStore';
 import { apiClient } from '@src/shared/api/client';
 
@@ -59,12 +53,6 @@ vi.mock('react-split-pane', () => ({
 
 vi.mock('@src/components/EngineSelector', () => ({
   useSelectedEngine: () => engineSelectorMocks.selectedEngineId,
-}));
-
-vi.mock('@src/features/mission-control/processes-overview/api/processDefinitions', () => ({
-  listSavedProcessFilters: vi.fn(),
-  createSavedProcessFilter: vi.fn(),
-  deleteSavedProcessFilter: vi.fn(),
 }));
 
 const deniedAuthContext: AuthContextValue = {
@@ -215,20 +203,6 @@ describe('ProcessesOverviewPage selection', () => {
     vi.mocked(apiClient.post).mockResolvedValue({ id: 'started-1', definitionId: 'def-1' });
     engineSelectorMocks.selectedEngineId = 'engine-1';
     useProcessesFilterStore.getState().reset();
-    vi.mocked(listSavedProcessFilters).mockResolvedValue([]);
-    vi.mocked(createSavedProcessFilter).mockResolvedValue({
-      id: 'filter-1',
-      name: 'Saved filter',
-      engineId: 'engine-1',
-      defKeys: ['order-process'],
-      version: '1',
-      active: true,
-      incidents: true,
-      completed: false,
-      canceled: false,
-      createdAt: 1,
-    });
-    vi.mocked(deleteSavedProcessFilter).mockResolvedValue(undefined);
   }, 30000);
 
   it('updates selection count when rows selected', async () => {
@@ -395,45 +369,6 @@ describe('ProcessesOverviewPage selection', () => {
     if (submit) fireEvent.click(submit);
     expect(apiClient.post).not.toHaveBeenCalled();
   });
-
-  it('saves the current process filter when saved-filter manage is allowed', async () => {
-    const qc = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    const user = userEvent.setup();
-
-    render(
-      <AuthContext.Provider value={bulkAuthContext}>
-        <QueryClientProvider client={qc}>
-          <MemoryRouter initialEntries={['/mission-control/processes?process=order-process']}>
-            <ProcessesOverviewPage />
-          </MemoryRouter>
-        </QueryClientProvider>
-      </AuthContext.Provider>
-    );
-
-    await screen.findByRole('button', { name: /^Start$/i });
-    await user.click(await screen.findByRole('button', { name: /save current filter/i }));
-
-    const nameInput = await screen.findByLabelText('Name');
-    await user.clear(nameInput);
-    await user.type(nameInput, 'Operations incidents');
-    await user.click(screen.getByRole('button', { name: /^Save$/i }));
-
-    await waitFor(() => {
-      expect(createSavedProcessFilter).toHaveBeenCalled();
-      expect(vi.mocked(createSavedProcessFilter).mock.calls[0]?.[0]).toEqual({
-        name: 'Operations incidents',
-        engineId: 'engine-1',
-        defKeys: ['order-process'],
-        version: '1',
-        active: true,
-        incidents: true,
-        completed: false,
-        canceled: false,
-      });
-    });
-  }, 30000);
 
   it('shows partial-denial diagnostics for selected bulk actions', async () => {
     const qc = new QueryClient({

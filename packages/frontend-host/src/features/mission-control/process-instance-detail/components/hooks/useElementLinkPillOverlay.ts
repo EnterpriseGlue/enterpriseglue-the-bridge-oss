@@ -9,6 +9,7 @@ interface UseElementLinkPillOverlayProps {
   selectedActivityId: string | null
   onNavigate: (linkInfo: ElementLinkInfo) => void
   linkInfoOverride?: ElementLinkInfo | null
+  hasCalledInstance?: boolean
 }
 
 export function useElementLinkPillOverlay({
@@ -16,6 +17,7 @@ export function useElementLinkPillOverlay({
   selectedActivityId,
   onNavigate,
   linkInfoOverride,
+  hasCalledInstance,
 }: UseElementLinkPillOverlayProps) {
   const overlayKeyRef = useRef<string | null>(null)
   const iconRootRef = useRef<Root | null>(null)
@@ -51,14 +53,10 @@ export function useElementLinkPillOverlay({
         overlayKeyRef.current = null
       }
 
-      if (iconRootRef.current) {
-        try {
-          iconRootRef.current.unmount()
-        } catch {
-          // ignore
-        }
-        iconRootRef.current = null
-      }
+      const root = iconRootRef.current
+      iconRootRef.current = null
+      // The parent can be committing a new selection while this effect is disposed.
+      if (root) queueMicrotask(() => root.unmount())
     }
 
     if (!selectedActivityId) {
@@ -78,7 +76,7 @@ export function useElementLinkPillOverlay({
 
     let linkInfo: ElementLinkInfo | null = linkInfoOverride || null
 
-    if (!linkInfo && type === 'bpmn:CallActivity') {
+    if (!linkInfo && hasCalledInstance && type === 'bpmn:CallActivity') {
       const calledElement = bo?.calledElement || bo?.get?.('calledElement') || bo?.$attrs?.['camunda:calledElement']
       if (calledElement) {
         linkInfo = {
@@ -168,5 +166,5 @@ export function useElementLinkPillOverlay({
     return () => {
       clear()
     }
-  }, [bpmnRef, selectedActivityId, onNavigate, linkInfoOverride])
+  }, [bpmnRef, selectedActivityId, onNavigate, linkInfoOverride, hasCalledInstance])
 }

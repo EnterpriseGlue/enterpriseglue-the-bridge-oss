@@ -14,6 +14,13 @@ describe('viewerUtils', () => {
     expect(zoom).toHaveBeenCalledWith(2 * PADDING_FACTOR, { x: 50, y: 40 });
   });
 
+  it('centers a narrow viewport using screen coordinates so the far badges remain visible', () => {
+    const zoom = vi.fn();
+    const viewbox = () => ({ scale: 0.3, x: 0, y: -300, width: 1100, height: 900, outer: { width: 330, height: 270 } });
+    applyZoomWithPadding({ zoom, viewbox });
+    expect(zoom).toHaveBeenLastCalledWith(0.3 * 0.84, { x: 165, y: 135 });
+  });
+
   it('creates a count badge with display text', () => {
     const badge = createCountBadge(5, 'incidents');
     expect(badge.textContent).toContain('5');

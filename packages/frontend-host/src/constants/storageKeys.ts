@@ -17,7 +17,6 @@ export const SPLIT_PANE_STORAGE_KEY = 'mission-control-split-pane-size';
 export const SPLIT_PANE_VERTICAL_STORAGE_KEY = 'mission-control-split-pane-vertical-size';
 export const PROCESSES_SPLIT_PANE_KEY = 'mission-control-processes-split-size';
 
-// Mission Control Filters (managed by Zustand stores)
-export const PROCESSES_FILTER_STORE_KEY = 'mission-control-process-filters';
+// Mission Control preferences managed by Zustand stores
 export const DECISIONS_FILTER_STORE_KEY = 'mission-control-decision-filters';
 export const SPLIT_PANE_SIZES_STORE_KEY = 'mission-control-split-pane-sizes';

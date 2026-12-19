@@ -1,0 +1,99 @@
+.djs-overlay-eg-status {
+  overflow: visible;
+}
+.eg-status-badge {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 0 6px;
+  border: none;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  box-shadow: 0 0 0 2px white;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.eg-status-count {
+  flex: 1;
+  text-align: center;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.eg-status-badge[aria-haspopup="dialog"] {
+  /* The summary also holds a 12px overflow icon, even in icon-only mode. */
+  padding: 0 1px;
+}
+.eg-status-badge[data-state="canceled"] {
+  box-shadow: inset 0 0 0 1px #c6c6c6, 0 0 0 2px white;
+}
+.eg-status-badge:is(:focus-visible, :hover), .eg-status-option:focus-visible {
+  outline: 2px solid #0f62fe;
+  outline-offset: 2px;
+  z-index: 4;
+}
+.eg-status-option {
+  background: transparent;
+  color: var(--cds-text-primary);
+  border: 0;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 12px;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+}
+.eg-status-option:hover { background: var(--cds-layer-hover); }
+.eg-status-tip {
+  position: fixed;
+  z-index: 10000;
+  max-width: min(288px, 94vw);
+  overflow-wrap: anywhere;
+  transform: translateY(-100%);
+  border-radius: 2px;
+  background: #262626;
+  color: white;
+  padding: 7px 10px;
+  font: 400 13px/1.35 'IBM Plex Sans', sans-serif;
+  pointer-events: none;
+}
+.djs-element.djs-shape.eg-local-incident .djs-visual > :is(rect, polygon, circle):first-child {
+  stroke: #da1e28 !important;
+  stroke-width: 3px !important;
+}
+.djs-element.djs-shape.eg-call-incident .djs-visual > rect:first-child {
+  stroke: #da1e28 !important;
+  stroke-width: 5px !important;
+}
+.djs-element.djs-shape.eg-instance-incident .djs-visual > :is(rect, polygon, circle):first-child {
+  fill: #fff1f1 !important;
+  fill-opacity: 1 !important;
+}
+.eg-status-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cds-spacing-03, 0.5rem);
+}
+.eg-status-filter .cds--tag[aria-pressed="false"] .cds--tag__custom-icon {
+  color: var(--cds-support-error);
+}
+.eg-status-filter .cds--popover-content {
+  max-inline-size: min(18rem, 100vw - 5rem);
+}
+.eg-status-filter .cds--toggletip-button {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+}
+
+.eg-state-options :is(.cds--checkbox-label, .cds--checkbox-label-text) { width: 100%; }
+
+@media (max-width: 37.5rem) {
+  /* Keep the rightmost badges clear of zoom and fullscreen controls. */
+  div:has(.eg-status-badge) + .diagram-zoom-controls {
+    top: 4px !important;
+    flex-direction: row !important;
+    transform: none !important;
+  }
+}

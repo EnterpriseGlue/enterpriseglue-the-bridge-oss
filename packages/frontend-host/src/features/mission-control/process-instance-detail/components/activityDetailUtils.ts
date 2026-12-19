@@ -14,6 +14,7 @@ export type ExecutionTrailGroup = {
   activityType: string
   instances: ExecutionTrailInstance[]
   active: boolean
+  canceled?: boolean
   hasIncident: boolean
   isClickable: boolean
   isSelected: boolean
@@ -48,6 +49,7 @@ export type ExecutionTrailInstance = {
   endTime: string | null
   durationMs: number | null
   active: boolean
+  canceled?: boolean
   hasIncident: boolean
   isClickable: boolean
   isSelected: boolean
@@ -77,6 +79,7 @@ type RawExecution = {
   endTime: string | null
   durationMs: number | null
   active: boolean
+  canceled?: boolean
   hasIncident: boolean
   stableIndex: number
 }
@@ -240,14 +243,18 @@ function sortExecutions(a: RawExecution, b: RawExecution) {
 }
 
 export function buildActivityGroups({
+  suspended,
   sortedActs,
   incidentActivityIds,
+  incidentExecutions,
   clickableActivityIds,
   selectedActivityId,
   bpmnRef,
 }: {
+  suspended?: boolean
   sortedActs: any[]
   incidentActivityIds: Set<string>
+  incidentExecutions?: Map<string, Set<string>>
   clickableActivityIds: Set<string>
   selectedActivityId: string | null
   bpmnRef?: React.MutableRefObject<any>
@@ -258,6 +265,7 @@ export function buildActivityGroups({
   for (const [index, activity] of (sortedActs || []).entries()) {
     const activityId = activity?.activityId
     const activityInstanceId = String(activity?.activityInstanceId || activity?.id || `${activityId || 'activity'}-${index}`)
+    const failing = incidentExecutions?.get(activityId)
     const entry: RawExecution = {
       id: String(activity?.id || activityInstanceId),
       activityInstanceId,
@@ -272,7 +280,9 @@ export function buildActivityGroups({
       endTime: activity?.endTime || null,
       durationMs: getDurationMs(activity?.durationInMillis, activity?.startTime, activity?.endTime),
       active: !activity?.endTime && !(activity as any)?.canceled,
-      hasIncident: !!activityId && incidentActivityIds.has(String(activityId)),
+      canceled: !!activity?.canceled,
+      hasIncident: !activity?.endTime && !activity?.canceled && !!activityId && incidentActivityIds.has(String(activityId)) &&
+        (!failing || failing.has('') || !activity.executionId || failing.has(activity.executionId)),
       stableIndex: index,
     }
     rawExecutions.push(entry)
@@ -309,7 +319,7 @@ export function buildActivityGroups({
 
       const instances: ExecutionTrailInstance[] = sortedExecutions.map((execution) => {
         const childGroups = buildGroupsForParent(execution.activityInstanceId, depth + 1)
-        const statusLabel = execution.hasIncident ? 'INCIDENT' : execution.active ? 'ACTIVE' : 'COMPLETED'
+        const statusLabel = execution.hasIncident ? 'INCIDENT' : execution.canceled ? 'CANCELED' : execution.active ? (suspended ? 'SUSPENDED' : 'ACTIVE') : 'COMPLETED'
         const statusType = execution.hasIncident ? 'red' : execution.active ? 'green' : 'cool-gray'
         const startTs = parseTs(execution.startTime)
         const endTs = parseTs(execution.endTime)
@@ -330,6 +340,7 @@ export function buildActivityGroups({
           endTime: execution.endTime,
           durationMs: execution.durationMs,
           active: execution.active,
+          canceled: execution.canceled,
           hasIncident: execution.hasIncident,
           isClickable: clickableActivityIds.has(execution.activityId),
           isSelected: selectedActivityId === execution.activityId,
@@ -377,7 +388,7 @@ export function buildActivityGroups({
         isClickable: clickableActivityIds.has(first.activityId),
         isSelected: selectedActivityId === first.activityId,
         totalExecCount: instances.length,
-        statusLabel: hasIncident ? 'INCIDENT' : active ? 'ACTIVE' : 'COMPLETED',
+        statusLabel: hasIncident ? 'INCIDENT' : active ? (suspended ? 'SUSPENDED' : 'ACTIVE') : instances.every(i => i.canceled) ? 'CANCELED' : 'COMPLETED',
         statusType: hasIncident ? 'red' : active ? 'green' : 'cool-gray',
         depth,
         hasNestedChildren,

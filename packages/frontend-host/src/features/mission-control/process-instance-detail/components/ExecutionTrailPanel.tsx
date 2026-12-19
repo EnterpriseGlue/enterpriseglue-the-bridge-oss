@@ -1,4 +1,6 @@
+import { StatusIcon, instanceState } from '../../../shared/components/viewer/ProcessStatus'
 import React from 'react'
+import styles from '../styles/InstanceDetail.module.css'
 import { useQuery } from '@tanstack/react-query'
 import { InlineNotification, Modal, Toggle } from '@carbon/react'
 import { ChevronDown, ChevronRight } from '@carbon/icons-react'
@@ -83,8 +85,7 @@ function ExecutionDetailItem({
 
 function getExecutionStatusLabel(execution: ExecutionTrailInstance | null) {
   if (!execution) return '—'
-  if (!execution.endTime) return 'Active'
-  return 'Completed'
+  return execution.statusLabel[0] + execution.statusLabel.slice(1).toLowerCase()
 }
 
 function formatExecutionValuePreview(value: any) {
@@ -131,6 +132,18 @@ export function ExecutionTrailPanel({
   const [openExecutionKeys, setOpenExecutionKeys] = React.useState<Record<string, boolean>>({})
   const [detailsExecution, setDetailsExecution] = React.useState<ExecutionTrailInstance | null>(null)
   const lastHistoryContextKeyRef = React.useRef<string>('')
+  const trailRef = React.useRef<HTMLDivElement>(null)
+
+  // Scroll only the trail when a diagram selection is outside its visible rows.
+  React.useLayoutEffect(() => {
+    const trail = trailRef.current
+    const row = trail?.querySelector('[aria-current="true"]')
+    if (!trail || !row) return
+    const viewport = trail.getBoundingClientRect()
+    const bounds = row.getBoundingClientRect()
+    if (bounds.bottom > viewport.bottom) trail.scrollTop += bounds.bottom - viewport.bottom
+    else if (bounds.top < viewport.top) trail.scrollTop -= viewport.top - bounds.top
+  }, [selectedActivityId, selectedActivityInstanceId])
   const tokenPassToggleId = React.useId()
   const historyTasksDeniedReason = historyTasksReadDecision && !historyTasksReadDecision.allowed
     ? historyTasksReadDecision.reason || 'Action unavailable'
@@ -253,12 +266,6 @@ export function ExecutionTrailPanel({
     )
   }, [resolveBpmnLoopMarkerVisual])
 
-  const getRowIndicatorColor = React.useCallback((hasIncident: boolean, active: boolean) => {
-    if (hasIncident) return 'var(--cds-support-error)'
-    if (active) return 'var(--cds-support-success)'
-    return 'var(--cds-icon-secondary)'
-  }, [])
-
   const renderExecutionRows = React.useCallback((groups: ExecutionTrailGroup[]): React.ReactNode => {
     return groups.map((group) => {
       const shouldRenderGroupShell = group.totalExecCount > 1 || group.hasNestedChildren
@@ -282,7 +289,7 @@ export function ExecutionTrailPanel({
               onMouseLeave={() => setHoverActivity(null, null)}
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'minmax(0,1fr) 8rem 2.5rem',
+                gridTemplateColumns: 'minmax(0,1fr) var(--trail-duration, 8rem) 2.5rem',
                 alignItems: 'center',
                 gap: '4px',
                 minHeight: 38,
@@ -295,13 +302,14 @@ export function ExecutionTrailPanel({
               <div
                 role={instance.isClickable ? 'button' : undefined}
                 tabIndex={instance.isClickable ? 0 : undefined}
+                aria-current={executionIsSelected || undefined}
                 aria-label={instance.isClickable ? `Select ${instance.activityName}` : undefined}
                 onClick={instance.isClickable ? () => selectExecution(instance) : undefined}
                 onKeyDown={instance.isClickable ? (event) => onRowKeyDown(event, () => selectExecution(instance), !instance.isClickable) : undefined}
                 style={{
                   display: 'grid',
                   gridColumn: '1 / 3',
-                  gridTemplateColumns: 'minmax(0,1fr) 8rem',
+                  gridTemplateColumns: 'minmax(0,1fr) var(--trail-duration, 8rem)',
                   alignItems: 'center',
                   alignSelf: 'stretch',
                   gap: '4px',
@@ -327,7 +335,7 @@ export function ExecutionTrailPanel({
                     <span style={{ width: 12, height: 16, display: 'inline-flex', flexShrink: 0 }} />
                   )}
 
-                  <span style={{ width: 8, height: 8, borderRadius: 999, background: getRowIndicatorColor(instance.hasIncident, instance.active), display: 'inline-flex', flexShrink: 0 }} />
+                  <StatusIcon state={instanceState(instance.statusLabel)} size={16} labelled />
 
                   <span style={{ width: 16, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--cds-icon-secondary)', flexShrink: 0 }}>
                     <span className={executionIcon.iconClass} style={{ fontSize: executionIcon.kind === 'marker' ? 14 : 16, lineHeight: 1 }} aria-hidden="true" />
@@ -396,7 +404,7 @@ export function ExecutionTrailPanel({
             onMouseLeave={() => setHoverActivity(null, null)}
             style={{
               display: 'grid',
-              gridTemplateColumns: 'minmax(0,1fr) 8rem 2.5rem',
+              gridTemplateColumns: 'minmax(0,1fr) var(--trail-duration, 8rem) 2.5rem',
               alignItems: 'center',
               gap: 'var(--spacing-1)',
               minHeight: 40,
@@ -409,13 +417,14 @@ export function ExecutionTrailPanel({
             <div
               role={group.isClickable ? 'button' : undefined}
               tabIndex={group.isClickable ? 0 : undefined}
+              aria-current={groupIsSelected || undefined}
               aria-label={group.isClickable ? `Select ${group.activityName}` : undefined}
               onClick={group.isClickable ? () => selectGroup(group) : undefined}
               onKeyDown={group.isClickable ? (event) => onRowKeyDown(event, () => selectGroup(group), !group.isClickable) : undefined}
               style={{
                 display: 'grid',
                 gridColumn: '1 / 3',
-                gridTemplateColumns: 'minmax(0,1fr) 8rem',
+                gridTemplateColumns: 'minmax(0,1fr) var(--trail-duration, 8rem)',
                 alignItems: 'center',
                 alignSelf: 'stretch',
                 gap: 'var(--spacing-1)',
@@ -441,7 +450,7 @@ export function ExecutionTrailPanel({
                   <span style={{ width: 12, height: 16, display: 'inline-flex', flexShrink: 0 }} />
                 )}
 
-                <span style={{ width: 8, height: 8, borderRadius: 999, background: getRowIndicatorColor(group.hasIncident, group.active), display: 'inline-flex', flexShrink: 0 }} />
+                <StatusIcon state={instanceState(group.statusLabel)} size={16} labelled />
 
                 <span style={{ width: 16, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--cds-icon-secondary)', flexShrink: 0 }}>
                   <span className={groupIcon.iconClass} style={{ fontSize: groupIcon.kind === 'marker' ? 14 : 16, lineHeight: 1 }} aria-hidden="true" />
@@ -493,7 +502,7 @@ export function ExecutionTrailPanel({
                   onMouseLeave={() => setHoverActivity(null, null)}
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'minmax(0,1fr) 8rem 2.5rem',
+                    gridTemplateColumns: 'minmax(0,1fr) var(--trail-duration, 8rem) 2.5rem',
                     alignItems: 'center',
                     gap: '4px',
                     minHeight: 38,
@@ -506,13 +515,14 @@ export function ExecutionTrailPanel({
                   <div
                     role={instance.isClickable ? 'button' : undefined}
                     tabIndex={instance.isClickable ? 0 : undefined}
+                    aria-current={executionIsSelected || undefined}
                     aria-label={instance.isClickable ? `Select ${instance.activityName}` : undefined}
                     onClick={instance.isClickable ? () => selectExecution(instance) : undefined}
                     onKeyDown={instance.isClickable ? (event) => onRowKeyDown(event, () => selectExecution(instance), !instance.isClickable) : undefined}
                     style={{
                       display: 'grid',
                       gridColumn: '1 / 3',
-                      gridTemplateColumns: 'minmax(0,1fr) 8rem',
+                      gridTemplateColumns: 'minmax(0,1fr) var(--trail-duration, 8rem)',
                       alignItems: 'center',
                       alignSelf: 'stretch',
                       gap: '4px',
@@ -538,7 +548,7 @@ export function ExecutionTrailPanel({
                         <span style={{ width: 12, height: 16, display: 'inline-flex', flexShrink: 0 }} />
                       )}
 
-                      <span style={{ width: 8, height: 8, borderRadius: 999, background: getRowIndicatorColor(instance.hasIncident, instance.active), display: 'inline-flex', flexShrink: 0 }} />
+                      <StatusIcon state={instanceState(instance.statusLabel)} size={16} labelled />
 
                       <span style={{ width: 16, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--cds-icon-secondary)', flexShrink: 0 }}>
                         <span className={executionIcon.iconClass} style={{ fontSize: executionIcon.kind === 'marker' ? 14 : 16, lineHeight: 1 }} aria-hidden="true" />
@@ -584,10 +594,10 @@ export function ExecutionTrailPanel({
         </div>
       )
     })
-  }, [copyText, getRowIndicatorColor, hoveredRowKey, isModMode, modPlan, moveSourceActivityId, onNavigateToProcessInstance, onRowKeyDown, openExecutionDetails, openExecutionKeys, openGroupKeys, renderActivityTitle, resolveBpmnIconVisual, selectExecution, selectGroup, selectedActivityId, selectedActivityInstanceId, setHoverActivity, toggleExecution, toggleGroup])
+  }, [copyText, hoveredRowKey, isModMode, modPlan, moveSourceActivityId, onNavigateToProcessInstance, onRowKeyDown, openExecutionDetails, openExecutionKeys, openGroupKeys, renderActivityTitle, resolveBpmnIconVisual, selectExecution, selectGroup, selectedActivityId, selectedActivityInstanceId, setHoverActivity, toggleExecution, toggleGroup])
 
   return (
-    <section style={{ background: 'var(--color-bg-primary)', padding: 'var(--spacing-2)', display: 'flex', flexDirection: 'column', overflow: 'hidden', height: '100%', minHeight: 0 }}>
+    <section style={{ container: 'execution-trail / inline-size', background: 'var(--color-bg-primary)', padding: 'var(--spacing-2)', display: 'flex', flexDirection: 'column', overflow: 'hidden', height: '100%', minHeight: 0 }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--spacing-2)', marginBottom: '2px' }}>
         <div style={{ minWidth: 0 }}>
           <h4 style={{ margin: 0, fontSize: 'var(--text-13)', fontWeight: 'var(--font-weight-semibold)', lineHeight: 1.2 }}>Execution Trail</h4>
@@ -599,7 +609,7 @@ export function ExecutionTrailPanel({
         </div>
 
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexShrink: 0, paddingTop: '1px' }}>
-          <span style={{ fontSize: '11px', color: 'var(--cds-text-secondary)', whiteSpace: 'nowrap' }}>Instance counts</span>
+          <span className={styles.countsLabel} style={{ fontSize: '11px', color: 'var(--cds-text-secondary)', whiteSpace: 'nowrap' }}>Instance counts</span>
           <Toggle
             id={tokenPassToggleId}
             size="sm"
@@ -617,7 +627,7 @@ export function ExecutionTrailPanel({
       {!actQ.isLoading && (sortedActs || []).length === 0 ? <InlineNotification lowContrast kind="info" title="No activity history." /> : null}
 
       {(sortedActs || []).length > 0 ? (
-        <div style={{ overflowY: 'auto', overflowX: 'hidden', flex: 1, minHeight: 0, paddingTop: 0 }}>
+        <div ref={trailRef} className={styles.trailRows} style={{ overflowY: 'auto', overflowX: 'hidden', flex: 1, minHeight: 0, paddingTop: 0 }}>
           {renderExecutionRows(execGroups)}
         </div>
       ) : null}

@@ -66,6 +66,14 @@ async function newestActivePrefix(engineId: string, query: ProcessInstanceCollec
   }
   const filters = { ...definition, active: true }
   const includesIncidents = query.withIncidents === 'true' || query.withIncidents === '1'
+  // A suspended instance may have an open incident. The active-only history
+  // prefix is valid only when it covers every requested live instance.
+  if (includesIncidents && query.statusMode === 'instance') {
+    const suspended = await camundaGet<{ count: number }>(engineId, '/process-instance/count', {
+      ...definition, suspended: true, withIncident: true,
+    })
+    if (suspended.count !== 0) return null
+  }
   const [active, incident] = await Promise.all([
     camundaGet<{ count: number }>(engineId, '/process-instance/count', filters),
     includesIncidents ? { count: 0 } : camundaGet<{ count: number }>(engineId, '/process-instance/count', { ...filters, withIncident: true }),

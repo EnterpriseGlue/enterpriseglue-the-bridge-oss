@@ -1,9 +1,58 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
-import { createCountBadge, getBadgePosition, getCompletionDotPosition } from '../../../../shared/components/viewer/viewerUtils'
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
+import { createCountBadge } from '../../../../shared/components/viewer/viewerUtils'
+import type { StatusCounts } from '../../../../shared/components/viewer/DiagramStatus'
 
 interface UseDiagramOverlaysOptions {
   isSuspended?: boolean
   showTokenPassCounts?: boolean
+}
+
+type Activity = {
+  activityId: string
+  activityType?: string
+  executionId?: string
+  startTime?: string | null
+  endTime?: string | null
+  canceled?: boolean
+}
+type Incident = { id: string; executionId?: string; activityId?: string | null; causeIncidentId?: string; rootCauseIncidentId?: string }
+
+export function instanceBadges(activities: Activity[], incidents: Incident[], suspended: boolean) {
+  const counts: StatusCounts = {}
+  const propagated: Record<string, number> = Object.create(null)
+  const direct: Record<string, number> = Object.create(null)
+  const failing = new Map<string, Set<string>>()
+  const passes = new Map<string, number>()
+  const visited = new Set<string>()
+  const add = (state: keyof StatusCounts, id: string) => {
+    const group = counts[state] ??= Object.create(null)
+    group[id] = (group[id] ?? 0) + 1
+  }
+  for (const { id, activityId, executionId, causeIncidentId, rootCauseIncidentId } of incidents) {
+    if (!activityId) continue
+    add('incidents', activityId)
+    const ids = failing.get(activityId) ?? new Set<string>()
+    ids.add(executionId || '')
+    failing.set(activityId, ids)
+    if (id && [causeIncidentId, rootCauseIncidentId].some(cause => cause && cause !== id)) {
+      propagated[activityId] = (propagated[activityId] ?? 0) + 1
+    } else if (id && (causeIncidentId === id || rootCauseIncidentId === id)) {
+      direct[activityId] = (direct[activityId] ?? 0) + 1
+    }
+  }
+  for (const { activityId: id, executionId, activityType, canceled, endTime } of activities) {
+    if (!id) continue
+    passes.set(id, (passes.get(id) ?? 0) + 1)
+    if (canceled) add('canceled', id)
+    else {
+      const ids = failing.get(id)
+      if (ids && (!executionId || ids.has('') || ids.has(executionId))) continue
+      if (!ids) visited.add(id)
+      if (!endTime) add(suspended ? 'suspended' : 'active', id)
+      else if (activityType?.toLowerCase().endsWith('endevent')) add('completed', id)
+    }
+  }
+  return { counts, direct, propagated, passes, visited, incidentExecutions: failing }
 }
 
 export function useDiagramOverlays(actQ: any, incidentsQ: any, options?: UseDiagramOverlaysOptions) {
@@ -11,129 +60,42 @@ export function useDiagramOverlays(actQ: any, incidentsQ: any, options?: UseDiag
   const showTokenPassCounts = options?.showTokenPassCounts ?? false
   const [viewerApi, setViewerApi] = useState<any>(null)
   const bpmnRef = useRef<any>(null)
-  const overlayKeysRef = useRef<string[]>([])
+  const reset = useRef<() => void>(() => {})
+  const { counts, direct, propagated, passes, visited, incidentExecutions } = useMemo(
+    () => instanceBadges(actQ.data || [], incidentsQ.data || [], isSuspended),
+    [actQ.data, incidentsQ.data, isSuspended],
+  )
 
-  // Store internals when viewer is ready
   useEffect(() => {
-    if (viewerApi) {
-      const internals = viewerApi.getInternals()
-      bpmnRef.current = internals.viewer
-    }
+    bpmnRef.current = viewerApi?.getInternals().viewer
+    return () => { reset.current(); bpmnRef.current = null }
   }, [viewerApi])
 
   const applyOverlays = useCallback(() => {
+    reset.current()
     if (!bpmnRef.current || !actQ.data) return
     const overlays = bpmnRef.current.get('overlays')
     const elementRegistry = bpmnRef.current.get('elementRegistry')
     const canvas = bpmnRef.current.get('canvas')
-    if (!overlays || !elementRegistry) return
-
-    const safeAddOverlay = (
-      elementId: string,
-      position: Record<string, number>,
-      html: HTMLElement,
-    ) => {
-      try {
-        const container = canvas?._container as HTMLElement | undefined
-        if (container && !container.isConnected) return
-        const key = overlays.add(elementId, { position, html })
-        overlayKeysRef.current.push(key)
-      } catch {
-        // ignore
-      }
+    if (!canvas?._container?.isConnected || !elementRegistry || !overlays) return
+    const cleanups: (() => void)[] = []
+    reset.current = () => {
+      for (const cleanup of cleanups.splice(0)) cleanup()
     }
-    for (const key of overlayKeysRef.current) {
-      try {
-        overlays.remove(key)
-      } catch {}
+    const mark = (id: string, marker: string) => {
+      canvas.addMarker(id, marker)
+      cleanups.push(() => {
+        if (elementRegistry.get(id)) canvas.removeMarker(id, marker)
+      })
     }
-    overlayKeysRef.current = []
-
-    // Categorize activities by state
-    const activeCounts = new Map<string, number>()
-    const suspendedCounts = new Map<string, number>()
-    const canceledCounts = new Map<string, number>()
-    const completedCounts = new Map<string, number>()
-    const tokenPassCounts = new Map<string, number>()
-    
-    for (const a of actQ.data || []) {
-      const id = a.activityId
-      if (!id) continue
-
-      tokenPassCounts.set(id, (tokenPassCounts.get(id) || 0) + 1)
-      
-      if (a.canceled) {
-        // Canceled activity
-        canceledCounts.set(id, (canceledCounts.get(id) || 0) + 1)
-      } else if (!a.endTime) {
-        // Still running - check if suspended
-        if (isSuspended) {
-          suspendedCounts.set(id, (suspendedCounts.get(id) || 0) + 1)
-        } else {
-          activeCounts.set(id, (activeCounts.get(id) || 0) + 1)
-        }
-      } else {
-        // Finished normally - count completions
-        completedCounts.set(id, (completedCounts.get(id) || 0) + 1)
-      }
+    for (const id of visited) {
+      const el = elementRegistry.get(id)
+      if (el?.width) mark(id, counts.active?.[id] ? 'highlight-active' : 'highlight-completed')
     }
-
-    const incidentCounts = new Map<string, number>()
-    for (const inc of incidentsQ.data || []) {
-      const actId = (inc as any).activityId as string | undefined
-      if (!actId) continue
-      incidentCounts.set(actId, (incidentCounts.get(actId) || 0) + 1)
-    }
-
-    // Active badges - Bottom Left (green)
-    // Skip activities that have incidents (they get incident badge instead)
-    for (const [actId, count] of activeCounts) {
-      if (incidentCounts.has(actId)) continue
-      const el = elementRegistry.get(actId)
-      if (!el) continue
-      try {
-        canvas.addMarker(actId, 'highlight-active')
-      } catch {}
-      const badge = createCountBadge(count, 'active')
-      const position = getBadgePosition('active')
-      safeAddOverlay(actId, position, badge)
-    }
-
-    // Incident badges - Bottom Right (red)
-    for (const [actId, count] of incidentCounts) {
-      const el = elementRegistry.get(actId)
-      if (!el) continue
-      const badge = createCountBadge(count, 'incidents')
-      const position = getBadgePosition('incidents')
-      safeAddOverlay(actId, position, badge)
-    }
-
-    // Suspended badges - Top Right (yellow)
-    for (const [actId, count] of suspendedCounts) {
-      if (incidentCounts.has(actId)) continue  // Incidents take priority
-      const el = elementRegistry.get(actId)
-      if (!el) continue
-      const badge = createCountBadge(count, 'suspended')
-      const position = getBadgePosition('suspended')
-      safeAddOverlay(actId, position, badge)
-    }
-
-    // Canceled badges - Top Left (brown)
-    for (const [actId, count] of canceledCounts) {
-      const el = elementRegistry.get(actId)
-      if (!el) continue
-      const badge = createCountBadge(count, 'canceled')
-      const position = getBadgePosition('canceled')
-      safeAddOverlay(actId, position, badge)
-    }
-
-    // Historic token pass count badges - Top Center (toggleable)
-    // Top-center avoids collision with existing corner badges and bottom-center link pills.
     if (showTokenPassCounts) {
-      for (const [actId, count] of tokenPassCounts) {
-        const el: any = elementRegistry.get(actId)
-        if (!el) continue
-
+      for (const [actId, count] of passes) {
+        const el = elementRegistry.get(actId)
+        if (!el?.width) continue
         const badge = createCountBadge(count, {
           backgroundColor: '#343a3f',
           color: '#ffffff',
@@ -155,93 +117,52 @@ export function useDiagramOverlays(actQ: any, incidentsQ: any, options?: UseDiag
           top: -20,
           left: width ? width / 2 : 0,
         }
-        safeAddOverlay(actId, position, badge)
+        const key = overlays.add(actId, { position, html: badge })
+        cleanups.push(() => overlays.remove(key))
       }
     }
 
-    // Completed badges - Top Right (gray) for end events only
-    for (const [actId, count] of completedCounts) {
-      // Skip if activity is also active, suspended, or canceled
-      if (activeCounts.has(actId) || suspendedCounts.has(actId) || canceledCounts.has(actId)) continue
-      const el = elementRegistry.get(actId)
-      if (!el) continue
-      try {
-        canvas.addMarker(actId, 'highlight-completed')
-      } catch {}
-      
-      // Add completed badge for end events (circles)
-      const elType = el.businessObject?.$type || ''
-      if (elType.includes('EndEvent')) {
-        const badge = createCountBadge(count, 'completed')
-        const position = getBadgePosition('completed')
-        safeAddOverlay(actId, position, badge)
-      }
+    const defs = canvas._container.querySelector('svg defs')
+    if (defs) {
+      const marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker')
+      for (const [key, value] of Object.entries({
+        id: 'sequenceflow-end-blue', viewBox: '0 0 20 20', refX: '11', refY: '10',
+        markerWidth: '10', markerHeight: '10', orient: 'auto',
+      })) marker.setAttribute(key, value)
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      path.setAttribute('d', 'M 1 5 L 11 10 L 1 15 Z')
+      marker.appendChild(path)
+      defs.appendChild(marker)
+      cleanups.push(() => marker.remove())
     }
 
-    // Ensure arrow marker exists for flows
-    setTimeout(() => {
-      try {
-        if (!bpmnRef.current) return
-        const container = bpmnRef.current.get('canvas')._container
-        const svg = container?.querySelector('svg')
-        if (svg) {
-          const existingMarker = svg.querySelector('#sequenceflow-end-blue')
-          if (existingMarker) {
-            existingMarker.remove()
-          }
-          let defs = svg.querySelector('defs')
-          if (!defs) {
-            defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs')
-            svg.insertBefore(defs, svg.firstChild)
-          }
-          const marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker')
-          marker.setAttribute('id', 'sequenceflow-end-blue')
-          marker.setAttribute('viewBox', '0 0 20 20')
-          marker.setAttribute('refX', '11')
-          marker.setAttribute('refY', '10')
-          marker.setAttribute('markerWidth', '10')
-          marker.setAttribute('markerHeight', '10')
-          marker.setAttribute('orient', 'auto')
-          const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-          path.setAttribute('d', 'M 1 5 L 11 10 L 1 15 Z')
-          path.setAttribute('fill', 'var(--cds-link-01)')
-          marker.appendChild(path)
-          defs.appendChild(marker)
-        }
-      } catch {}
-
-      // Highlight completed flows
-      try {
-        if (!bpmnRef.current) return
-        const elementRegistry = bpmnRef.current.get('elementRegistry')
-        const canvas = bpmnRef.current.get('canvas')
-        if (!elementRegistry || !canvas) return
-
-        const completedSet = new Set<string>()
-        const activeSet = new Set<string>()
-        for (const a of actQ.data || []) {
-          const id = a.activityId
-          if (!id) continue
-          if (a.endTime) completedSet.add(id)
-          else activeSet.add(id)
-        }
-
-        for (const id of [...completedSet, ...activeSet]) {
-          const el: any = elementRegistry.get(id)
-          if (!el || !el.outgoing) continue
-          for (const flow of el.outgoing) {
-            const tgtId = flow?.target?.id
-            if (!tgtId) continue
-            if (completedSet.has(tgtId) || activeSet.has(tgtId)) {
-              try {
-                canvas.addMarker(flow.id, 'highlight-completed-flow')
-              } catch {}
-            }
-          }
-        }
-      } catch {}
-    }, 50)
-  }, [actQ.data, incidentsQ.data, isSuspended, showTokenPassCounts])
+    // Some adapters record sequence flows directly. Otherwise require consecutive
+    // events on the same execution and a single unambiguous connecting edge.
+    const flows = new Set<string>()
+    const byExecution = new Map<string, Activity[]>()
+    for (const row of actQ.data as Activity[]) {
+      if (elementRegistry.get(row.activityId)?.type === 'bpmn:SequenceFlow') {
+        if (!row.canceled) flows.add(row.activityId)
+      } else if (row.executionId && row.startTime) {
+        const entries = byExecution.get(row.executionId) ?? []
+        entries.push(row)
+        byExecution.set(row.executionId, entries)
+      }
+    }
+    if (!flows.size) {
+      for (const entries of byExecution.values()) {
+        entries.sort((a, b) => Date.parse(a.startTime!) - Date.parse(b.startTime!))
+        entries.forEach((entry, i) => {
+          const prev = entries[i - 1]
+          if (!prev?.endTime || prev.canceled || !(Date.parse(prev.endTime) <= Date.parse(entry.startTime!))) return
+          const edges = elementRegistry.get(prev.activityId)?.outgoing?.filter((edge: any) =>
+            edge.type === 'bpmn:SequenceFlow' && edge.target?.id === entry.activityId)
+          if (edges?.length === 1) flows.add(edges[0].id)
+        })
+      }
+    }
+    for (const id of flows) mark(id, 'highlight-completed-flow')
+  }, [actQ.data, counts, passes, visited, showTokenPassCounts])
 
   // Inject styles for highlight markers
   // Only target direct shape children (rect, circle, polygon) - exclude path to avoid icons
@@ -249,20 +170,21 @@ export function useDiagramOverlays(actQ: any, incidentsQ: any, options?: UseDiag
     const css = `
       .highlight-completed .djs-visual > rect,
       .highlight-completed .djs-visual > circle,
-      .highlight-completed .djs-visual > polygon { stroke: var(--cds-link-01) !important; }
+      .highlight-completed .djs-visual > polygon { stroke: #0f62fe !important; }
       g.djs-element.djs-connection.highlight-completed-flow .djs-visual > path,
       g.djs-element.djs-connection.highlight-completed-flow .djs-visual > polyline,
       .djs-connection.highlight-completed-flow .djs-visual > path,
-      .djs-connection.highlight-completed-flow .djs-visual > polyline { stroke: var(--cds-link-01) !important; stroke-opacity: 0.75 !important; fill: none !important; marker-end: url(#sequenceflow-end-blue) !important; }
+      .djs-connection.highlight-completed-flow .djs-visual > polyline { stroke: #0f62fe !important; stroke-opacity: 0.75 !important; fill: none !important; marker-end: url(#sequenceflow-end-blue) !important; }
       .highlight-active .djs-visual > rect,
       .highlight-active .djs-visual > circle,
-      .highlight-active .djs-visual > polygon { stroke: var(--cds-link-01) !important; }
+      .highlight-active .djs-visual > polygon { stroke: #0f62fe !important; }
+      svg marker#sequenceflow-end-blue path { fill: #0f62fe !important; stroke: none !important; }
       .highlight-hover .djs-visual > rect,
       .highlight-hover .djs-visual > circle,
-      .highlight-hover .djs-visual > polygon { stroke: var(--cds-link-01) !important; fill: var(--cds-layer-hover-01) !important; }
+      .highlight-hover .djs-visual > polygon { stroke: #0f62fe !important; fill: var(--cds-layer-hover-01) !important; }
       .highlight-selected .djs-visual > rect,
       .highlight-selected .djs-visual > circle,
-      .highlight-selected .djs-visual > polygon { stroke: var(--cds-link-01) !important; fill: var(--cds-highlight) !important; }
+      .highlight-selected .djs-visual > polygon { stroke: #0f62fe !important; fill: var(--cds-highlight) !important; }
     `
     let style = document.getElementById('wm-bpmn-highlight') as HTMLStyleElement | null
     if (!style) {
@@ -277,10 +199,5 @@ export function useDiagramOverlays(actQ: any, incidentsQ: any, options?: UseDiag
     }
   }, [])
 
-  return {
-    viewerApi,
-    setViewerApi,
-    bpmnRef,
-    applyOverlays,
-  }
+  return { viewerApi, setViewerApi, bpmnRef, applyOverlays, counts, direct, propagated, incidentExecutions }
 }

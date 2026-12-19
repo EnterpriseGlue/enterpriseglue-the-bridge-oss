@@ -113,10 +113,11 @@ export async function getActiveActivityCounts(engineId: string, definitionId: st
   return counts
 }
 
-async function getActivityCountsInStartTimeRange(
+async function countInstanceActivities(
   engineId: string,
   definitionId: string,
-  range: ProcessStartTimeRange,
+  range: ProcessStartTimeRange | undefined,
+  distinct: boolean,
 ): Promise<ActivityCountsByState> {
   type HistoricProcess = {
     id: string
@@ -136,50 +137,112 @@ async function getActivityCountsInStartTimeRange(
   const toEngineDate = (time: number) => Number.isFinite(time)
     ? new Date(time).toISOString().replace(/Z$/, '+0000')
     : undefined
-  const startedAfter = toEngineDate(range.after)
-  const processes = await camundaGet<HistoricProcess[]>(engineId, '/history/process-instance', {
+  const summary = distinct ? {
+    active: 0, incidents: 0, suspended: 0, completed: 0, canceled: 0,
+    openIncidents: 0, direct: Object.create(null) as Record<string, number>,
+    propagated: Object.create(null) as Record<string, number>,
+  } : undefined
+  if (summary) result.summary = summary
+  const startedAfter = range && toEngineDate(range.after)
+  const matching = new Map<string, HistoricProcess>()
+  for await (const processes of engineBatches(engineId, '/history/process-instance', {
     processDefinitionId: definitionId,
     startedAfter,
-    startedBefore: toEngineDate(range.before),
-  })
-  const matching = new Map(processes
-    .filter(p => p.processDefinitionId === definitionId && startsWithinRange(p.startTime, range))
-    .map(p => [p.id, p]))
+    startedBefore: range && toEngineDate(range.before),
+  }, distinct)) {
+    for (const process of processes) {
+      if (process.processDefinitionId === definitionId && (!range || startsWithinRange(process.startTime, range))) {
+        matching.set(process.id, process)
+      }
+    }
+  }
+  const suspendedIds = new Set<string>()
+  // A runtime instance need not have a history row yet. Only use history as
+  // a prerequisite when the user explicitly filters on historic start time.
+  if (distinct && !range) {
+    for await (const live of engineBatches(engineId, '/process-instance', { processDefinitionId: definitionId }, true)) {
+      for (const row of live) {
+        if (row.definitionId !== definitionId) continue
+        if (row.suspended) suspendedIds.add(row.id)
+        if (!matching.has(row.id)) {
+          matching.set(row.id, { id: row.id, processDefinitionId: definitionId })
+        }
+      }
+    }
+  }
   if (matching.size === 0) return result
 
   // A matching process can reach a node after the upper bound. The activity
   // queries use only the lower bound to reduce the amount of history read.
   const activityQuery = { processDefinitionId: definitionId, startedAfter }
-  const [running, suspended, incidents, canceled, completed] = await Promise.all([
-    camundaGet<HistoricActivityInstance[]>(engineId, '/history/activity-instance', { ...activityQuery, unfinished: true }),
-    camundaGet<{ id: string }[]>(engineId, '/process-instance', { processDefinitionId: definitionId, suspended: true }),
-    camundaGet<{ processInstanceId: string; activityId: string }[]>(engineId, '/incident', { processDefinitionId: definitionId }),
-    camundaGet<HistoricActivityInstance[]>(engineId, '/history/activity-instance', { ...activityQuery, canceled: true }),
-    camundaGet<HistoricActivityInstance[]>(engineId, '/history/activity-instance', { ...activityQuery, finished: true }),
+  async function rows<T>(path: string, query: EngineQuery, sortBy: string) {
+    if (!distinct) return camundaGet<T[]>(engineId, path, query)
+    const result: T[] = []
+    for await (const batch of engineBatches(engineId, path, query, true, sortBy)) result.push(...batch)
+    return result
+  }
+
+  type Incident = { id: string; processInstanceId: string; activityId: string; causeIncidentId?: string; rootCauseIncidentId?: string }
+  const [running, suspended, incidents, canceled] = await Promise.all([
+    rows<HistoricActivityInstance>('/history/activity-instance', { ...activityQuery, unfinished: true }, 'activityInstanceId'),
+    distinct && !range ? [] : rows<{ id: string }>('/process-instance', { processDefinitionId: definitionId, suspended: true }, 'instanceId'),
+    rows<Incident>('/incident', { processDefinitionId: definitionId }, 'incidentId'),
+    rows<HistoricActivityInstance>('/history/activity-instance', { ...activityQuery, canceled: true }, 'activityInstanceId'),
   ])
 
-  function increment(state: keyof ActivityCountsByState, activityId: string) {
+  function increment(state: Exclude<keyof ActivityCountsByState, 'summary'>, activityId: string) {
     const counts = result[state]
     counts[activityId] = (counts[activityId] ?? 0) + 1
   }
 
-  const suspendedIds = new Set(suspended.map(p => p.id))
+  for (const row of suspended) suspendedIds.add(row.id)
   const incidentCounts = new Map<string, number>()
-  for (const { processInstanceId, activityId } of incidents) {
+  const affected = new Set<string>()
+  const roots = new Set<string>()
+  const propagated = new Set<string>()
+  const direct = new Set<string>()
+  for (const { id, processInstanceId, activityId, causeIncidentId, rootCauseIncidentId } of incidents) {
     const process = matching.get(processInstanceId)
-    if (!process || process.endTime || !activityId) continue
+    if (!process || process.endTime) continue
+    affected.add(processInstanceId)
+    roots.add(rootCauseIncidentId || id)
+    if (!activityId) continue
     const key = JSON.stringify([processInstanceId, activityId])
+    const fromChild = [causeIncidentId, rootCauseIncidentId].some(cause => cause && cause !== id)
+    if (summary && id && !fromChild && (causeIncidentId === id || rootCauseIncidentId === id) && !direct.has(key)) {
+      direct.add(key)
+      summary.direct[activityId] = (summary.direct[activityId] ?? 0) + 1
+    }
+    if (summary && id && !propagated.has(key) && fromChild) {
+      propagated.add(key)
+      summary.propagated[activityId] = (summary.propagated[activityId] ?? 0) + 1
+    }
+    if (!distinct || !incidentCounts.has(key)) increment('incidents', activityId)
     incidentCounts.set(key, (incidentCounts.get(key) ?? 0) + 1)
-    increment('incidents', activityId)
   }
+
+  if (summary) {
+    summary.openIncidents = roots.size
+    for (const process of matching.values()) {
+      if (process.endTime) summary[isCanceledProcessInstance(process) ? 'canceled' : 'completed']++
+      else if (affected.has(process.id)) summary.incidents++
+      else summary[suspendedIds.has(process.id) ? 'suspended' : 'active']++
+    }
+  }
+
+  const seenLive = new Set<string>()
   for (const { processInstanceId, activityId } of running) {
     const process = matching.get(processInstanceId)
     if (!process || process.endTime || !activityId) continue
+    const key = JSON.stringify([processInstanceId, activityId])
+    if (distinct) {
+      if (seenLive.has(key) || affected.has(processInstanceId)) continue
+      seenLive.add(key)
+    }
     if (suspendedIds.has(processInstanceId)) {
       increment('suspended', activityId)
       continue
     }
-    const key = JSON.stringify([processInstanceId, activityId])
     const incidentsAtActivity = incidentCounts.get(key) ?? 0
     if (incidentsAtActivity > 0) {
       incidentCounts.set(key, incidentsAtActivity - 1)
@@ -197,20 +260,33 @@ async function getActivityCountsInStartTimeRange(
     canceledAtActivity.add(key)
     increment('canceled', activityId)
   }
-  for (const { processInstanceId, activityId, activityType, endTime } of completed) {
-    const process = matching.get(processInstanceId)
-    if (!process?.endTime || !endTime || isCanceledProcessInstance(process) || !activityId) continue
-    if (activityType?.toLowerCase().includes('endevent') &&
-      Math.abs(Date.parse(endTime) - Date.parse(process.endTime)) <= 1000) {
-      increment('completed', activityId)
+  if (summary && !summary.completed) return result
+  const seenEnd = new Set<string>()
+  // The finished activity history is normally the largest collection by far.
+  // Stream it in bounded pages rather than retaining every historic execution.
+  for await (const completed of engineBatches(engineId, '/history/activity-instance',
+    { ...activityQuery, finished: true }, distinct, 'activityInstanceId')) {
+    for (const { processInstanceId, activityId, activityType, endTime } of completed) {
+      const process = matching.get(processInstanceId)
+      if (!process?.endTime || !endTime || isCanceledProcessInstance(process) || !activityId) continue
+      if (activityType?.toLowerCase().includes('endevent') &&
+        Math.abs(Date.parse(endTime) - Date.parse(process.endTime)) <= 1000) {
+        if (distinct) {
+          const key = JSON.stringify([processInstanceId, activityId])
+          if (seenEnd.has(key)) continue
+          seenEnd.add(key)
+        }
+        increment('completed', activityId)
+      }
     }
   }
   return result
 }
 
-export async function getActivityCountsByState(engineId: string, definitionId: string, filter: ProcessStartTimeFilter = {}) {
+export async function getActivityCountsByState(engineId: string, definitionId: string, filter: ActivityCountsByStateQueryParams = {}) {
   const range = getProcessStartTimeRange(filter)
-  if (range) return getActivityCountsInStartTimeRange(engineId, definitionId, range)
+  const distinct = filter.statusMode === 'instance'
+  if (range || distinct) return countInstanceActivities(engineId, definitionId, range, distinct)
 
   const [stats, suspendedInstances, canceledItems, completedItems] = await Promise.all([
     camundaGet<any[]>(engineId, `/process-definition/${encodeURIComponent(definitionId)}/statistics`, { incidents: true }),
@@ -388,6 +464,7 @@ export async function listProcessInstancesDetailed(engineId: string, query: any,
     maxResults?: number
   }
 
+  const distinct = query.statusMode === 'instance'
   const wantActive = active === 'true' || active === '1'
   const wantSuspended = suspended === 'true' || suspended === '1'
   const wantIncidents = withIncidents === 'true' || withIncidents === '1'
@@ -439,6 +516,19 @@ export async function listProcessInstancesDetailed(engineId: string, query: any,
     return { key: definition.key, version: definition.version, name: definition.name }
   }
 
+  // The engine's withIncident predicate is instance-wide. Scope badge drill-down
+  // to the failing activity, including async-before jobs with no live activity.
+  let incidentNodeIds: Set<string> | undefined
+  if (distinct && activityId && processDefinitionId && wantIncidents) {
+    incidentNodeIds = new Set()
+    for await (const batch of engineBatches(engineId, '/incident', {
+      processDefinitionId, activityId, tenantIdIn, withoutTenantId,
+    }, true, 'incidentId')) {
+      for (const item of batch) {
+        if (item.activityId === activityId && item.processInstanceId) incidentNodeIds.add(item.processInstanceId)
+      }
+    }
+  }
   const liveIds = sources.liveHistory && new Set<string>(sources.liveHistory.map(row => row.id))
   async function pushRuntime(params: Record<string, any>) {
     for await (const runtime of engineBatches(engineId, '/process-instance', {
@@ -447,6 +537,7 @@ export async function listProcessInstancesDetailed(engineId: string, query: any,
     }, !!onBatch && !liveIds)) {
       const rows: ProcessInstance[] = []
       for (const r of runtime) {
+        if (incidentNodeIds && params.withIncident && !incidentNodeIds.has(r.id)) continue
         if (seen.has(r.id) || (liveIds && !liveIds.has(r.id))) continue
         seen.add(r.id)
         const definition = await definitionIdentity(r.definitionId, processDefinitionKey, r.tenantId)
@@ -484,9 +575,15 @@ export async function listProcessInstancesDetailed(engineId: string, query: any,
           row.startTime = historic.startTime ?? null
           row.superProcessInstanceId ??= historic.superProcessInstanceId ?? null
         }
-        if (params.withIncident || incidentIds.has(row.id)) row.hasIncident = true
+        if (params.withIncident || incidentIds.has(row.id) || incidentNodeIds?.has(row.id)) row.hasIncident = true
       }
-      await emit(wantIncidents || params.suspended ? rows : rows.filter(row => !row.hasIncident))
+      await emit(rows.filter(row => {
+        if (incidentNodeIds) {
+          if (row.hasIncident) return incidentNodeIds.has(row.id)
+          return row.state === 'SUSPENDED' ? wantSuspended : wantActive
+        }
+        return wantIncidents || (!distinct && params.suspended) || !row.hasIncident
+      }))
     }
   }
 
@@ -498,7 +595,13 @@ export async function listProcessInstancesDetailed(engineId: string, query: any,
   }
   if (wantActive) await pushRuntime({ ...runtimeFilters, active: true, suspended: false })
   if (wantSuspended) await pushRuntime({ ...runtimeFilters, suspended: true })
-  if (wantIncidents && !wantActive) await pushRuntime({ ...runtimeFilters, withIncident: true, active: true })
+  if (wantIncidents && distinct) {
+    if (incidentNodeIds) {
+      if (incidentNodeIds.size) await pushRuntime({ ...runtimeFilters, activityIdIn: undefined, withIncident: true })
+    } else if (!wantActive || !wantSuspended) {
+      await pushRuntime({ ...runtimeFilters, withIncident: true, ...(wantActive ? { suspended: true } : wantSuspended ? { active: true } : {}) })
+    }
+  } else if (wantIncidents && !wantActive) await pushRuntime({ ...runtimeFilters, withIncident: true, active: true })
 
   if (wantCompleted || wantCanceled) {
     const histParams: Record<string, any> = {

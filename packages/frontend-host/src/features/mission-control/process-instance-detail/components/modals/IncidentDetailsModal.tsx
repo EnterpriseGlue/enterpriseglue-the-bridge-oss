@@ -1,5 +1,6 @@
 import React from 'react'
-import { Modal } from '@carbon/react'
+import { Modal, Select, SelectItem } from '@carbon/react'
+import type { Incident } from '../types'
 import { NativePluginSlotV1 } from '../../../../../plugins/nativePluginRuntime'
 import {
   HostContextualFlowContentV1,
@@ -9,6 +10,8 @@ import { useActionDecision } from '../../../../../shared/auth/guards'
 
 interface IncidentDetailsModalProps {
   incidentDetails: any | null
+  incidents?: Incident[]
+  onSelectIncident?: (id: string) => void
   engineRef?: string
   jobById: Map<string, any>
   onClose: () => void
@@ -20,6 +23,8 @@ interface IncidentDetailsModalProps {
  */
 export function IncidentDetailsModal({
   incidentDetails,
+  incidents,
+  onSelectIncident,
   engineRef,
   jobById,
   onClose,
@@ -62,20 +67,36 @@ export function IncidentDetailsModal({
       }}
       onRequestSubmit={closeModal}
       onRequestClose={closeModal}
-      size="lg"
+      size={activeFlow || job?.exceptionStacktrace ? "lg" : "sm"}
     >
       {activeFlow ? (
         <HostContextualFlowContentV1 surface={contextualFlowSurface} />
       ) : (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--spacing-3)' }}>
+        {incidents && incidents.length > 1 && onSelectIncident && (
+          <Select
+            id="instance-incident"
+            labelText="Open incidents in this instance"
+            value={incidentDetails.id}
+            onChange={(event) => onSelectIncident(event.target.value)}
+          >
+            {incidents.map((incident, index) => (
+              <SelectItem
+                key={incident.id}
+                value={incident.id}
+                text={`${index + 1} of ${incidents.length} · ${incident.activityId || 'Flow node'} · ${incident.id}`}
+              />
+            ))}
+          </Select>
+        )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: 'var(--text-13)' }}>
           <div><strong>Flow node:</strong> {incidentDetails.activityId || '—'}</div>
           <div><strong>Incident type:</strong> {incidentDetails.incidentType || incidentDetails.type || '—'}</div>
-          <div><strong>Job ID:</strong> {jobId || '—'}</div>
+          {jobId && <div><strong>Job ID:</strong> {jobId}</div>}
           <div><strong>Created:</strong> {formatTS(incidentDetails.incidentTimestamp || incidentDetails.createTime || incidentDetails.timestamp)}</div>
-          <div><strong>Retries:</strong> {typeof job?.retries === 'number' ? job.retries : '—'}</div>
-          <div><strong>Due date:</strong> {due ? formatTS(due) : '—'}</div>
-          <div><strong>Worker topic:</strong> {job?.topic || job?.topicName || '—'}</div>
+          {typeof job?.retries === 'number' && <div><strong>Retries:</strong> {job.retries}</div>}
+          {due && <div><strong>Due date:</strong> {formatTS(due)}</div>}
+          {(job?.topic || job?.topicName) && <div><strong>Worker topic:</strong> {job.topic || job.topicName}</div>}
         </div>
         <div>
           <div style={{ fontSize: 'var(--text-13)', marginBottom: '4px' }}><strong>Error message</strong></div>
@@ -120,12 +141,14 @@ export function IncidentDetailsModal({
             ) : null}
           </div>
         )}
-        <div>
-          <div style={{ fontSize: 'var(--text-13)', marginBottom: '4px' }}><strong>Exception stacktrace</strong></div>
-          <pre style={{ background: 'var(--color-bg-secondary)', padding: 'var(--spacing-2)', borderRadius: 'var(--border-radius-md)', maxHeight: '30vh', overflow: 'auto', fontSize: 'var(--text-12)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-            {job?.exceptionStacktrace || 'Not available.'}
-          </pre>
-        </div>
+        {job?.exceptionStacktrace && (
+          <div>
+            <div style={{ fontSize: 'var(--text-13)', marginBottom: '4px' }}><strong>Exception stack trace</strong></div>
+            <pre style={{ background: 'var(--color-bg-secondary)', padding: 'var(--spacing-2)', maxHeight: '30vh', overflow: 'auto', fontSize: 'var(--text-12)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+              {job.exceptionStacktrace}
+            </pre>
+          </div>
+        )}
       </div>
       )}
     </Modal>

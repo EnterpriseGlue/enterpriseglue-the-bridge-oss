@@ -12,9 +12,6 @@ test('pages and searches across active and completed process instances', async (
   } }));
   await page.route(/\/engines-api\/engines(?:\?.*)?$/, route => route.fulfill({ json: [{ id: engineId, name: 'Paging engine' }] }));
   await page.route(/\/mission-control-api\/process-definitions\?/, route => route.fulfill({ json: [] }));
-  await page.addInitScript(() => localStorage.setItem('mission-control-process-filters', JSON.stringify({
-    state: { selectedStates: [{ id: 'active', label: 'Active' }, { id: 'completed', label: 'Completed' }] }, version: 0,
-  })));
   const rows = Array.from({ length: 107 }, (_, i) => ({
     id: `instance-${String(i + 1).padStart(3, '0')}`, state: i % 2 ? 'COMPLETED' : 'ACTIVE',
   }));
@@ -27,6 +24,8 @@ test('pages and searches across active and completed process instances', async (
     return route.fulfill({ json: { items: matches.slice(offset, offset + Number(query.get('maxResults'))), total: matches.length } });
   });
   await page.goto(`/mission-control/processes?engineId=${engineId}`);
+  await page.locator('label[for="sidebar-status-incidents"]').click();
+  await page.locator('label[for="sidebar-status-completed"]').click();
   await expect(page.getByText('107 Process Instances', { exact: true })).toBeVisible();
   const table = page.locator('table').filter({ has: page.getByRole('columnheader', { name: 'Instance ID' }) });
   const ids = table.locator('tbody tr td:nth-child(3)');

@@ -3,16 +3,21 @@ import { ContextJobs } from '../jobs/ContextJobs'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { useTenantNavigate } from '../../../shared/hooks/useTenantNavigate'
 import { sanitizePathParam } from '../../../shared/utils/sanitize'
-import { Pause, Play, TrashCan, Renew, Migrate, Launch, Save } from '@carbon/icons-react'
-import { BreadcrumbItem, Button, Dropdown, Pagination, InlineNotification, Modal, TextArea, TextInput } from '@carbon/react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Pause, Play, TrashCan, Renew, Migrate, Launch, Information } from '@carbon/icons-react'
+import {
+  BreadcrumbItem, Button, Pagination, InlineNotification, Modal, TextArea, TextInput,
+  DismissibleTag, SelectableTag, Toggletip, ToggletipButton, ToggletipContent,
+} from '@carbon/react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BreadcrumbBar } from '../../shared/components/BreadcrumbBar'
 import { TableSearchBar } from '../../../shared/components/ui/TableSearchBar'
 import { SplitPane, Pane } from 'react-split-pane'
 import { useLinkedProcessFilters } from '../shared/processFilterLink'
-import { useProcessesFilterStore } from '../shared/stores/processesFilterStore'
-import { useDiagramViewStore } from '../shared/stores/diagramViewStore'
-import { createCountBadge, getBadgePosition, hasBpmnDiagramLayout } from '../../shared/components/viewer/viewerUtils'
+import { useProcessesFilterStore, useProcessStatusSummary } from '../shared/stores/processesFilterStore'
+import { DiagramStatus, type StatusCounts } from '../../shared/components/viewer/DiagramStatus'
+import { processStatuses, statusAppearance } from '../../shared/components/viewer/ProcessStatus'
+import type { InstanceState } from '../../shared/components/viewer/viewerConstants'
+import { hasBpmnDiagramLayout } from '../../shared/components/viewer/viewerUtils'
 import { ProcessesDataTable } from './components/ProcessesDataTable'
 import { useAlert } from '../../../shared/hooks/useAlert'
 import AlertModal from '../../../shared/components/AlertModal'
@@ -26,7 +31,6 @@ import {
   useRetryModal,
   useSplitPaneState,
 } from './hooks'
-import { createSavedProcessFilter, deleteSavedProcessFilter, listSavedProcessFilters } from './api/processDefinitions'
 import { EngineAccessError, isEngineAccessError } from '../shared/components/EngineAccessError'
 import { RuntimeCollectionEmptyState } from '../shared/components/RuntimeCollectionEmptyState'
 import { apiClient } from '../../../shared/api/client'
@@ -77,15 +81,6 @@ type BulkProcessEligibility = {
   firstDeniedDecision: UiAuthzDecision | null
   firstDeniedReason: string | null
   summary: string | null
-}
-
-type SavedProcessFilter = Awaited<ReturnType<typeof listSavedProcessFilters>>[number]
-
-const SAVED_FILTER_STATE_LABELS: Record<string, string> = {
-  active: 'Active',
-  incidents: 'Incidents',
-  completed: 'Completed',
-  canceled: 'Canceled',
 }
 
 function normalizedInstanceState(instance: BulkProcessInstance): string {
@@ -238,7 +233,6 @@ export default function ProcessesOverviewPage() {
     (path: string) => tenantNavigate(withSelectedEngine(path)),
     [tenantNavigate, withSelectedEngine],
   )
-  const { clearViewports } = useDiagramViewStore()
   const authContext = React.useContext(AuthContext)
   const selectedEngineResource = React.useMemo(
     () => ({ type: 'engine' as const, id: selectedEngineId ?? null }),
@@ -251,8 +245,6 @@ export default function ProcessesOverviewPage() {
   const bulkDeleteDecision = evaluateActionSnapshot(permissionSnapshot, 'engine.runtime.batches.process-instances.delete', selectedEngineResource)
   const bulkSuspendDecision = evaluateActionSnapshot(permissionSnapshot, 'engine.runtime.batches.process-instances.suspend', selectedEngineResource)
   const bulkActivateDecision = evaluateActionSnapshot(permissionSnapshot, 'engine.runtime.batches.process-instances.activate', selectedEngineResource)
-  const savedFiltersReadDecision = evaluateActionSnapshot(permissionSnapshot, 'engine.saved-filters.read', selectedEngineResource)
-  const savedFiltersManageDecision = evaluateActionSnapshot(permissionSnapshot, 'engine.saved-filters.manage', selectedEngineResource)
   const notifyDeniedAction = React.useCallback((decision: UiAuthzDecision) => {
     if (decision.allowed) return false
     showAlert(decision.reason || 'Action unavailable', 'warning')
@@ -272,8 +264,8 @@ export default function ProcessesOverviewPage() {
     selectedVersion, setSelectedVersion,
     flowNode, setFlowNode,
     setFlowNodes,
-    selectedStates, setSelectedStates,
-    searchValue, setSearchValue,
+    selectedStates, focusedState, sortOrder,
+    searchValue,
     dateFrom,
     dateTo,
     timeFrom,
@@ -342,13 +334,6 @@ export default function ProcessesOverviewPage() {
   const [retryModalEngineId, setRetryModalEngineId] = React.useState<string | null>(null)
   const [retryModalEngineRevision, setRetryModalEngineRevision] = React.useState<number | null>(null)
 
-  const [saveFilterOpen, setSaveFilterOpen] = React.useState(false)
-  const [saveFilterEngineId, setSaveFilterEngineId] = React.useState<string | null>(null)
-  const [saveFilterName, setSaveFilterName] = React.useState('')
-  const [saveFilterError, setSaveFilterError] = React.useState<string | null>(null)
-  const [selectedSavedFilterId, setSelectedSavedFilterId] = React.useState<string | null>(null)
-  // tableSearchValue now comes from the store as searchValue
-
   // Modal hooks
   const terminateModal = useModal<{ instanceId: string; engineId: string; engineRevision: number }>()
   const bulkRetryModal = useModal()
@@ -364,11 +349,6 @@ export default function ProcessesOverviewPage() {
     setRetryModalInstanceId(null)
     setRetryModalEngineId(null)
     setRetryModalEngineRevision(null)
-    setSaveFilterOpen(false)
-    setSaveFilterEngineId(null)
-    setSaveFilterName('')
-    setSaveFilterError(null)
-    setSelectedSavedFilterId(null)
     detailsModal.closeModal()
     terminateModal.closeModal()
     bulkRetryModal.closeModal()
@@ -387,18 +367,16 @@ export default function ProcessesOverviewPage() {
     terminateModal.closeModal,
   ])
 
-  const [sortOrder, setSortOrder] = React.useState<'asc' | 'desc'>('desc')
-
   // Data fetching hooks
   const processesData = useProcessesData({
     selectedProcess,
     selectedVersion,
     setSelectedVersion,
-    active,
-    suspended: suspendedFlag,
-    incidents,
-    completed,
-    canceled,
+    active: focusedState ? focusedState === 'active' : active,
+    suspended: focusedState ? focusedState === 'suspended' : suspendedFlag,
+    incidents: focusedState ? focusedState === 'incidents' : incidents,
+    completed: focusedState ? focusedState === 'completed' : completed,
+    canceled: focusedState ? focusedState === 'canceled' : canceled,
     flowNode,
     dateFrom,
     dateTo,
@@ -461,163 +439,14 @@ export default function ProcessesOverviewPage() {
   })
 
   // Destructure data from hooks
-  const { defItems, versions, currentKey, defIdForVersion, xmlQ, countsQ, countsByStateQ, previewCountQ, instQ, defsQ, defIdQ } = processesData
-
-  const savedFiltersQ = useQuery({
-    queryKey: ['mission-control', 'saved-filters', selectedEngineId],
-    queryFn: listSavedProcessFilters,
-    enabled: savedFiltersReadDecision.allowed && !!selectedEngineId,
-    select: (filters) => filters
-      .filter((filter) => filter.engineId === selectedEngineId)
-      .sort((a, b) => a.name.localeCompare(b.name)),
-    retry: false,
-    staleTime: 15_000,
-  })
-
-  const savedFilters = savedFiltersQ.data || []
-  const selectedSavedFilter = React.useMemo(
-    () => savedFilters.find((filter) => filter.id === selectedSavedFilterId) || null,
-    [savedFilters, selectedSavedFilterId]
-  )
-
-  const defaultSavedFilterName = React.useMemo(() => {
-    const processLabel = selectedProcess?.label || selectedProcess?.key || 'All processes'
-    const versionLabel = selectedVersion !== null ? ` v${selectedVersion}` : ''
-    return `${processLabel}${versionLabel}`
-  }, [selectedProcess?.key, selectedProcess?.label, selectedVersion])
-
-  const saveFilterMutation = useMutation({
-    mutationFn: async ({ request, engineRevision }: {
-      request: Parameters<typeof createSavedProcessFilter>[0]
-      engineRevision: number
-    }) => ({ filter: await createSavedProcessFilter(request), engineRevision }),
-    onSuccess: async ({ filter, engineRevision }, { request }) => {
-      await queryClient.invalidateQueries({ queryKey: ['mission-control', 'saved-filters', request.engineId] })
-      if (
-        currentEngineIdRef.current !== request.engineId
-        || engineRevisionRef.current !== engineRevision
-      ) return
-      setSelectedSavedFilterId(filter.id)
-      setSaveFilterOpen(false)
-      setSaveFilterEngineId(null)
-      setSaveFilterName('')
-      setSaveFilterError(null)
-      showAlert('Saved filter created', 'info')
-    },
-    onError: (error, { request, engineRevision }) => {
-      if (
-        currentEngineIdRef.current !== request.engineId
-        || engineRevisionRef.current !== engineRevision
-      ) return
-      setSaveFilterError(getUiErrorMessage(error, 'Failed to save filter'))
-    },
-  })
-
-  const deleteFilterMutation = useMutation({
-    mutationFn: deleteSavedProcessFilter,
-    onSuccess: async (_data, filterId) => {
-      if (selectedSavedFilterId === filterId) {
-        setSelectedSavedFilterId(null)
-      }
-      await queryClient.invalidateQueries({ queryKey: ['mission-control', 'saved-filters', selectedEngineId] })
-      showAlert('Saved filter deleted', 'info')
-    },
-    onError: (error) => {
-      showAlert(getUiErrorMessage(error, 'Failed to delete saved filter'), 'error')
-    },
-  })
-
-  const handleApplySavedFilter = React.useCallback((filter: SavedProcessFilter | null) => {
-    if (!filter) {
-      setSelectedSavedFilterId(null)
-      return
-    }
-
-    setSelectedSavedFilterId(filter.id)
-    const processKey = filter.defKeys[0] || ''
-    const matchingProcess = processKey
-      ? defItems.find((item) => item.key === processKey)
-      : null
-    setSelectedProcess(matchingProcess || (processKey ? { id: processKey, key: processKey, label: processKey, version: 0 } as any : null))
-
-    const parsedVersion = filter.version === null || filter.version === undefined || filter.version === ''
-      ? null
-      : Number(filter.version)
-    setSelectedVersion(typeof parsedVersion === 'number' && Number.isFinite(parsedVersion) ? parsedVersion : null)
-    setFlowNode('')
-    clearViewports()
-    setSelectedStates(
-      Object.entries(SAVED_FILTER_STATE_LABELS)
-        .filter(([state]) => Boolean((filter as any)[state]))
-        .map(([id, label]) => ({ id, label }))
-    )
-  }, [clearViewports, defItems, setFlowNode, setSelectedProcess, setSelectedStates, setSelectedVersion])
-
-  const openSaveFilterModal = React.useCallback(() => {
-    if (notifyDeniedAction(savedFiltersManageDecision)) return
-    if (!selectedEngineId) {
-      showAlert('Select an engine before saving a filter', 'warning')
-      return
-    }
-    setSaveFilterName(defaultSavedFilterName)
-    setSaveFilterError(null)
-    setSaveFilterEngineId(selectedEngineId)
-    setSaveFilterOpen(true)
-  }, [defaultSavedFilterName, notifyDeniedAction, savedFiltersManageDecision, selectedEngineId, showAlert])
-
-  const handleSaveFilter = React.useCallback(async () => {
-    if (notifyDeniedAction(savedFiltersManageDecision)) return
-    const name = saveFilterName.trim()
-    if (!name) {
-      setSaveFilterError('Filter name is required')
-      return
-    }
-    if (!selectedEngineId || saveFilterEngineId !== selectedEngineId) {
-      setSaveFilterError('Select an engine before saving a filter')
-      return
-    }
-
-    setSaveFilterError(null)
-    await saveFilterMutation.mutateAsync({
-      request: {
-        name,
-        engineId: saveFilterEngineId,
-        defKeys: selectedProcess?.key ? [selectedProcess.key] : [],
-        version: selectedVersion !== null ? String(selectedVersion) : null,
-        active,
-        incidents,
-        completed,
-        canceled,
-      },
-      engineRevision: engineRevisionRef.current,
-    })
-  }, [
-    active,
-    canceled,
-    completed,
-    incidents,
-    notifyDeniedAction,
-    saveFilterMutation,
-    saveFilterName,
-    saveFilterEngineId,
-    savedFiltersManageDecision,
-    selectedEngineId,
-    selectedProcess?.key,
-    selectedVersion,
-  ])
-
-  const handleDeleteSavedFilter = React.useCallback(() => {
-    if (notifyDeniedAction(savedFiltersManageDecision)) return
-    if (!selectedSavedFilter) return
-    deleteFilterMutation.mutate(selectedSavedFilter.id)
-  }, [deleteFilterMutation, notifyDeniedAction, savedFiltersManageDecision, selectedSavedFilter])
+  const { defItems, versions, currentKey, defIdForVersion, xmlQ, countsByStateQ, previewCountQ, instQ, defsQ, defIdQ } = processesData
 
   const applyDefinitionLink = React.useCallback((selection: import('../shared/useRuntimeDefinitionLink').LinkedDefinition) => {
     useProcessesFilterStore.setState({ selectedProcess: { id: selection.key, key: selection.key, label: selection.label, version: selection.version },
-      selectedVersion: selection.version, flowNode: selection.node })
+      selectedVersion: selection.version, flowNode: selection.node, focusedState: null })
   }, [])
   const clearDefinitionLink = React.useCallback(() => {
-    useProcessesFilterStore.setState({ selectedProcess: null, selectedVersion: null, flowNode: '' })
+    useProcessesFilterStore.setState({ selectedProcess: null, selectedVersion: null, flowNode: '', focusedState: null })
   }, [])
   const definitionLink = useRuntimeDefinitionLink({ kind: 'process', engineId: selectedEngineId, definitions: defsQ.data,
     ready: defsQ.isSuccess && !defsQ.isFetching, failed: defsQ.isError, apply: applyDefinitionLink, clearSelection: clearDefinitionLink })
@@ -740,75 +569,7 @@ export default function ProcessesOverviewPage() {
     }
   }, [flowNode, setFlowNode])
 
-  // Function to apply activity count badges for selected states only
-  const applyBadges = React.useCallback(() => {
-    if (!viewerApi) return
-    viewerApi.clearBadges()
-    if (!countsByStateQ.data || countsByStateQ.isPlaceholderData) return
-
-    // Get element registry to access shape dimensions
-    const elementRegistry = viewerApi.getInternals().elementRegistry
-
-    const { active: activeCounts, incidents: incidentCounts, suspended: suspendedCounts, canceled: canceledCounts, completed: completedCounts } = countsByStateQ.data
-
-    // Add badges only for selected states
-    // Active -> Bottom Left (green)
-    if (active) {
-      for (const [actId, count] of Object.entries(activeCounts || {})) {
-        const element = elementRegistry.get(actId)
-        if (!element || !count) continue
-        const badge = createCountBadge(count, 'active')
-        const position = getBadgePosition('active')
-        viewerApi.addBadge(actId, badge, position)
-      }
-    }
-
-    // Incidents -> Bottom Right (red)
-    if (incidents) {
-      for (const [actId, count] of Object.entries(incidentCounts || {})) {
-        const element = elementRegistry.get(actId)
-        if (!element || !count) continue
-        const badge = createCountBadge(count, 'incidents')
-        const position = getBadgePosition('incidents')
-        viewerApi.addBadge(actId, badge, position)
-      }
-    }
-
-    // Suspended -> Top Right (yellow)
-    if (suspendedFlag) {
-      for (const [actId, count] of Object.entries(suspendedCounts || {})) {
-        const element = elementRegistry.get(actId)
-        if (!element || !count) continue
-        const badge = createCountBadge(count, 'suspended')
-        const position = getBadgePosition('suspended')
-        viewerApi.addBadge(actId, badge, position)
-      }
-    }
-
-    // Canceled -> Top Left (brown)
-    if (canceled) {
-      for (const [actId, count] of Object.entries(canceledCounts || {})) {
-        const element = elementRegistry.get(actId)
-        if (!element || !count) continue
-        const badge = createCountBadge(count, 'canceled')
-        const position = getBadgePosition('canceled')
-        viewerApi.addBadge(actId, badge, position)
-      }
-    }
-
-    // Completed -> Top Right (gray) - for end events
-    if (completed) {
-      for (const [actId, count] of Object.entries(completedCounts || {})) {
-        const element = elementRegistry.get(actId)
-        if (!element || !count) continue
-        const badge = createCountBadge(count, 'completed')
-        const position = getBadgePosition('completed')
-        viewerApi.addBadge(actId, badge, position)
-      }
-    }
-  }, [viewerApi, countsByStateQ.data, countsByStateQ.isPlaceholderData, active, incidents, suspendedFlag, canceled, completed])
-
-  // Combined callback for onDiagramReset - applies badges AND extracts flow nodes
+  const [revision, imported] = React.useReducer(n => n + 1, 0)
   const handleDiagramReset = React.useCallback(() => {
     // At phone widths leave room for the original viewer controls. The canvas
     // uses screen coordinates for zoom and diagram coordinates for its viewbox.
@@ -818,14 +579,34 @@ export default function ProcessesOverviewPage() {
       canvas.zoom('fit-viewport', 'auto')
       canvas.zoom(canvas.zoom() * 0.78)
     }
-    applyBadges()
+    // Import replaces the SVG even when the linked activity hasn't changed.
+    if (flowNode) viewerApi?.selectElement(flowNode)
+    imported()
     extractFlowNodes()
-  }, [applyBadges, extractFlowNodes, viewerApi, flowNode])
+  }, [extractFlowNodes, viewerApi, flowNode])
 
-  // Apply activity count overlays when viewer is ready and counts change
-  React.useEffect(() => {
-    applyBadges()
-  }, [applyBadges])
+  const counts = countsByStateQ.isPlaceholderData || countsByStateQ.isError ? undefined : countsByStateQ.data
+  const badges = React.useMemo(() => {
+    const visible: StatusCounts = {}
+    if (counts) {
+      for (const { id } of processStatuses) {
+        if (selectedStates.some(s => s.id === id)) visible[id] = counts[id]
+      }
+    }
+    return visible
+  }, [counts, selectedStates])
+  const summary = counts?.summary
+  // The engine summary covers the definition and start window, before node and text filters.
+  const showIncidentSummary = incidents && !flowNode && !searchValue.trim() && (!focusedState || focusedState === 'incidents')
+    && summary && summary.incidents > 0
+  React.useLayoutEffect(() => {
+    useProcessStatusSummary.setState({ summary, incidents: badges.incidents })
+    return () => useProcessStatusSummary.setState({ summary: undefined, incidents: undefined })
+  }, [summary, badges.incidents])
+  const selectBadge = (id: string, state: InstanceState) => {
+    const clear = focusedState === state && flowNode === id
+    useProcessesFilterStore.setState({ focusedState: clear ? null : state, flowNode: clear ? '' : id })
+  }
 
   // Utility functions for formatting
   function fmt(ts?: string|null) {
@@ -1103,45 +884,8 @@ export default function ProcessesOverviewPage() {
     }}>
       {/* Breadcrumb Bar - shared component */}
       <BreadcrumbBar
-        rightActions={(selectedProcess || showEditButton || savedFiltersReadDecision.allowed) ? (
+        rightActions={(selectedProcess || showEditButton) ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)' }}>
-            {savedFiltersReadDecision.allowed ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--spacing-1)', minWidth: 0 }}>
-                <div style={{ width: 180 }}>
-                  <Dropdown
-                    id="process-saved-filter"
-                    titleText=""
-                    label={savedFiltersQ.isLoading ? 'Loading filters' : savedFilters.length > 0 ? 'Saved filters' : 'No saved filters'}
-                    items={savedFilters}
-                    selectedItem={selectedSavedFilter}
-                    itemToString={(item: SavedProcessFilter | null) => item?.name || ''}
-                    onChange={({ selectedItem }: { selectedItem?: SavedProcessFilter | null }) => handleApplySavedFilter(selectedItem || null)}
-                    disabled={savedFiltersQ.isLoading || savedFilters.length === 0}
-                    size="sm"
-                  />
-                </div>
-                <Button
-                  kind="ghost"
-                  size="sm"
-                  renderIcon={Save}
-                  hasIconOnly
-                  iconDescription="Save current filter"
-                  disabled={!savedFiltersManageDecision.allowed || !selectedEngineId || saveFilterMutation.isPending}
-                  title={savedFiltersManageDecision.allowed ? (selectedEngineId ? 'Save current filter' : 'Select an engine') : savedFiltersManageDecision.reason}
-                  onClick={openSaveFilterModal}
-                />
-                <Button
-                  kind="ghost"
-                  size="sm"
-                  renderIcon={TrashCan}
-                  hasIconOnly
-                  iconDescription="Delete saved filter"
-                  disabled={!savedFiltersManageDecision.allowed || !selectedSavedFilter || deleteFilterMutation.isPending}
-                  title={savedFiltersManageDecision.allowed ? (selectedSavedFilter ? 'Delete saved filter' : 'Select a saved filter') : savedFiltersManageDecision.reason}
-                  onClick={handleDeleteSavedFilter}
-                />
-              </div>
-            ) : null}
             {selectedProcess && (
               <Button
                 kind="primary"
@@ -1232,7 +976,7 @@ export default function ProcessesOverviewPage() {
             bottom: 0,
           }}
         >
-        <Pane size={splitSize} minSize={200} style={{ overflow: 'hidden' }}>
+        <Pane size={splitSize} minSize={200} style={{ overflow: 'hidden', isolation: 'isolate' }}>
         <div style={{ background: 'var(--color-bg-primary)', border: '1px solid var(--color-border-primary)', position: 'relative', overflow: 'hidden', height: '100%', width: '100%' }}>
           {!currentKey && (
             <div style={{ color: 'var(--color-text-tertiary)', position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 'var(--z-base)' }}>To view a diagram, select a process in the Filters panel.</div>
@@ -1242,6 +986,7 @@ export default function ProcessesOverviewPage() {
           )}
           {currentKey && selectedVersion !== null && xmlQ.data && hasBpmnDiagramLayout(xmlQ.data as string) && (
             <React.Suspense fallback={<LoadingState message="Loading diagram..." />}>
+              <DiagramStatus api={viewerApi} revision={revision} counts={badges} direct={summary?.direct} propagated={summary?.propagated} onSelect={selectBadge} />
               <Viewer
                 key={`${defIdForVersion || currentKey}-${selectedVersion || 'all'}`}
                 xml={xmlQ.data as string}
@@ -1304,19 +1049,49 @@ export default function ProcessesOverviewPage() {
             display: 'flex',
             alignItems: 'center',
             gap: '16px',
-            height: '2rem',
-            minHeight: '2rem',
+            flexWrap: hasSelection ? 'nowrap' : 'wrap',
+            flexShrink: 0,
+            rowGap: '4px',
+            paddingBlock: hasSelection ? 0 : '4px',
+            minHeight: '2.5rem',
             borderBottom: hasSelection ? 'none' : '1px solid var(--cds-border-subtle-01)',
-            zIndex: 1,
+            zIndex: 3, // Above the sticky column headings while the count explanation is open.
             fontSize: 'var(--cds-body-compact-01-font-size, 0.875rem)',
             transition: 'background-color 110ms, color 110ms',
           }}>
-            <div style={{ fontSize: 'var(--cds-body-compact-01-font-size, 0.875rem)', fontWeight: 400, whiteSpace: 'nowrap' }}>
+            <div style={{ fontSize: 'var(--cds-body-compact-01-font-size, 0.875rem)', fontWeight: 600, whiteSpace: 'nowrap' }}>
               {hasSelection
                 ? `${selectedCount} of ${total ?? 0} Process Instances selected`
-                : `${total ?? 0} Process Instances`
+                : `${(total ?? 0).toLocaleString()} Process Instances`
               }
             </div>
+            {!hasSelection && showIncidentSummary && (
+              <div className="eg-status-filter">
+                <SelectableTag
+                  renderIcon={statusAppearance.incidents.Icon}
+                  selected={focusedState === 'incidents'}
+                  text={focusedState ? 'With incidents' : `${summary.incidents.toLocaleString()} with incidents`}
+                  onChange={() => selectBadge('', 'incidents')}
+                />
+                <Toggletip align="bottom" autoAlign>
+                  <ToggletipButton label="How incidents are counted"><Information size={16} /></ToggletipButton>
+                  <ToggletipContent>
+                    <strong>{summary.openIncidents.toLocaleString()} open incident{summary.openIncidents === 1 ? '' : 's'}</strong>
+                    <p>{summary.incidents.toLocaleString()} affected instance{summary.incidents === 1 ? '' : 's'}. Each appears once in the table, even if several jobs fail.</p>
+                    <p>Reports of the same root incident count once.</p>
+                  </ToggletipContent>
+                </Toggletip>
+              </div>
+            )}
+            {!hasSelection && focusedState && !showIncidentSummary && (
+              <DismissibleTag
+                type="blue"
+                text={processStatuses.find(s => s.id === focusedState)?.label}
+                renderIcon={statusAppearance[focusedState].Icon}
+                dismissTooltipLabel="Clear status drill-down"
+                onClose={() => selectBadge(flowNode, focusedState)}
+              />
+            )}
             {firstBulkDiagnosticDecision ? (
               <WhyUnavailableLink
                 decision={firstBulkDiagnosticDecision}
@@ -1512,7 +1287,7 @@ export default function ProcessesOverviewPage() {
               setHoveredRowId={setHoveredRowId}
               processNameMap={processNameMap}
               sortOrder={sortOrder}
-              onSortChange={() => setSortOrder(order => order === 'desc' ? 'asc' : 'desc')}
+              onSortChange={() => useProcessesFilterStore.setState({ sortOrder: sortOrder === 'desc' ? 'asc' : 'desc' })}
               engineId={selectedEngineId}
             />}
           </div>
@@ -1637,49 +1412,6 @@ export default function ProcessesOverviewPage() {
           }
         }}
       />
-
-      <Modal
-        open={saveFilterOpen && saveFilterEngineId === selectedEngineId}
-        modalHeading="Save filter"
-        primaryButtonText={saveFilterMutation.isPending ? 'Saving...' : 'Save'}
-        secondaryButtonText="Cancel"
-        primaryButtonDisabled={saveFilterMutation.isPending || !saveFilterName.trim() || !savedFiltersManageDecision.allowed}
-        onRequestClose={() => {
-          if (saveFilterMutation.isPending) return
-          setSaveFilterOpen(false)
-          setSaveFilterEngineId(null)
-          setSaveFilterError(null)
-        }}
-        onRequestSubmit={handleSaveFilter}
-        size="sm"
-      >
-        <div style={{ display: 'grid', gap: 'var(--spacing-4)' }}>
-          {!savedFiltersManageDecision.allowed ? (
-            <InlineNotification
-              lowContrast
-              kind="warning"
-              title="Save unavailable"
-              subtitle={savedFiltersManageDecision.reason || 'Action unavailable'}
-            />
-          ) : null}
-          {saveFilterError ? (
-            <InlineNotification
-              lowContrast
-              kind="error"
-              title="Failed to save filter"
-              subtitle={saveFilterError}
-            />
-          ) : null}
-          <TextInput
-            id="save-process-filter-name"
-            labelText="Name"
-            value={saveFilterName}
-            onChange={(event: React.ChangeEvent<HTMLInputElement>) => setSaveFilterName(event.target.value)}
-            disabled={saveFilterMutation.isPending}
-            placeholder="Filter name"
-          />
-        </div>
-      </Modal>
 
       <Modal
         open={startProcess.isOpen}

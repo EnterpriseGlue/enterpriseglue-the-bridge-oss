@@ -421,6 +421,7 @@ test.describe('Engine selector layout', () => {
           expect(active && query.has('withIncidents')).toBe(true);
           return route.fulfill({ json: { items: [], total: 37 } });
         }
+        expect(query.get('statusMode')).toBe('instance');
         expect(limit).toBe(50);
         expect(query.has('search')).toBe(false);
         if (focused) {
@@ -531,7 +532,7 @@ test.describe('Engine selector layout', () => {
           await capture(page, '20-priorities');
           await single.click();
           await expectInstance('order-24');
-          await expect(page.getByText('1 incident occurred in this instance.')).toBeVisible();
+          await expect(page.getByRole('region', { name: 'Process incident' })).toContainText('1 open incident in this instance');
           await capture(page, '22-single-instance');
           await page.goBack();
           await expect(single).toBeEnabled();
@@ -544,7 +545,7 @@ test.describe('Engine selector layout', () => {
           await overview(23, 'incident activity');
           await capture(page, '15-live-model');
           await openInstance('one');
-          await expect(page.getByText('1 incident occurred in this instance.')).toBeVisible();
+          await expect(page.getByRole('region', { name: 'Process incident' })).toContainText('1 open incident in this instance');
           await capture(page, '25-instance');
           await processes.click();
           await overview(23, 'incident activity');
@@ -557,14 +558,14 @@ test.describe('Engine selector layout', () => {
           await capture(page, '28-queue-metrics');
           await page.getByRole('button', { name: 'With incidents 13' }).click();
           await overview(13, 'incidents');
-          await expect(page.getByText(/From: .*To:/)).toBeVisible();
+          await expect(page.getByRole('button', { name: /Edit start time.*From.*To/ })).toBeVisible();
           await capture(page, '16-period-incidents', false, page.getByRole('checkbox', { name: 'Incidents', exact: true }));
           const timedLink = page.url();
           expect(new URL(timedLink).searchParams.get('state')).toBe('incidents');
-          await page.evaluate(() => localStorage.removeItem('mission-control-process-filters'));
+          expect(await page.evaluate(() => localStorage.getItem('mission-control-process-filters'))).toBeNull();
           await page.reload();
           await overview(13, 'incidents');
-          await expect(page.getByText(/From: .*To:/)).toBeVisible();
+          await expect(page.getByRole('button', { name: /Edit start time.*From.*To/ })).toBeVisible();
           await page.getByRole('button', { name: 'Reset', exact: true }).click();
           await overview(37, 'running');
           await expect(page).toHaveURL(url => !url.searchParams.has('state') && !url.searchParams.has('startedAfter'));
@@ -577,9 +578,13 @@ test.describe('Engine selector layout', () => {
           await openInstance('instance-50');
           await processes.click();
           await overview(54, 'completed');
+          // A full navigation starts a new session. Legacy view names must
+          // open the default overview without restoring the previous time range.
           for (const view of ['incidents', 'instances']) {
             await page.goto('/mission-control/processes?engineId=orders&view=' + view);
-            await overview(54, 'completed');
+            await overview(37, 'running');
+            await expect(page.getByRole('button', { name: 'Set start time' })).toBeVisible();
+            await expect(page.locator('#sidebar-status-completed')).not.toBeChecked();
           }
           expect(overviewErrors).toEqual([]);
           return;
@@ -684,11 +689,11 @@ test.describe('Engine selector layout', () => {
         await metrics.getByRole('button', { name: 'With incidents 2' }).click();
         await overview(2, 'incidents');
         await capture(page, '31-member-period', false, page.getByRole('checkbox', { name: 'Incidents', exact: true }));
-        await expect(page.getByText(/From: .*To:/)).toBeVisible();
+        await expect(page.getByRole('button', { name: /Edit start time.*From.*To/ })).toBeVisible();
         await openInstance('one');
         await processes.click();
         await overview(2, 'incidents');
-        await expect(page.getByText(/From: .*To:/)).toBeVisible();
+        await expect(page.getByRole('button', { name: /Edit start time.*From.*To/ })).toBeVisible();
         await home.click();
         await page.getByRole('button', { name: /payment.*View model/ }).click();
         await overview(2, 'incident activity');

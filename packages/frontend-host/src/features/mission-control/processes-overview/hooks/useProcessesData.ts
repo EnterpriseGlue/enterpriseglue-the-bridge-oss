@@ -1,17 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useSelectedEngine } from '../../../../components/EngineSelector'
 import { PROCESS_INSTANCE_PAGE_SIZE, type PreviewCountRequest } from '@enterpriseglue/shared/schemas/mission-control/process.js'
 import {
   listProcessDefinitions,
   fetchProcessDefinitionXml,
-  getActiveActivityCounts,
   fetchActivityCountsByState,
   listProcessInstancePage,
   fetchPreviewCount,
   type ProcessDefinition,
-  type ProcessInstance,
-  type ActivityCountsByState,
 } from '../api/processDefinitions'
 
 function isValidTime(value: string) {
@@ -123,18 +120,9 @@ export function useProcessesData({
     return uniq
   }, [defsQ.data, currentKey])
 
-  // Track previous process key to detect process changes
-  const prevKeyRef = useRef<string | null>(null)
-
-  // Auto-select latest version only when process changes (not on initial load with persisted state)
+  // The picker selects the latest version. Preserve explicit versions from definition links.
   useEffect(() => {
-    if (definitionLinkPending) { prevKeyRef.current = null; return }
-    // Skip if definitions haven't loaded yet - don't reset persisted state
-    if (!defsQ.data) return
-
-    const processChanged = prevKeyRef.current !== null && prevKeyRef.current !== currentKey
-    prevKeyRef.current = currentKey
-
+    if (definitionLinkPending || !defsQ.data) return
     // If no process selected or no versions available, clear version
     if (!currentKey || versions.length === 0) {
       if (selectedVersion !== null) {
@@ -143,10 +131,7 @@ export function useProcessesData({
       return
     }
 
-    // Only auto-select if:
-    // 1. Process just changed (user selected a different process), OR
-    // 2. Selected version doesn't exist in available versions (invalid persisted state)
-    if (processChanged || (selectedVersion !== null && !versions.includes(selectedVersion))) {
+    if (selectedVersion !== null && !versions.includes(selectedVersion)) {
       setSelectedVersion(versions[0])
     }
     // Note: selectedVersion === null means "All versions" - don't override it
@@ -175,19 +160,12 @@ export function useProcessesData({
     enabled: processDefinitionsEnabled && !definitionLinkPending && !!defIdForVersion && !!selectedEngineId,
   })
 
-  // Fetch activity counts for badges (legacy - active only)
-  const countsQ = useQuery({
-    queryKey: ['mission-control', 'def-counts', defIdForVersion, selectedEngineId],
-    queryFn: () => getActiveActivityCounts(defIdForVersion!, selectedEngineId),
-    enabled: processDefinitionsEnabled && !definitionLinkPending && !!defIdForVersion && !!selectedEngineId,
-  })
-
   const startedAfter = startWindow?.startedAfter ?? toIso(dateFrom, timeFrom, 'from') ?? undefined
   const startedBefore = startWindow?.startedBefore ?? toIso(dateTo, timeTo, 'to') ?? undefined
 
   const countsByStateQ = useQuery({
-    queryKey: ['mission-control', 'def-counts-by-state', defIdForVersion, selectedEngineId, startedAfter, startedBefore],
-    queryFn: () => fetchActivityCountsByState(defIdForVersion!, { engineId: selectedEngineId, startedAfter, startedBefore }),
+    queryKey: ['mission-control', 'def-counts-by-state', defIdForVersion, selectedEngineId, startedAfter, startedBefore, 'instance'],
+    queryFn: () => fetchActivityCountsByState(defIdForVersion!, { statusMode: 'instance', engineId: selectedEngineId, startedAfter, startedBefore }),
     enabled: processDefinitionsEnabled && !definitionLinkPending && !!defIdForVersion && !!selectedEngineId,
   })
 
@@ -245,6 +223,7 @@ export function useProcessesData({
       maxResults: PROCESS_INSTANCE_PAGE_SIZE,
       search: submittedSearch,
       sortOrder,
+      statusMode: 'instance',
       engineId: selectedEngineId || undefined,
       active: active || undefined,
       completed: completed || undefined,
@@ -258,9 +237,10 @@ export function useProcessesData({
       startedBefore,
       includeActionDecisions: true,
     }),
-    enabled: processInstancesEnabled && !definitionLinkPending && !!selectedEngineId && (!selectedVersion || !!defIdForVersion),
+    // Never submit the previous filter's debounced search with a new engine or criteria.
+    enabled: search === submittedSearch && processInstancesEnabled && !definitionLinkPending
+      && !!selectedEngineId && (!selectedVersion || !!defIdForVersion),
   })
-
 
   // A mutation or engine refresh can remove the last page.
   useEffect(() => {
@@ -276,10 +256,12 @@ export function useProcessesData({
     currentKey,
     defIdForVersion,
     xmlQ,
-    countsQ,
     countsByStateQ,
     previewCountQ,
-    instQ: { ...pageQ, data: pageQ.data?.items, isLoading: pageQ.isLoading || pageQ.isPlaceholderData },
+    instQ: { ...pageQ, refetch: async () => {
+      if (defIdForVersion && selectedEngineId && processDefinitionsEnabled && !definitionLinkPending) void countsByStateQ.refetch()
+      return pageQ.refetch()
+    }, data: pageQ.data?.items, isLoading: pageQ.isLoading || pageQ.isPlaceholderData },
     total: pageQ.data?.total,
     page, setPage, filterKey,
     defIdQ,

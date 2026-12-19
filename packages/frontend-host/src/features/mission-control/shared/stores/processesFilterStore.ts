@@ -1,5 +1,6 @@
+import type { ActivityCountsByState } from '@enterpriseglue/shared/schemas/mission-control/process.js'
+import type { InstanceState } from '../../../shared/components/viewer/viewerConstants'
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
 
 interface FlowNodeItem {
   id: string
@@ -9,6 +10,8 @@ interface FlowNodeItem {
 }
 
 interface ProcessFilterState {
+  sortOrder: 'asc' | 'desc'
+  focusedState: InstanceState | null
   selectedProcess: { id: string; label: string; key: string; version: number } | null
   selectedVersion: number | null
   flowNode: string
@@ -19,7 +22,7 @@ interface ProcessFilterState {
   dateTo: string
   timeFrom: string
   timeTo: string
-  // Chart buckets have millisecond boundaries. The sidebar edits whole minutes.
+  // Preserve exact chart boundaries until the user edits a date or time.
   startWindow?: { startedAfter: string; startedBefore: string }
   
   setSelectedProcess: (process: { id: string; label: string; key: string; version: number } | null) => void
@@ -34,51 +37,42 @@ interface ProcessFilterState {
   reset: () => void
 }
 
-export const useProcessesFilterStore = create<ProcessFilterState>()(
-  persist(
-    (set) => ({
-      selectedProcess: null,
-      selectedVersion: null,
-      flowNode: '',
-      flowNodes: [],
-      selectedStates: [
-        { id: 'active', label: 'Active' },
-        { id: 'incidents', label: 'Incidents' }
-      ],
-      searchValue: '',
-      dateFrom: '',
-      dateTo: '',
-      timeFrom: '',
-      timeTo: '',
+function initialFilters() {
+  return {
+    focusedState: null,
+    sortOrder: 'desc' as const,
+    selectedProcess: null,
+    selectedVersion: null,
+    flowNode: '',
+    flowNodes: [],
+    selectedStates: [
+      { id: 'active', label: 'Active' },
+      { id: 'incidents', label: 'Incidents' }
+    ],
+    searchValue: '',
+    dateFrom: '',
+    dateTo: '',
+    timeFrom: '',
+    timeTo: '',
+    startWindow: undefined,
+  }
+}
 
-      setSelectedProcess: (process) => set({ selectedProcess: process }),
-      setSelectedVersion: (version) => set({ selectedVersion: version }),
-      setFlowNode: (node) => set({ flowNode: node }),
-      setFlowNodes: (nodes) => set({ flowNodes: nodes }),
-      setSelectedStates: (states) => set({ selectedStates: states }),
-      setSearchValue: (value) => set({ searchValue: value }),
-      setDateRange: (dateFrom, dateTo) => set({ dateFrom, dateTo, startWindow: undefined }),
-      setTimeFrom: (value) => set({ timeFrom: value, startWindow: undefined }),
-      setTimeTo: (value) => set({ timeTo: value, startWindow: undefined }),
-      reset: () => set({
-        startWindow: undefined,
-        selectedProcess: null,
-        selectedVersion: null,
-        flowNode: '',
-        flowNodes: [],
-        selectedStates: [
-          { id: 'active', label: 'Active' },
-          { id: 'incidents', label: 'Incidents' }
-        ],
-        searchValue: '',
-        dateFrom: '',
-        dateTo: '',
-        timeFrom: '',
-        timeTo: '',
-      })
-    }),
-    {
-      name: 'mission-control-process-filters',
-    }
-  )
-)
+// Keep criteria while navigating to an instance and back, only for this page session.
+export const useProcessesFilterStore = create<ProcessFilterState>((set) => ({
+  ...initialFilters(),
+  setSelectedProcess: (process) => set({ selectedProcess: process, focusedState: null }),
+  setSelectedVersion: (version) => set({ selectedVersion: version, focusedState: null }),
+  setFlowNode: (node) => set({ flowNode: node, focusedState: null }),
+  setFlowNodes: (nodes) => set({ flowNodes: nodes }),
+  setSelectedStates: (states) => set({ selectedStates: states, focusedState: null }),
+  setSearchValue: (value) => set({ searchValue: value }),
+  setDateRange: (dateFrom, dateTo) => set(state =>
+    state.dateFrom === dateFrom && state.dateTo === dateTo ? state : { dateFrom, dateTo, startWindow: undefined, focusedState: null }),
+  setTimeFrom: (value) => set({ timeFrom: value, startWindow: undefined, focusedState: null }),
+  setTimeTo: (value) => set({ timeTo: value, startWindow: undefined, focusedState: null }),
+  reset: () => set(initialFilters()),
+}))
+
+// Engine counts are scoped to the mounted overview.
+export const useProcessStatusSummary = create<{ summary?: ActivityCountsByState['summary']; incidents?: Record<string, number> }>(() => ({}))

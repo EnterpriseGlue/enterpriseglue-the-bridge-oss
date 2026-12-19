@@ -19,7 +19,6 @@ import { ExternalEngineRegistration } from '@enterpriseglue/shared/infrastructur
 import { ExternalEngineSystem } from '@enterpriseglue/shared/infrastructure/persistence/entities/ExternalEngineSystem.js'
 import { ProjectEngineTarget } from '@enterpriseglue/shared/infrastructure/persistence/entities/ProjectEngineTarget.js'
 import { EngineBackstopGroupMapping } from '@enterpriseglue/shared/infrastructure/persistence/entities/EngineBackstopGroupMapping.js'
-import { SavedFilter } from '@enterpriseglue/shared/infrastructure/persistence/entities/SavedFilter.js'
 import { EngineHealth } from '@enterpriseglue/shared/infrastructure/persistence/entities/EngineHealth.js'
 import { normalizeBigIntToSafeNumber } from '@enterpriseglue/shared/infrastructure/persistence/transformers/bigintNumber.js'
 import { In, Not, IsNull, type DataSource, type EntityManager } from 'typeorm'
@@ -73,11 +72,6 @@ import {
   ExternalEngineRegistrationRequestSchema,
   UpdateEngineRequestSchema,
 } from '@enterpriseglue/shared/schemas/mission-control/engine.js'
-import {
-  SavedFilterCreateRequestSchema,
-  SavedFilterResponseSchema,
-  SavedFilterUpdateRequestSchema,
-} from '@enterpriseglue/shared/schemas/mission-control/saved-filter.js'
 import { engineRegistrationJsonPayloadLimit } from '@enterpriseglue/shared/middleware/requestSizeLimit.js'
 import { EngineMetadataReconciliationResultSchema } from '@enterpriseglue/shared/schemas/platform-admin/deployment-receipt.js'
 import { ProjectEngineTargetDiagnosticsSchema, ProjectEngineTargetSchema, RuntimeResourceSchema } from '@enterpriseglue/shared/schemas/platform-admin/authz.js'
@@ -470,34 +464,7 @@ const externalProjectEngineTargetDecommissionBodySchema = externalProjectEngineT
   path: ['engineId'],
 })
 
-const createSavedFilterBodySchema = SavedFilterCreateRequestSchema
-const updateSavedFilterBodySchema = SavedFilterUpdateRequestSchema
-
 const r = Router()
-
-function serializeSavedFilter(row: Pick<SavedFilter, 'id' | 'name' | 'engineId' | 'defKeys' | 'active' | 'incidents' | 'completed' | 'canceled' | 'createdAt'> & { version: number | string | null }) {
-  return SavedFilterResponseSchema.parse({
-    id: row.id,
-    name: row.name,
-    engineId: row.engineId,
-    defKeys: JSON.parse(row.defKeys || '[]'),
-    version: row.version ?? null,
-    active: Boolean(row.active),
-    incidents: Boolean(row.incidents),
-    completed: Boolean(row.completed),
-    canceled: Boolean(row.canceled),
-    createdAt: Number(row.createdAt),
-  })
-}
-
-async function canViewEngine(req: Request, engineId: string): Promise<boolean> {
-  return permissionService.hasPermission(EnginePermissions.INSTANCE_VIEW, {
-    userId: req.user!.userId,
-    tenantId: req.tenant?.tenantId || null,
-    resourceType: 'engine',
-    resourceId: engineId,
-  })
-}
 
 async function canEditEngine(req: Request, engineId: string): Promise<boolean> {
   return permissionService.hasPermission(EnginePermissions.ENGINE_EDIT, {
@@ -2684,87 +2651,6 @@ r.get('/engines-api/engines/:id/health', engineLimiter, requireAuth, requireEngi
   }
   const last = rows.sort((a, b) => b.checkedAt - a.checkedAt)[0]
   res.json(EngineConnectionHealthResponseSchema.nullable().parse(last || null))
-}))
-
-r.get('/engines-api/saved-filters', apiLimiter, requireAuth, requireAction('engine.saved-filters.read', { resourceResolver: 'engine.visibleCollection' }), asyncHandler(async (req: Request, res: Response) => {
-  const dataSource = await getDataSource()
-  const filterRepo = dataSource.getRepository(SavedFilter)
-  const engineIds = (req as RequestWithAuthorizedEngineIds).authorizedEngineIds || []
-  if (engineIds.length === 0) {
-    return res.json([])
-  }
-  const rows = await filterRepo.find({ where: { engineId: In(engineIds) } })
-
-  res.json(rows.map((row) => serializeSavedFilter(row)))
-}))
-
-r.post('/engines-api/saved-filters', apiLimiter, requireAuth, validateBody(createSavedFilterBodySchema), requireAction('engine.saved-filters.manage', { resourceResolver: 'engine.byId', resourceIdFrom: 'body', resourceIdKey: 'engineId' }), asyncHandler(async (req: Request, res: Response) => {
-  const dataSource = await getDataSource()
-  const filterRepo = dataSource.getRepository(SavedFilter)
-  const now = Date.now()
-  const id = generateId()
-  const { engineId, name, defKeys, version, active, incidents, completed, canceled } = req.body
-
-  const payload = {
-    id,
-    name,
-    engineId,
-    defKeys: JSON.stringify(defKeys),
-    version: version ?? null,
-    active,
-    incidents,
-    completed,
-    canceled,
-    createdAt: now,
-  }
-  await filterRepo.insert(payload)
-  res.status(201).json(serializeSavedFilter(payload))
-}))
-
-r.get('/engines-api/saved-filters/:id', apiLimiter, requireAuth, requireAction('engine.saved-filters.read', { resourceResolver: 'engine.bySavedFilterId', resourceIdFrom: 'params', resourceIdKey: 'id' }), asyncHandler(async (req: Request, res: Response) => {
-  const dataSource = await getDataSource()
-  const filterRepo = dataSource.getRepository(SavedFilter)
-  const filterId = String(req.params.id)
-  const filter = await filterRepo.findOneBy({ id: filterId })
-  if (!filter) throw Errors.notFound('Saved filter')
-
-  res.json(serializeSavedFilter(filter))
-}))
-
-r.put('/engines-api/saved-filters/:id', apiLimiter, requireAuth, validateParams(engineIdParamSchema), requireAction('engine.saved-filters.manage', { resourceResolver: 'engine.bySavedFilterId', resourceIdFrom: 'params', resourceIdKey: 'id' }), validateBody(updateSavedFilterBodySchema), asyncHandler(async (req: Request, res: Response) => {
-  const dataSource = await getDataSource()
-  const filterRepo = dataSource.getRepository(SavedFilter)
-  const filterId = String(req.params.id)
-  const existing = await filterRepo.findOneBy({ id: filterId })
-  if (!existing) throw Errors.notFound('Saved filter')
-
-  const newEngineId = req.body.engineId || null
-  if (newEngineId && !(await canViewEngine(req, newEngineId))) throw Errors.forbidden()
-
-  const updates: any = {
-    name: req.body.name,
-    engineId: newEngineId || undefined,
-    defKeys: req.body.defKeys ? JSON.stringify(req.body.defKeys) : undefined,
-    version: req.body.version,
-    active: req.body.active,
-    incidents: req.body.incidents,
-    completed: req.body.completed,
-    canceled: req.body.canceled,
-  }
-  await filterRepo.update({ id: filterId }, updates)
-  const updated = await filterRepo.findOneBy({ id: filterId })
-  if (!updated) throw Errors.notFound('Saved filter')
-  res.json(serializeSavedFilter(updated))
-}))
-
-r.delete('/engines-api/saved-filters/:id', apiLimiter, requireAuth, requireAction('engine.saved-filters.manage', { resourceResolver: 'engine.bySavedFilterId', resourceIdFrom: 'params', resourceIdKey: 'id' }), asyncHandler(async (req: Request, res: Response) => {
-  const dataSource = await getDataSource()
-  const filterRepo = dataSource.getRepository(SavedFilter)
-  const filterId = String(req.params.id)
-  const existing = await filterRepo.findOneBy({ id: filterId })
-  if (!existing) throw Errors.notFound('Saved filter')
-  await filterRepo.delete({ id: filterId })
-  res.status(204).end()
 }))
 
 export default r

@@ -15,7 +15,6 @@ import { GitDeployment } from '@enterpriseglue/shared/infrastructure/persistence
 import { GitLock } from '@enterpriseglue/shared/infrastructure/persistence/entities/GitLock.js';
 import { GitRepository } from '@enterpriseglue/shared/infrastructure/persistence/entities/GitRepository.js';
 import { Project } from '@enterpriseglue/shared/infrastructure/persistence/entities/Project.js';
-import { SavedFilter } from '@enterpriseglue/shared/infrastructure/persistence/entities/SavedFilter.js';
 import { Version } from '@enterpriseglue/shared/infrastructure/persistence/entities/Version.js';
 import { RuntimeResource } from '@enterpriseglue/shared/infrastructure/persistence/entities/RuntimeResource.js';
 import { permissionService } from '@enterpriseglue/shared/services/platform-admin/permissions.js';
@@ -471,7 +470,6 @@ describe('requireAction project resource resolvers', () => {
   const versionId = '44444444-4444-4444-8444-444444444444';
   const engineId = '55555555-5555-4555-8555-555555555555';
   const secondEngineId = '66666666-6666-4666-8666-666666666666';
-  const savedFilterId = '77777777-7777-4777-8777-777777777777';
   const gitRepositoryId = '88888888-8888-4888-8888-888888888888';
   const gitDeploymentId = '99999999-9999-4999-8999-999999999999';
   const gitLockId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -488,7 +486,6 @@ describe('requireAction project resource resolvers', () => {
   let gitRepositoryFindOne: ReturnType<typeof vi.fn>;
   let gitDeploymentFindOne: ReturnType<typeof vi.fn>;
   let gitLockFindOne: ReturnType<typeof vi.fn>;
-  let savedFilterFindOne: ReturnType<typeof vi.fn>;
   let versionFindOne: ReturnType<typeof vi.fn>;
   let runtimeResourceFindOne: ReturnType<typeof vi.fn>;
   let runtimeResourceFind: ReturnType<typeof vi.fn>;
@@ -562,13 +559,6 @@ describe('requireAction project resource resolvers', () => {
       resourceResolver: 'tenant.fromContext',
     }), (req: any, res) => {
       res.json({ resource: req.authzResource });
-    });
-    app.get('/saved-filters/:id', requireAction('engine.saved-filters.read', {
-      resourceResolver: 'engine.bySavedFilterId',
-      resourceIdFrom: 'params',
-      resourceIdKey: 'id',
-    }), (req: any, res) => {
-      res.json({ resource: req.authzResource, engineId: req.engineId, savedFilterId: req.savedFilterId });
     });
     app.get('/git-repositories/:id', requireAction('project.git.repositories.read', {
       resourceResolver: 'project.byGitRepositoryId',
@@ -719,7 +709,6 @@ describe('requireAction project resource resolvers', () => {
     gitRepositoryFindOne = vi.fn().mockResolvedValue({ id: gitRepositoryId, projectId });
     gitDeploymentFindOne = vi.fn().mockResolvedValue({ id: gitDeploymentId, projectId });
     gitLockFindOne = vi.fn().mockResolvedValue({ id: gitLockId, fileId });
-    savedFilterFindOne = vi.fn().mockResolvedValue({ id: savedFilterId, engineId });
     versionFindOne = vi.fn().mockResolvedValue({ id: versionId, fileId });
     runtimeResourceFindOne = vi.fn().mockResolvedValue({ id: 'runtime-resource-1', tenantId: null });
     runtimeResourceFind = vi.fn().mockResolvedValue([{ id: 'runtime-resource-1', tenantId: null, resourceKey: 'payments' }]);
@@ -742,7 +731,6 @@ describe('requireAction project resource resolvers', () => {
         if (entity === GitRepository) return { findOne: gitRepositoryFindOne };
         if (entity === GitDeployment) return { findOne: gitDeploymentFindOne };
         if (entity === GitLock) return { findOne: gitLockFindOne };
-        if (entity === SavedFilter) return { findOne: savedFilterFindOne };
         if (entity === Version) return { findOne: versionFindOne };
         if (entity === RuntimeResource) return { findOne: runtimeResourceFindOne, find: runtimeResourceFind };
         return {};
@@ -3060,53 +3048,6 @@ describe('requireAction project resource resolvers', () => {
     } finally {
       AUTHZ_RESOURCE_RESOLVERS.pop();
     }
-  });
-
-  it('resolves an engine-scoped action from a saved filter id', async () => {
-    savedFilterFindOne.mockReset().mockResolvedValue({ id: savedFilterId, engineId });
-    engineFindOne.mockReset().mockResolvedValue({
-      id: engineId,
-      tenantId: 'tenant-default',
-      tenancyMode: 'dedicated',
-    });
-    const response = await request(server).get(`/saved-filters/${savedFilterId}`);
-
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual({
-      resource: { type: 'engine', id: engineId },
-      engineId,
-      savedFilterId,
-    });
-    expect(savedFilterFindOne).toHaveBeenCalledWith({
-      where: { id: savedFilterId },
-      select: ['id', 'engineId'],
-    });
-    expect(engineFindOne).toHaveBeenCalledWith({
-      where: { id: engineId },
-      select: ['id', 'tenantId', 'tenancyMode'],
-    });
-    expect(permissionService.hasPermission).toHaveBeenCalledWith('engine:instance:view', expect.objectContaining({
-      userId: 'user-1',
-      resourceType: 'engine',
-      resourceId: engineId,
-    }));
-  });
-
-  it('conceals a saved filter whose linked engine no longer exists', async () => {
-    savedFilterFindOne.mockReset().mockResolvedValue({ id: savedFilterId, engineId });
-    engineFindOne.mockReset().mockResolvedValue(null);
-
-    expect((await request(server).get(`/saved-filters/${savedFilterId}`)).status).toBe(404);
-    expect(permissionService.hasPermission).not.toHaveBeenCalled();
-  });
-
-  it('conceals missing and cross-tenant saved-filter engines', async () => {
-    savedFilterFindOne.mockResolvedValueOnce(null);
-    expect((await request(server).get(`/saved-filters/${savedFilterId}`)).status).toBe(404);
-
-    savedFilterFindOne.mockResolvedValueOnce({ id: savedFilterId, engineId });
-    engineFindOne.mockResolvedValueOnce({ id: engineId, tenantId: 'tenant-b' });
-    expect((await request(server).get(`/saved-filters/${savedFilterId}?tenantId=tenant-a`)).status).toBe(403);
   });
 
   it('resolves a project-scoped action from a Git repository id', async () => {

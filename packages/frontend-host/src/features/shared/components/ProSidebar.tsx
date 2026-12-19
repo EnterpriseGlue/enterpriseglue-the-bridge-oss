@@ -8,14 +8,9 @@ import {
   Activity,
   BatchJob,
   Time,
-  PlayFilled,
-  PauseFilled,
-  Checkmark,
-  Warning,
-  Error as ErrorIcon,
   Chat,
 } from '@carbon/icons-react'
-import { Dropdown, Checkbox, TextInput, DatePicker, DatePickerInput, TimePicker, Modal, Button, Link } from '@carbon/react'
+import { Dropdown, Checkbox, TextInput, DatePicker, DatePickerInput, TimePicker, Modal } from '@carbon/react'
 import { useQuery } from '@tanstack/react-query'
 import { useFeatureFlag } from '../../../shared/hooks/useFeatureFlag'
 import { useLayoutStore } from '../stores/layoutStore'
@@ -27,8 +22,9 @@ import { useAuth } from '../../../shared/hooks/useAuth'
 import { isMultiTenantEnabled } from '../../../enterprise/extensionRegistry'
 import { listProcessDefinitions } from '../../mission-control/processes-overview/api/processDefinitions'
 import { listDecisionDefinitions } from '../../mission-control/decisions-overview/api/decisions'
-import { DefinitionFilter, SidebarFilters } from './DefinitionFilter'
-import { STATE_COLORS } from './viewer/viewerConstants'
+import { DefinitionFilter, SidebarFilters, TimeRangeFilter } from './DefinitionFilter'
+import { processStatuses, StatusIcon } from './viewer/ProcessStatus'
+import { useProcessStatusSummary } from '../../mission-control/shared/stores/processesFilterStore'
 import {
   hasMissionControlSectionAccess,
   hasMissionControlUiAccess,
@@ -123,10 +119,6 @@ export default function ProSidebar() {
     setExpandedMenus(prev => ({ ...prev, [menuKey]: !prev[menuKey] }))
   }
 
-  // Modal state for time filters
-  const [processTimeModalOpen, setProcessTimeModalOpen] = React.useState(false)
-  const [decisionTimeModalOpen, setDecisionTimeModalOpen] = React.useState(false)
-
   // Mission Control feature flags
   const isMissionControlEnabled = useFeatureFlag('missionControl')
   const isProcessesEnabled = useFeatureFlag('missionControl.processes')
@@ -154,7 +146,15 @@ export default function ProSidebar() {
     if (!compactViewport && sidebarCollapsed) setSidebarCollapsed(false)
   }, [compactViewport, inMissionControl, sidebarCollapsed, setSidebarCollapsed])
   
-  // Processes filter store
+  const kind = onDecisionsPage ? 'decision' : 'process'
+  const [timeModalOpen, setTimeModalOpen] = React.useState(false)
+  React.useEffect(() => setTimeModalOpen(false), [effectivePathname])
+
+  const processFilters = useProcessesFilterStore()
+  const decisionFilters = useDecisionsFilterStore()
+  const { dateFrom, dateTo, timeFrom, timeTo, setDateRange, setTimeFrom, setTimeTo } =
+    kind === 'process' ? processFilters : decisionFilters
+
   const {
     selectedProcess,
     selectedVersion,
@@ -162,10 +162,8 @@ export default function ProSidebar() {
     flowNodes,
     selectedStates, setSelectedStates,
     searchValue, setSearchValue,
-    dateFrom, dateTo, timeFrom, timeTo,
-    setDateRange, setTimeFrom, setTimeTo,
     reset: resetProcessFilters
-  } = useProcessesFilterStore()
+  } = processFilters
 
   // Decisions filter store
   const {
@@ -173,25 +171,23 @@ export default function ProSidebar() {
     selectedVersion: selectedDecisionVersion,
     selectedStates: decisionSelectedStates,
     searchValue: decisionSearchValue,
-    dateFrom: decisionDateFrom,
-    dateTo: decisionDateTo,
-    timeFrom: decisionTimeFrom,
-    timeTo: decisionTimeTo,
     setSelectedVersion: setSelectedDecisionVersion,
     setSelectedStates: setDecisionSelectedStates,
     setSearchValue: setDecisionSearchValue,
-    setDateRange: setDecisionDateRange,
-    setTimeFrom: setDecisionTimeFrom,
-    setTimeTo: setDecisionTimeTo,
     reset: resetDecisionFilters,
-  } = useDecisionsFilterStore()
+  } = decisionFilters
 
   const engineSelection = useEngineSelection(engineContextAvailable && inMissionControl)
   const { selectedEngineId, isEmpty, isRequestedEngineUnavailable } = engineSelection
+  React.useLayoutEffect(() => {
+    if (useProcessesFilterStore.getState().focusedState) {
+      useProcessesFilterStore.setState({ focusedState: null })
+    }
+  }, [engineSelection.scope, selectedEngineId])
+
   const engineIsUnavailable = isEmpty || isRequestedEngineUnavailable
 
   const engine = engineSelection.engines?.find(item => item.id === selectedEngineId)
-  const kind = onDecisionsPage ? 'decision' : 'process'
   // The compact drawer unmounts its fields when closed. Keep picker text in this sidebar only.
   const [processQuery, setProcessQuery] = React.useState('')
   const [decisionQuery, setDecisionQuery] = React.useState('')
@@ -213,7 +209,7 @@ export default function ProSidebar() {
   const selectDefinition = React.useCallback((selection: typeof selected) => {
     const version = selection?.version ?? null
     if (kind === 'process') {
-      useProcessesFilterStore.setState({ selectedProcess: selection, selectedVersion: version, flowNode: '', flowNodes: [] })
+      useProcessesFilterStore.setState({ selectedProcess: selection, selectedVersion: version, focusedState: null, flowNode: '', flowNodes: [] })
     } else {
       useDecisionsFilterStore.setState({ selectedDefinition: selection, selectedVersion: version })
     }
@@ -227,13 +223,13 @@ export default function ProSidebar() {
   }, [definitionOverview, definitions.data, definitions.isSuccess, engineIsUnavailable, selected, selectDefinition])
 
   // Status filter options
-  const statusOptions = [
-    { id: 'active', label: 'Active' },
-    { id: 'incidents', label: 'Incidents' },
-    { id: 'suspended', label: 'Suspended' },
-    { id: 'completed', label: 'Completed' },
-    { id: 'canceled', label: 'Canceled' }
-  ]
+  const statusOptions = processStatuses
+  const summary = useProcessStatusSummary(s => s.summary)
+  const incidentNodes = useProcessStatusSummary(s => s.incidents)
+  const orderedNodes = React.useMemo(() => !incidentNodes ? flowNodes : [...flowNodes].sort(
+    (a, b) => (incidentNodes[b.id] || 0) - (incidentNodes[a.id] || 0)
+  ), [flowNodes, incidentNodes])
+  const liveOnly = selectedStates.length === 3 && statusOptions.slice(0, 3).every(option => selectedStates.some(s => s.id === option.id))
 
   const handleStatusToggle = (statusId: string) => {
     const status = statusOptions.find(s => s.id === statusId)
@@ -243,23 +239,6 @@ export default function ProSidebar() {
       setSelectedStates(selectedStates.filter(s => s.id !== statusId))
     } else {
       setSelectedStates([...selectedStates, status])
-    }
-  }
-
-  const getStatusIcon = (statusId: string) => {
-    switch (statusId) {
-      case 'active':
-        return PlayFilled
-      case 'incidents':
-        return Warning
-      case 'suspended':
-        return PauseFilled
-      case 'completed':
-        return Checkmark
-      case 'canceled':
-        return ErrorIcon
-      default:
-        return null
     }
   }
 
@@ -279,6 +258,34 @@ export default function ProSidebar() {
       setDecisionSelectedStates([...decisionSelectedStates, status])
     }
   }
+
+  // Tab can move focus into Carbon's calendar before it commits a typed date.
+  // Accept complete calendar dates and keep the other bound from the latest state.
+  const setFilterDate = (bound: 'from' | 'to', value: string) => {
+    if (!timeModalOpen) return
+    if (value && formatDate(new Date(`${value}T00:00:00`)) !== value) return
+    const current = kind === 'process' ? useProcessesFilterStore.getState() : useDecisionsFilterStore.getState()
+    if (bound === 'from') setDateRange(value, current.dateTo)
+    else setDateRange(current.dateFrom, value)
+  }
+
+  const clearTimeRange = () => {
+    const empty = { dateFrom: '', dateTo: '', timeFrom: '', timeTo: '' }
+    if (kind === 'process') useProcessesFilterStore.setState(empty)
+    else useDecisionsFilterStore.setState(empty)
+  }
+
+  const timeRangeControl = (
+    <TimeRangeFilter
+      label={kind === 'process' ? 'Start time' : 'Evaluation time'}
+      dateFrom={dateFrom}
+      dateTo={dateTo}
+      timeFrom={timeFrom}
+      timeTo={timeTo}
+      onEdit={() => setTimeModalOpen(true)}
+      onClear={clearTimeRange}
+    />
+  )
 
   const handleReset = () => {
     if (onProcessesPage) {
@@ -412,7 +419,7 @@ export default function ProSidebar() {
         <SidebarFilters
           key={kind + (effectiveCollapsed ? '-compact' : '')}
           compact={effectiveCollapsed}
-          timeModalOpen={processTimeModalOpen || decisionTimeModalOpen}
+          timeModalOpen={timeModalOpen}
           onReset={handleReset}
         >
           {/* Engine Dropdown */}
@@ -437,7 +444,7 @@ export default function ProSidebar() {
             version={onProcessesOverviewPage ? selectedVersion : selectedDecisionVersion}
             onSelect={selectDefinition}
             onVersion={onProcessesOverviewPage ? version => {
-              if (version !== selectedVersion) useProcessesFilterStore.setState({ selectedVersion: version, flowNode: '' })
+              if (version !== selectedVersion) useProcessesFilterStore.setState({ selectedVersion: version, focusedState: null, flowNode: '' })
             } : setSelectedDecisionVersion}
           />
 
@@ -452,7 +459,14 @@ export default function ProSidebar() {
                   id="sidebar-node-filter"
                   titleText=""
                   label="All nodes"
-                  items={[{ id: '', name: 'All nodes' }, ...flowNodes]}
+                  items={[{ id: '', name: 'All nodes' }, ...orderedNodes]}
+                  itemToElement={(node: any) => (
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      {!!incidentNodes?.[node.id] && <StatusIcon state="incidents" dark labelled size={16} />}
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{node.name || node.type || node.id}</span>
+                      {!!incidentNodes?.[node.id] && <span style={{ marginInlineStart: 'auto' }}>{incidentNodes[node.id].toLocaleString()}</span>}
+                    </span>
+                  )}
                   selectedItem={flowNodes.find(n => n.id === flowNode) || { id: '', name: 'All nodes' }}
                   itemToString={(item: any) => {
                     if (!item || item.id === '') return 'All nodes'
@@ -481,31 +495,7 @@ export default function ProSidebar() {
                 />
               </div>
 
-              {/* Start time range - compact link */}
-              <div style={{ marginBottom: '12px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '12px', color: 'var(--cds-text-secondary)' }}>
-                    Start time
-                  </span>
-                  <Link
-                    href="#"
-                    size="sm"
-                    onClick={(e: React.MouseEvent) => {
-                      e.preventDefault()
-                      setProcessTimeModalOpen(true)
-                    }}
-                  >
-                    {dateFrom || dateTo || timeFrom || timeTo ? 'Edit' : 'Set'}
-                  </Link>
-                </div>
-                {(dateFrom || dateTo || timeFrom || timeTo) && (
-                  <div style={{ fontSize: '11px', color: 'var(--cds-text-secondary)', marginTop: '4px' }}>
-                    {dateFrom && `From: ${dateFrom} ${timeFrom || '00:00'}`}
-                    {dateFrom && dateTo && <br />}
-                    {dateTo && `To: ${dateTo} ${timeTo || '23:59'}`}
-                  </div>
-                )}
-              </div>
+              {timeRangeControl}
 
               {/* Status Checkboxes - stay g100 */}
               <div style={{ marginBottom: '8px' }}>
@@ -517,37 +507,23 @@ export default function ProSidebar() {
                   marginBottom: '8px',
                 }}>
                   Status
+                  <button type="button" onClick={() => setSelectedStates(liveOnly ? statusOptions : statusOptions.slice(0, 3))}
+                    style={{ float: 'right', cursor: 'pointer', color: 'var(--cds-link-primary)', background: 'none', border: 0, padding: 0, font: 'inherit' }}>
+                    {liveOnly ? 'All states' : 'Live only'}
+                  </button>
                 </span>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <div className="eg-state-options" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   {statusOptions.map(status => (
                     <Checkbox
                       key={status.id}
                       id={`sidebar-status-${status.id}`}
-                      labelText={(() => {
-                        const Icon = getStatusIcon(status.id)
-                        const color = (STATE_COLORS as any)?.[status.id]?.bg || 'var(--cds-icon-secondary)'
-                        return (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                            {Icon ? (
-                              <span
-                                style={{
-                                  width: 16,
-                                  height: 16,
-                                  borderRadius: 9999,
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  background: color,
-                                  flexShrink: 0,
-                                }}
-                              >
-                                <Icon size={status.id === 'active' || status.id === 'completed' ? 14 : 12} style={{ color: '#ffffff' }} />
-                              </span>
-                            ) : null}
-                            <span>{status.label}</span>
-                          </span>
-                        )
-                      })()}
+                      labelText={
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <StatusIcon state={status.id} dark />
+                          {status.label}
+                          {summary && <span style={{ marginInlineStart: 'auto', color: 'var(--cds-text-secondary)', fontVariantNumeric: 'tabular-nums' }}>{summary[status.id].toLocaleString()}</span>}
+                        </span>
+                      }
                       checked={selectedStates.some(s => s.id === status.id)}
                       onChange={() => handleStatusToggle(status.id)}
                     />
@@ -573,31 +549,7 @@ export default function ProSidebar() {
                 />
               </div>
 
-              {/* Evaluation time range - compact link */}
-              <div style={{ marginBottom: '12px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '12px', color: 'var(--cds-text-secondary)' }}>
-                    Evaluation time
-                  </span>
-                  <Link
-                    href="#"
-                    size="sm"
-                    onClick={(e: React.MouseEvent) => {
-                      e.preventDefault()
-                      setDecisionTimeModalOpen(true)
-                    }}
-                  >
-                    {decisionDateFrom || decisionDateTo || decisionTimeFrom || decisionTimeTo ? 'Edit' : 'Set'}
-                  </Link>
-                </div>
-                {(decisionDateFrom || decisionDateTo || decisionTimeFrom || decisionTimeTo) && (
-                  <div style={{ fontSize: '11px', color: 'var(--cds-text-secondary)', marginTop: '4px' }}>
-                    {decisionDateFrom && `From: ${decisionDateFrom} ${decisionTimeFrom || '00:00'}`}
-                    {decisionDateFrom && decisionDateTo && <br />}
-                    {decisionDateTo && `To: ${decisionDateTo} ${decisionTimeTo || '23:59'}`}
-                  </div>
-                )}
-              </div>
+              {timeRangeControl}
 
               {/* Status Checkboxes */}
               <div style={{ marginBottom: '8px' }}>
@@ -627,20 +579,19 @@ export default function ProSidebar() {
         </SidebarFilters>
       )}
 
-      {/* Processes Time Filter Modal — portalled to escape react-pro-sidebar z-index:3 stacking context */}
-      {createPortal(
+      {/* Mount outside the sidebar so the editor can take focus above the compact drawer. */}
+      {definitionOverview && createPortal(
       <Modal
-        open={processTimeModalOpen}
-        onRequestClose={() => setProcessTimeModalOpen(false)}
-        onRequestSubmit={() => setProcessTimeModalOpen(false)}
-        modalHeading="Filter by Start Time"
+        key={kind}
+        open={timeModalOpen}
+        onRequestClose={() => setTimeModalOpen(false)}
+        onRequestSubmit={() => setTimeModalOpen(false)}
+        modalHeading={kind === 'process' ? 'Filter by Start Time' : 'Filter by Evaluation Time'}
         primaryButtonText="Apply"
         secondaryButtonText="Clear"
         onSecondarySubmit={() => {
-          setDateRange('', '')
-          setTimeFrom('')
-          setTimeTo('')
-          setProcessTimeModalOpen(false)
+          clearTimeRange()
+          setTimeModalOpen(false)
         }}
         size="sm"
       >
@@ -650,14 +601,12 @@ export default function ProSidebar() {
             dateFormat="Y-m-d"
             allowInput
             value={dateFrom || ''}
-            onChange={(...args: any[]) => {
-              const selectedDates = (args?.[0] || []) as Date[]
-              const from = formatDate(selectedDates[0])
-              setDateRange(from, dateTo)
-            }}
+            onChange={(dates) => setFilterDate('from', formatDate(dates[0]))}
           >
             <DatePickerInput
-              id="mc-process-modal-date-from"
+              id={`mc-${kind}-modal-date-from`}
+              pattern="\d{4}-\d{2}-\d{2}"
+              onChange={event => setFilterDate('from', event.target.value)}
               labelText="From date"
               placeholder="yyyy-mm-dd"
               size="md"
@@ -665,7 +614,7 @@ export default function ProSidebar() {
           </DatePicker>
 
           <TimePicker
-            id="mc-process-modal-time-from"
+            id={`mc-${kind}-modal-time-from`}
             labelText="From time"
             placeholder="hh:mm"
             value={timeFrom}
@@ -682,14 +631,12 @@ export default function ProSidebar() {
             dateFormat="Y-m-d"
             allowInput
             value={dateTo || ''}
-            onChange={(...args: any[]) => {
-              const selectedDates = (args?.[0] || []) as Date[]
-              const to = formatDate(selectedDates[0])
-              setDateRange(dateFrom, to)
-            }}
+            onChange={(dates) => setFilterDate('to', formatDate(dates[0]))}
           >
             <DatePickerInput
-              id="mc-process-modal-date-to"
+              id={`mc-${kind}-modal-date-to`}
+              pattern="\d{4}-\d{2}-\d{2}"
+              onChange={event => setFilterDate('to', event.target.value)}
               labelText="To date"
               placeholder="yyyy-mm-dd"
               size="md"
@@ -697,7 +644,7 @@ export default function ProSidebar() {
           </DatePicker>
 
           <TimePicker
-            id="mc-process-modal-time-to"
+            id={`mc-${kind}-modal-time-to`}
             labelText="To time"
             placeholder="hh:mm"
             value={timeTo}
@@ -706,92 +653,6 @@ export default function ProSidebar() {
             maxLength={5}
             pattern="([01]\\d|2[0-3]):[0-5]\\d"
             invalid={!isValidTime(timeTo)}
-            invalidText="Use hh:mm (24h)"
-          />
-        </div>
-      </Modal>,
-      document.body
-      )}
-
-      {/* Decisions Time Filter Modal — portalled to escape react-pro-sidebar z-index:3 stacking context */}
-      {createPortal(
-      <Modal
-        open={decisionTimeModalOpen}
-        onRequestClose={() => setDecisionTimeModalOpen(false)}
-        onRequestSubmit={() => setDecisionTimeModalOpen(false)}
-        modalHeading="Filter by Evaluation Time"
-        primaryButtonText="Apply"
-        secondaryButtonText="Clear"
-        onSecondarySubmit={() => {
-          setDecisionDateRange('', '')
-          setDecisionTimeFrom('')
-          setDecisionTimeTo('')
-          setDecisionTimeModalOpen(false)
-        }}
-        size="sm"
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <DatePicker
-            datePickerType="single"
-            dateFormat="Y-m-d"
-            allowInput
-            value={decisionDateFrom || ''}
-            onChange={(...args: any[]) => {
-              const selectedDates = (args?.[0] || []) as Date[]
-              const from = formatDate(selectedDates[0])
-              setDecisionDateRange(from, decisionDateTo)
-            }}
-          >
-            <DatePickerInput
-              id="mc-decision-modal-date-from"
-              labelText="From date"
-              placeholder="yyyy-mm-dd"
-              size="md"
-            />
-          </DatePicker>
-
-          <TimePicker
-            id="mc-decision-modal-time-from"
-            labelText="From time"
-            placeholder="hh:mm"
-            value={decisionTimeFrom}
-            onChange={(e: any) => setDecisionTimeFrom(e.target.value)}
-            size="md"
-            maxLength={5}
-            pattern="([01]\\d|2[0-3]):[0-5]\\d"
-            invalid={!isValidTime(decisionTimeFrom)}
-            invalidText="Use hh:mm (24h)"
-          />
-
-          <DatePicker
-            datePickerType="single"
-            dateFormat="Y-m-d"
-            allowInput
-            value={decisionDateTo || ''}
-            onChange={(...args: any[]) => {
-              const selectedDates = (args?.[0] || []) as Date[]
-              const to = formatDate(selectedDates[0])
-              setDecisionDateRange(decisionDateFrom, to)
-            }}
-          >
-            <DatePickerInput
-              id="mc-decision-modal-date-to"
-              labelText="To date"
-              placeholder="yyyy-mm-dd"
-              size="md"
-            />
-          </DatePicker>
-
-          <TimePicker
-            id="mc-decision-modal-time-to"
-            labelText="To time"
-            placeholder="hh:mm"
-            value={decisionTimeTo}
-            onChange={(e: any) => setDecisionTimeTo(e.target.value)}
-            size="md"
-            maxLength={5}
-            pattern="([01]\\d|2[0-3]):[0-5]\\d"
-            invalid={!isValidTime(decisionTimeTo)}
             invalidText="Use hh:mm (24h)"
           />
         </div>

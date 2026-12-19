@@ -8,7 +8,6 @@ import { GitDeployment } from '@enterpriseglue/shared/infrastructure/persistence
 import { GitLock } from '@enterpriseglue/shared/infrastructure/persistence/entities/GitLock.js';
 import { GitRepository } from '@enterpriseglue/shared/infrastructure/persistence/entities/GitRepository.js';
 import { Project } from '@enterpriseglue/shared/infrastructure/persistence/entities/Project.js';
-import { SavedFilter } from '@enterpriseglue/shared/infrastructure/persistence/entities/SavedFilter.js';
 import { Version } from '@enterpriseglue/shared/infrastructure/persistence/entities/Version.js';
 import { RuntimeResource } from '@enterpriseglue/shared/infrastructure/persistence/entities/RuntimeResource.js';
 import { camundaGet } from '@enterpriseglue/shared/services/bpmn-engine-client.js';
@@ -462,30 +461,6 @@ async function resolveActionResource(
     }
     (req as Request & { engineId?: string }).engineId = engineId;
     return { type: 'engine', id: engineId };
-  }
-
-  if (resolver.id === 'engine.bySavedFilterId') {
-    const savedFilterId = requiredResourceId(req, resolver, options);
-    const savedFilter = await dataSource.getRepository(SavedFilter).findOne({
-      where: { id: savedFilterId },
-      select: ['id', 'engineId'],
-    });
-    if (!savedFilter) {
-      throw Errors.notFound('Saved filter not found');
-    }
-    const engine = await dataSource.getRepository(Engine).findOne({
-      where: { id: savedFilter.engineId },
-      select: ['id', 'tenantId', 'tenancyMode'],
-    });
-    if (!engine) {
-      throw Errors.notFound('Engine not found');
-    }
-    if (!isEngineVisibleInTenant(engine, tenantId)) {
-      throw Errors.forbidden('Engine not accessible in this tenant');
-    }
-    (req as Request & { savedFilterId?: string; engineId?: string }).savedFilterId = savedFilterId;
-    (req as Request & { engineId?: string }).engineId = savedFilter.engineId;
-    return { type: 'engine', id: savedFilter.engineId };
   }
 
   if (resolver.id === 'project.byId') {

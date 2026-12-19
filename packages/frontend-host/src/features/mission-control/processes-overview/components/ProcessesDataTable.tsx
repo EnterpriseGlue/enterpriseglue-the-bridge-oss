@@ -4,16 +4,11 @@ import { Button, Checkbox, Tooltip } from "@carbon/react"
 import {
   Pause,
   Play,
-  PauseFilled,
-  PlayFilled,
   TrashCan,
   Renew,
-  Checkmark,
-  Warning,
-  Error as ErrorIcon,
 } from "@carbon/icons-react"
 import { CompactDataTable } from "../../../../shared/components/ui/compact-data-table"
-import { STATE_COLORS } from "../../../shared/components/viewer/viewerConstants"
+import { instanceState, StatusIcon, processStatuses } from "../../../shared/components/viewer/ProcessStatus"
 import { CopyableLink } from '../../shared/components/CopyableLink'
 import { formatDurationMs } from '../../process-instance-detail/components/activityDetailUtils'
 import type { ProcessInstance } from '@enterpriseglue/shared/schemas/mission-control/process.js'
@@ -80,8 +75,7 @@ interface ProcessesDataTableProps {
   engineId?: string | null
 }
 
-type ProcessSelection = Pick<ProcessesDataTableProps,
-  "selectedMap" | "setSelectedMap" | "engineId" | "hoveredRowId">
+type ProcessSelection = Pick<ProcessesDataTableProps, "selectedMap" | "setSelectedMap" | "hoveredRowId" | "engineId">
 const SelectionContext = React.createContext<ProcessSelection | null>(null)
 
 function useProcessSelection() {
@@ -92,16 +86,12 @@ function useProcessSelection() {
 
 // TanStack renders these functions as React components. Keep their identities
 // stable so a hover update cannot replace the label between mouse down and up.
-function InstanceIdCell({ row }: CellContext<ProcInst, unknown>) {
+function InstanceLinkCell({ row, column }: CellContext<ProcInst, unknown>) {
   const { engineId, hoveredRowId } = useProcessSelection()
-  const id = row.original.id
-  if (!id) return "--"
-  return <CopyableLink
-    fullValue={id}
-    navigateTo={`/mission-control/processes/instances/${encodeURIComponent(id)}`}
-    engineId={engineId}
-    isHovered={hoveredRowId === id}
-  />
+  const id = String((column.id === 'parent' ? row.getValue('parent') : row.original.id) || '')
+  if (!id || id === 'None' || id === '--') return <>--</>
+  return <CopyableLink fullValue={id} engineId={engineId} isHovered={hoveredRowId === row.original.id}
+    navigateTo={`/mission-control/processes/instances/${encodeURIComponent(id)}`} />
 }
 
 const selectionColumn: ColumnDef<ProcInst> = {
@@ -185,63 +175,18 @@ export function ProcessesDataTable({
         const key = row.original.processDefinitionKey
         const state = row.original.state || "ACTIVE"
         const hasInc = !!row.original.hasIncident
-        // Map API state to STATE_COLORS key
-        const stateKey = hasInc
-          ? "incidents"
-          : state === "COMPLETED"
-          ? "completed"
-          : state === "CANCELED"
-          ? "canceled"
-          : state === "SUSPENDED"
-          ? "suspended"
-          : "active"
-        const color = STATE_COLORS[stateKey as keyof typeof STATE_COLORS].bg
-        const Icon = (() => {
-          switch (stateKey) {
-            case 'active':
-              return PlayFilled
-            case 'incidents':
-              return Warning
-            case 'suspended':
-              return PauseFilled
-            case 'completed':
-              return Checkmark
-            case 'canceled':
-              return ErrorIcon
-            default:
-              return null
-          }
-        })()
+        const lifecycle = instanceState(state)
+        const stateKey = hasInc ? 'incidents' : lifecycle
+        const title = [processStatuses.find(s => s.id === lifecycle)?.label, hasInc && 'Incident'].filter(Boolean).join(' · ')
         const name = typeof row.original.processDefinitionName === "string" ? row.original.processDefinitionName : key ? (processNameMap[key] || key) : "--"
         return (
           <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-            {Icon ? (
-              <span
-                style={{
-                  width: 16,
-                  height: 16,
-                  borderRadius: 9999,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  background: color,
-                  flexShrink: 0,
-                }}
-              >
-                <Icon size={stateKey === 'active' || stateKey === 'completed' ? 14 : 12} style={{ color: '#ffffff' }} />
+            <Tooltip label={title} align="top-start" autoAlign>
+              <span role="img" tabIndex={0} aria-label={title} style={{ display: 'inline-flex', gap: 1, flexShrink: 0 }}>
+                <StatusIcon state={stateKey} />
+                {hasInc && lifecycle === 'suspended' && <StatusIcon state="suspended" size={16} />}
               </span>
-            ) : (
-              <span
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: "50%",
-                  background: color,
-                  display: "inline-block",
-                  flexShrink: 0,
-                }}
-              />
-            )}
+            </Tooltip>
             <ProcessName name={name} />
           </div>
         )
@@ -250,7 +195,7 @@ export function ProcessesDataTable({
     {
       accessorKey: "id",
       header: "Instance ID",
-      cell: InstanceIdCell,
+      cell: InstanceLinkCell,
       size: 162,
     },
     {
@@ -293,24 +238,7 @@ export function ProcessesDataTable({
       id: "parent",
       accessorFn: (row) => row.superProcessInstanceId || (row as any).parent || '',
       header: "Parent Instance",
-      cell: ({ row }) => {
-        const parent = String(row.getValue('parent') || '')
-        const clickable = parent && parent !== "None" && parent !== "--"
-        const isHovered = hoveredRowId === row.original.id
-        
-        if (!clickable) {
-          return "--"
-        }
-        
-        return (
-          <CopyableLink
-            fullValue={parent}
-            navigateTo={`/mission-control/processes/instances/${parent}`}
-            engineId={engineId}
-            isHovered={isHovered}
-          />
-        )
-      },
+      cell: InstanceLinkCell,
       size: 162,
     },
     {
@@ -414,8 +342,8 @@ export function ProcessesDataTable({
     },
   ]
 
-  const selection = React.useMemo(() => ({ selectedMap, setSelectedMap, engineId, hoveredRowId }),
-    [selectedMap, setSelectedMap, engineId, hoveredRowId])
+  const selection = React.useMemo(() => ({ selectedMap, setSelectedMap, hoveredRowId, engineId }),
+    [selectedMap, setSelectedMap, hoveredRowId, engineId])
   return (
     <SelectionContext.Provider value={selection}>
       <CompactDataTable

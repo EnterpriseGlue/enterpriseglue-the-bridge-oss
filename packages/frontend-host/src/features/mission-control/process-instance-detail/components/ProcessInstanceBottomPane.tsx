@@ -1,7 +1,9 @@
+import { StatusIcon } from '../../../shared/components/viewer/ProcessStatus'
 import React from 'react'
 import { ContextJobs } from '../../jobs/ContextJobs'
 import { SplitPane, Pane } from 'react-split-pane'
 import { Button } from '@carbon/react'
+import { ArrowRight } from '@carbon/icons-react'
 import styles from '../styles/InstanceDetail.module.css'
 import { InstanceInfoBar } from './InstanceInfoBar'
 import { ActivityDetailPanel } from './ActivityDetailPanel'
@@ -15,8 +17,7 @@ interface ProcessInstanceBottomPaneProps {
   defName?: string
   instanceId: string
   engineRef?: string
-  defs: Array<{ key: string; version: number }>
-  defKey?: string
+  processVersion?: number | null
   histData?: any
   parentId?: string | null
   status?: string
@@ -33,6 +34,9 @@ interface ProcessInstanceBottomPaneProps {
   terminateDecision?: UiAuthzDecision
   showIncidentBanner: boolean
   incidentCount: number
+  selectedIncident?: { incidentMessage?: string | null; incidentType?: string | null }
+  incidentInChild?: boolean
+  onViewChild?: () => void
   onViewIncident: () => void
   onRetry?: () => void
   retryDecision?: UiAuthzDecision
@@ -51,6 +55,7 @@ interface ProcessInstanceBottomPaneProps {
     sortedActs: any[]
     processName?: string
     incidentActivityIds: Set<string>
+    incidentExecutions?: Map<string, Set<string>>
     clickableActivityIds: Set<string>
     bpmnRef?: React.MutableRefObject<any>
     diagramImportRevision: number
@@ -118,8 +123,7 @@ export function ProcessInstanceBottomPane({
   defName,
   instanceId,
   engineRef,
-  defs,
-  defKey,
+  processVersion,
   histData,
   parentId,
   status,
@@ -136,6 +140,9 @@ export function ProcessInstanceBottomPane({
   terminateDecision,
   showIncidentBanner,
   incidentCount,
+  selectedIncident,
+  incidentInChild,
+  onViewChild,
   onViewIncident,
   onRetry,
   retryDecision,
@@ -154,14 +161,20 @@ export function ProcessInstanceBottomPane({
     { type: 'engine', id: engineRef ?? null },
   )
 
+  const incidentTitle = !selectedIncident
+    ? `${incidentCount.toLocaleString()} open incident${incidentCount === 1 ? '' : 's'} in this instance`
+    : incidentInChild ? 'Incident in called process'
+    : selectedIncident.incidentType === 'failedJob' ? 'Failed job'
+    : selectedIncident.incidentType === 'failedExternalTask' ? 'Failed external task'
+    : 'Open incident'
+
   return (
     <div className={styles.bottomPaneContainer}>
       <InstanceInfoBar
         historyContext={historyContext}
         defName={defName}
         instanceId={instanceId}
-        defs={defs}
-        defKey={defKey}
+        processVersion={processVersion}
         histData={histData}
         parentId={parentId}
         status={status}
@@ -187,7 +200,11 @@ export function ProcessInstanceBottomPane({
           aria-label="Process incident"
         >
           <div className={styles.incidentBannerText}>
-            {incidentCount} incident{incidentCount === 1 ? '' : 's'} occurred in this instance.
+            <StatusIcon state="incidents" size={20} />
+            <div>
+              <strong>{incidentTitle}</strong>
+              {selectedIncident?.incidentMessage && <span>{selectedIncident.incidentMessage}</span>}
+            </div>
           </div>
           <div className={styles.incidentBannerActions}>
             {engineRef && (
@@ -202,16 +219,20 @@ export function ProcessInstanceBottomPane({
                 }}
               />
             )}
-            <Button size="sm" kind="ghost" onClick={onViewIncident} className={styles.incidentBannerButton}>
-              View incidents
+            <Button size="sm" kind="ghost" onClick={onViewIncident}>
+              {incidentCount > 1 ? `View ${incidentCount.toLocaleString()} incidents` : selectedIncident ? 'View incident' : 'View incidents'}
             </Button>
+            {onViewChild && (
+              <Button size="sm" kind="ghost" renderIcon={ArrowRight} onClick={onViewChild}>
+                View called instance
+              </Button>
+            )}
           </div>
         </div>
       )}
-      
 
       <ContextJobs engineId={engineRef} instance={instanceId} hidden={isModMode}>
-      <div style={{ flex: 1, position: 'relative', minHeight: 0 }}>
+      <div className={styles.activityPanes} style={{ flex: 1, position: 'relative' }}>
         <SplitPane
           direction="horizontal"
           dividerClassName="eg-split-divider"
