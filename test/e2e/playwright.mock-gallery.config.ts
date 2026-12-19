@@ -15,6 +15,7 @@ if (requestedBrowsers.some((name) => !supportedBrowsers.has(name))) {
  */
 export default defineConfig({
   testDir: './',
+  build: { external: ['**/packages/shared/dist/**'] },
   outputDir: process.env.PLAYWRIGHT_OUTPUT_DIR || '../results/playwright-mock-gallery',
   preserveOutput: 'failures-only',
   timeout: 60_000,
