@@ -127,6 +127,18 @@ to five affected instances it also requests authorized incident details to
 group by activity and report incident age. A failed collection read shows
 an unavailable state. A failed detail read leaves the coarser groups intact.
 
+The expandable process metrics require both dashboard metric visibility and
+instance read access to the selected engine. They use the same authorized
+collection with a separate 7, 30 or 90-day start window. A complete page
+provides the state distribution. Larger windows use filtered totals over
+the same start window for the state counts and rates. Active instances
+with incidents form a separate category from other active instances.
+Completion and cancellation rates divide each outcome by all ended instances.
+Cancellation does not establish a technical failure. The average duration
+uses valid timestamps from at most the 100 most recently started completed
+instances. The panel reports limited coverage and withholds inconsistent
+totals. Changing the period leaves live activity and incident navigation intact.
+
 The browser keeps the three most recent file references in tab storage,
 scoped to the signed-in account, tenant, route and authorization revision.
 It resolves names and file content through the existing authorized file

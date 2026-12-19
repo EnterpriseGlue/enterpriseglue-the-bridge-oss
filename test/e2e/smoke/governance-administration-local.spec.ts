@@ -407,5 +407,18 @@ test.describe.serial('Governance administration with the real local API', () => 
     expect(Math.abs(noticeBox!.x - controlsBox!.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(noticeBox!.width - controlsBox!.width)).toBeLessThanOrEqual(1);
     await captureManualScreenshot(page, 'dashboard-scoped-process-access-mobile.jpg', { stabilize: false });
+    const counter = controls.locator('.eg-work-status');
+    await expect(counter).toBeVisible();
+    const history = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname.endsWith('/mission-control-api/process-instances') && url.searchParams.has('startedAfter');
+    });
+    await controls.getByRole('button', { name: 'Process metrics' }).click();
+    const response = await history;
+    expect(response.status()).toBe(200);
+    expect(new URL(response.url()).searchParams.get('engineId')).toBe(fixture.runtimeScopedEngineId);
+    await expect(controls.getByText(/instances? started|No processes started/)).toBeVisible();
+    await expect(counter).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
   });
 });

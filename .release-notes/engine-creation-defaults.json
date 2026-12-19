@@ -16,7 +16,8 @@
   "userImpact": [
     "Creating an engine grants ownership of that engine. Access to other engines still requires a grant.",
     "Users without engine access or registration permission see projects and files on the dashboard. Engine controls and deployment options appear only when applicable.",
-    "Resume recent models and switch work with Ctrl or Command plus K. Operators can inspect groups of affected instances and compare a recent file with a verified deployment."
+    "Resume recent models and switch work with Ctrl or Command plus K. Operators can inspect groups of affected instances and compare a recent file with a verified deployment.",
+    "Expand Process metrics for 7, 30 or 90 days of starts, states, average duration and outcome rates. Cancellation rate replaces the former failure label because the engine records cancellations."
   ],
   "upgrade": {
     "required": true,
@@ -63,6 +64,7 @@
   "knownLimitations": [
     "The registration policy applies across the platform.",
     "Recent files are local to the browser tab. Incident groups cover up to 50 affected instances. Comparison previews cover named BPMN elements and DMN rows.",
+    "Average duration uses up to 100 completed instances with valid start and end times. State counts and rates use the full authorized period.",
     "For shared gateway ownership and upstream identity, use the external registry. Manual registration cannot identify arbitrary aliases of the same upstream."
   ],
   "rollback": [

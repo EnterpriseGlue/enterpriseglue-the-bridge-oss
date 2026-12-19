@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -269,6 +269,13 @@ describe('Dashboard', () => {
       if (url === '/engines-api/engines') return Promise.resolve([{ id: 'engine-central' }]);
       if (url === '/mission-control-api/process-instances') {
         expect(query).toMatchObject({ engineId: 'engine-central', withIncidents: true, includeTotal: true });
+        if (query?.startedAfter) {
+          expect(query).toMatchObject({ completed: true, canceled: true, suspended: true, maxResults: 100 });
+          return Promise.resolve({ items: [
+            { id: 'done', state: 'COMPLETED', startTime: '2026-01-01T00:00:00Z', endTime: '2026-01-01T00:04:00Z' },
+            { id: 'cancel', state: 'CANCELED' }, { id: 'pending', state: 'SUSPENDED' },
+          ], total: 3 });
+        }
         expect(query).not.toHaveProperty('startedAfter');
         return Promise.resolve(query?.active ? { items: [{ id: 'one' }], total: 8 } : {
           items: [{ id: 'past-week', processDefinitionKey: 'Orders', version: 3, hasIncident: true }], total: 1,
@@ -278,12 +285,26 @@ describe('Dashboard', () => {
       return Promise.resolve([]);
     });
     renderDashboard();
-    expect(await screen.findByText('8 running')).toBeVisible();
-    expect(screen.getByText('1 with incidents')).toBeVisible();
+    expect(await screen.findByText('Running now')).toHaveTextContent('8 Running now');
+    expect(screen.getByText('With incidents')).toHaveTextContent('1 With incidents');
     expect(screen.getByRole('button', { name: /Take payment.*Orders v3.*Inspect/ })).toBeVisible();
     expect(screen.getByText('Showing the processes you can access')).toBeVisible();
     expect(screen.queryByText('Failure Rate')).not.toBeInTheDocument();
     expect(screen.queryByText('Summary')).not.toBeInTheDocument();
+    expect(vi.mocked(apiClient.get).mock.calls.some(([, p]) => p?.startedAfter)).toBe(false);
+    const metrics = screen.getByRole('button', { name: 'Process metrics' });
+    fireEvent.click(metrics);
+    expect(await screen.findByText('4 min')).toBeVisible();
+    expect(screen.getAllByText('50%')).toHaveLength(2);
+    expect(screen.getByText('3 instances started')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '90 days' }));
+    expect(await screen.findByText('4 min')).toBeVisible();
+    const windows = vi.mocked(apiClient.get).mock.calls.filter(([, params]) => params?.startedAfter)
+      .map(([, params]) => (Date.parse(params!.startedBefore) - Date.parse(params!.startedAfter)) / 86_400_000);
+    expect(windows).toEqual([7, 90]);
+    expect(screen.getByText('Running now')).toHaveTextContent('8 Running now');
+    fireEvent.click(metrics);
+    expect(screen.queryByText('Avg. duration')).not.toBeInTheDocument();
   });
 
   it.each([false, true])('distinguishes unavailable activity from an empty engine (failure=%s)', async failed => {
@@ -294,8 +315,13 @@ describe('Dashboard', () => {
     vi.mocked(apiClient.get).mockImplementation((url: string) => url === '/mission-control-api/process-instances'
       ? failed ? Promise.reject(new Error('Unavailable')) : Promise.resolve({ items: [], total: 0 }) : original(url));
     renderDashboard();
-    expect(await screen.findByText(failed ? 'Engine activity is unavailable' : '0 running')).toBeVisible();
-    expect(screen.queryByText('0 with incidents') !== null).toBe(!failed);
+    expect(await screen.findByText(failed ? 'Engine activity is unavailable' : 'Running now')).toBeVisible();
+    if (failed) expect(screen.queryByText('With incidents')).not.toBeInTheDocument();
+    else {
+      expect(screen.getByText('Running now')).toHaveTextContent('0 Running now');
+      expect(screen.getByText('With incidents')).toHaveTextContent('0 With incidents');
+    }
+    expect(screen.queryByRole('button', { name: 'Process metrics' })).not.toBeInTheDocument();
     expect(screen.queryByText('Inspect')).not.toBeInTheDocument();
     expect(screen.queryByText('Success Rate')).not.toBeInTheDocument();
   });

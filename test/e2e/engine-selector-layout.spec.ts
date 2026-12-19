@@ -144,6 +144,10 @@ test.describe('Engine selector layout', () => {
         },
         generatedAt: Date.now(), authorizationVersion: member ? 'member' : 'modeler',
       } }));
+      await page.route('**/api/dashboard/context', route => route.fulfill({ json: {
+        isPlatformAdmin: false, canViewActiveUsers: false, canViewEngines: member, canViewProcessData: member,
+        canViewMetrics: member, runtimeScopedEngineIds: [],
+      } }));
       await page.route('**/api/dashboard/stats', route => route.fulfill({ json: {
         totalProjects: 2, totalFiles: 12, fileTypes: { bpmn: 7, dmn: 3, form: 2 },
       } }));
@@ -222,10 +226,23 @@ test.describe('Engine selector layout', () => {
       await page.route('**/engines-api/environment-tags', route => route.fulfill({ json: [{ id: 'prod', name: 'Production' }] }));
       await page.route('**/engines-api/engines*', route => route.fulfill({ json: member
         ? [{ id: 'orders', name: 'Order processing', environmentTagId: 'prod', type: 'operaton', baseUrl: 'https://orders.example.test/engine-rest', myRole: 'operator' }] : [] }));
+      const periods: number[] = [];
       await page.route('**/mission-control-api/process-instances?*', route => {
         const query = new URL(route.request().url()).searchParams;
         expect(query.get('engineId')).toBe('orders');
         expect(query.get('includeTotal')).toBe('true');
+        if (query.has('startedAfter')) {
+          const end = Date.parse(query.get('startedBefore')!);
+          const days = (end - Date.parse(query.get('startedAfter')!)) / 86_400_000;
+          periods.push(days);
+          if (days === 90) return route.fulfill({ status: 503, json: { error: 'History unavailable' } });
+          const items = Array.from({ length: days === 7 ? 80 : 100 }, (_, i) => ({
+            id: 'instance-' + i, state: i < 19 ? 'ACTIVE' : i === 19 ? 'SUSPENDED' : i < 26 ? 'CANCELED' : 'COMPLETED',
+            hasIncident: i < 2, startTime: new Date(end - 3_600_000).toISOString(),
+            endTime: i < 20 ? null : new Date(end - 2_880_000).toISOString(),
+          }));
+          return route.fulfill({ json: { items, total: items.length } });
+        }
         expect(query.has('startedAfter')).toBe(false);
         return route.fulfill({ json: query.has('active') ? { items: [{ id: 'one', state: 'ACTIVE' }], total: 37 } : {
           items: ['one', 'two'].map(id => ({ id, state: 'ACTIVE', processDefinitionKey: 'Order intake', version: 12, hasIncident: true })), total: 2,
@@ -275,9 +292,33 @@ test.describe('Engine selector layout', () => {
         const compare = page.getByRole('button', { name: /Changed since deployment v12/ });
         await expect(compare).toBeVisible();
         await capture(page, '10-continue-working');
+        expect(periods).toEqual([]);
+        const metrics = page.getByRole('button', { name: 'Process metrics' });
+        await expect(page.locator('.eg-process-metrics')).toBeHidden();
         await page.setViewportSize({ width: 390, height: 844 });
         await expect(page.getByRole('button', { name: 'Logout' })).toBeInViewport({ ratio: 1 });
         await capture(page, 'operator-dashboard', true);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await metrics.click();
+        await page.mouse.move(1, 1);
+        await expect(page.getByText('80 instances started')).toBeVisible();
+        await expect(page.getByText('90%', { exact: true })).toBeVisible();
+        await expect(page.getByText('12 min', { exact: true })).toBeVisible();
+        await capture(page, '14-process-metrics');
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expect(page.getByText('12 min', { exact: true })).toBeInViewport();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+        await page.locator('.eg-dashboard-controls').evaluate(node => node.scrollIntoView({ block: 'center' }));
+        await capture(page, 'operator-metrics', true);
+        await page.getByRole('button', { name: '30 days' }).click();
+        await expect(page.getByText('100 instances started')).toBeVisible();
+        await page.getByRole('button', { name: '90 days' }).click();
+        await expect(page.getByRole('button', { name: 'Retry metrics' })).toBeVisible();
+        await expect(page.getByText('100 instances started')).toHaveCount(0);
+        await expect(page.getByText('37 running')).toBeVisible();
+        expect(periods).toEqual([7, 30, 90]);
+        await metrics.click();
+        await expect(page.locator('.eg-process-metrics')).toBeHidden();
         await page.setViewportSize({ width: 1440, height: 900 });
         await compare.click();
         await expect(page.getByText('Take payment → Verify payment')).toBeVisible();
@@ -297,6 +338,7 @@ test.describe('Engine selector layout', () => {
         await capture(page, '07-assigned-engines');
       } else {
         await expect(page.getByRole('button', { name: 'New project' })).toBeEnabled();
+        await expect(page.getByRole('button', { name: 'Process metrics' })).toHaveCount(0);
         await expect(page.locator('body')).not.toContainText(/engine|mission control|time period|instances/i);
         await expect(page.getByRole('button', { name: /Order fulfillment/ })).toBeVisible();
         await capture(page, '01-modeler-dashboard');

@@ -31,6 +31,7 @@ import { PageHeader, PageLayout, PAGE_GRADIENTS } from '../shared/components/Pag
 import { elapsed, filePath, instancePath, investigation, readableEngine, rememberInvestigation, useRecentFiles, workScope } from '../features/dashboard/workHistory'
 import { getEngineEnvironmentTags } from '../features/mission-control/engines/api/engines'
 import { engineActivity } from '../features/dashboard/engineActivity'
+import { ProcessMetricsPanel } from '../features/dashboard/ProcessMetricsPanel'
 import { DeploymentChanges } from '../features/dashboard/DeploymentChanges'
 import { withEngineContext } from '../features/mission-control/shared/engineContext'
 
@@ -433,6 +434,14 @@ export default function Dashboard() {
                 <InlineNotification kind="warning" title="Engine activity is unavailable" lowContrast hideCloseButton />
                 <Button kind="ghost" size="sm" onClick={() => void activity.refetch()}>Retry engine activity</Button>
               </> : <>
+                <div className="eg-engine-overview">
+                  <div className="eg-work-status" aria-live="polite">
+                    <span><strong>{live.running}</strong> Running now</span>
+                    <span><strong className={live.affected ? 'eg-metrics-alert' : undefined}>{live.affected}</strong> With incidents</span>
+                  </div>
+                  {ctx?.canViewMetrics && <ProcessMetricsPanel key={JSON.stringify([scope, selectedEngineId, permissions?.authorizationVersion])}
+                    engineId={selectedEngineId} scope={scope} revision={permissions?.authorizationVersion} />}
+                </div>
                 {live.sampled < live.affected && <p>Showing {live.sampled} of {live.affected} affected instances.</p>}
                 {live.groups.slice(0, allGroups ? undefined : 3).map((group, i) => {
                   const definition = group.process + (group.version ? ' v' + group.version : '')
@@ -456,10 +465,9 @@ export default function Dashboard() {
                 </Button>}
                 <DeploymentChanges key={selectedEngineId} files={files} engineId={selectedEngineId} scope={work} />
                 <footer>
-                  <div className="eg-work-status" aria-live="polite" title={'Updated ' + new Date(activity.dataUpdatedAt).toLocaleTimeString()}>
-                    <span>{live.running} running</span>
-                    <span>{live.affected} with incidents</span>
-                  </div>
+                  <time dateTime={new Date(activity.dataUpdatedAt).toISOString()}>
+                    Updated {new Date(activity.dataUpdatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+                  </time>
                   <Button kind="ghost" size="sm" onClick={() => safeNavigate(toTenantPath(withEngineContext('/mission-control/processes', selectedEngineId)))}>View processes</Button>
                 </footer>
               </>}
