@@ -6,7 +6,7 @@ import { useAuth } from '../../shared/hooks/useAuth'
 import { useTenantNavigate } from '../../shared/hooks/useTenantNavigate'
 import { hasMissionControlUiAccess, hasStarbaseUiAccess } from '../../shared/auth/permissions'
 import { canReadDashboard } from './dashboardQueries'
-import { filePath, instancePath, investigation, useRecentFiles, workScope } from './workHistory'
+import { filePath, useRecentFiles, workScope } from './workHistory'
 
 export function QuickSwitch() {
   const { user, permissions } = useAuth()
@@ -18,7 +18,6 @@ export function QuickSwitch() {
     (hasStarbaseUiAccess(permissions) || hasMissionControlUiAccess(permissions))
   const open = enabled && active === scope
   const files = useRecentFiles(open ? scope : null, permissions)
-  const last = investigation(scope, permissions)
   React.useEffect(() => {
     if (!enabled) return
     function key(event: KeyboardEvent) {
@@ -37,7 +36,6 @@ export function QuickSwitch() {
   React.useEffect(() => setActive(null), [scope, pathname])
   if (!enabled) return null
   const links = [
-    ...(last ? [{ path: instancePath(last.engine, last.ids[last.at]), name: 'Return to investigation', detail: 'Instance ' + last.ids[last.at] }] : []),
     ...files.map(file => ({ path: filePath(file.id), name: file.name, detail: file.projectName || file.type.toUpperCase() })),
     ...(effectivePathname === '/' ? [] : [{ path: '/', name: 'Dashboard', detail: 'Workspace' }]),
     ...(hasStarbaseUiAccess(permissions) ? [{ path: '/starbase', name: 'Projects', detail: 'Starbase' }] : []),

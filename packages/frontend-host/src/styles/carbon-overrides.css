@@ -2325,7 +2325,7 @@
   border: 1px solid var(--cds-border-subtle-01);
   padding: 0 1.25rem;
 }
-.eg-work-panel > header, .eg-work-panel > footer, .eg-work-status, .eg-work-links, .eg-investigation {
+.eg-work-panel > header, .eg-work-panel > footer, .eg-work-status, .eg-work-links {
   display: flex;
   flex-wrap: wrap;
   gap: .375rem 1rem;
@@ -2563,7 +2563,6 @@
 .eg-switch-list .eg-work-row { padding-inline: .5rem; min-block-size: 3.75rem; }
 .eg-work-files summary { cursor: pointer; color: var(--cds-link-primary); padding-block: .75rem; }
 .eg-work-files > section { max-inline-size: 32rem; padding: 1rem; background: var(--cds-layer); }
-.eg-investigation { padding-inline: var(--spacing-5); }
 .eg-work-links .eg-dashboard-tile { min-block-size: 2.75rem; padding: .65rem 1rem; }
 .eg-work-links .eg-dashboard-kpi { display: flex; align-items: center; gap: var(--spacing-3); }
 .eg-work-links .eg-dashboard-kpi__value { font-size: 1rem; font-weight: 500; }

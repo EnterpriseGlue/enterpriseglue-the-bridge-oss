@@ -99,18 +99,6 @@ export function instancePath(engine: string, id: string) {
   return withEngineContext('/mission-control/processes/instances/' + encodeURIComponent(id), engine)
 }
 
-// The list is a short-lived navigation aid, never permission to read an instance.
-type ReturnContext = { filterKey?: string; offset?: number; total?: number }
-export type Investigation = ReturnContext & { scope: string; engine: string; ids: string[]; at: number }
-let last: Investigation | undefined
-export function rememberInvestigation(scope: string, engine: string, ids: string[], at: number, context: ReturnContext = {}) {
-  if (ids.length <= 50 && ids.every(validId) && ids[at]) last = { ...context, scope, engine, ids, at }
-}
-
-export function investigation(scope: string | null, permissions: CurrentUserPermissions | null | undefined) {
-  return last && scope === last.scope && readableEngine(permissions, last.engine) ? last : undefined
-}
-
 export function elapsed(at: number, format: 'relative' | 'duration' = 'relative') {
   const minutes = Math.max(0, Math.floor((Date.now() - at) / 60000))
   const relative = format === 'relative'

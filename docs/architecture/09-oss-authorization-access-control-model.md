@@ -173,9 +173,8 @@ The live incident and running totals remain independent of the start window.
 The browser keeps the three most recent file references in tab storage,
 scoped to the signed-in account, tenant, route and authorization revision.
 It resolves names and file content through the existing authorized file
-endpoint. Editor selections and viewports use the same scope. Investigation
-navigation holds instance IDs in memory and checks the current engine grant.
-The instance and file routes still authorize each read independently.
+endpoint. Editor selections and viewports use the same scope. The instance
+and file routes authorize each read independently.
 
 The comparison preview requires an unambiguous deployment for the selected
 engine and a content hash. Before fetching definition XML, the client

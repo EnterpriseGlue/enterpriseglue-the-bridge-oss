@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { CurrentUserPermissions, User } from '@src/shared/types/auth'
 import { compareElements } from '@src/features/dashboard/DeploymentChanges'
-import { elapsed, investigation, recordFile, rememberInvestigation, selectionLabel, selectionStorageKey, workRefs, workScope } from '@src/features/dashboard/workHistory'
+import { elapsed, readableEngine, recordFile, selectionLabel, selectionStorageKey, workRefs, workScope } from '@src/features/dashboard/workHistory'
 import { advanceBrowserSessionRevision } from '@src/utils/browserSession'
 
 const user = { id: 'member', session: { tenant: { id: 'org', slug: 'west' } } } as User
@@ -49,12 +49,10 @@ describe('Workspace continuation', () => {
     expect(root).not.toBe(workScope(member, local, '/t/other/'))
   })
 
-  it('does not offer an investigation after its engine grant or session changes', () => {
-    rememberInvestigation(scope(), 'engine', ['one', 'two'], 1)
-    expect(investigation(scope(), permissions)?.at).toBe(1)
-    expect(investigation(scope(), { ...permissions, engines: [] })).toBeUndefined()
-    advanceBrowserSessionRevision()
-    expect(investigation(scope(), permissions)).toBeUndefined()
+  it('checks the current engine grant before offering runtime links', () => {
+    expect(readableEngine(permissions, 'engine')).toBe(true)
+    expect(readableEngine(permissions, 'other')).toBe(false)
+    expect(readableEngine({ ...permissions, engines: [] }, 'engine')).toBe(false)
   })
 
   it('uses only the current model for the last selected label or rule number', () => {

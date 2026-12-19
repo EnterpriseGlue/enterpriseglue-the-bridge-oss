@@ -370,6 +370,21 @@ test.describe('Engine selector layout', () => {
           await expect(page.getByText(/could not load process instances|something went wrong/i)).toHaveCount(0);
           expect(overviewErrors).toEqual([]);
         };
+        const breadcrumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+        const processes = breadcrumbs.getByRole('link', { name: 'Processes', exact: true });
+        const openInstance = async (id: string) => {
+          await instance(id).click();
+          await expect(page).toHaveURL(url => url.pathname.endsWith('/processes/instances/' + id)
+            && url.searchParams.get('engineId') === 'orders');
+          await expect(breadcrumbs.getByText(id, { exact: true })).toBeVisible();
+          await expect(processes).toHaveAttribute('href', /\/mission-control\/processes\?engineId=orders$/);
+          await expect(page.locator('[data-element-id="payment"]').first()).toBeVisible();
+          await expect(page.getByRole('navigation', { name: 'Incident investigation' })).toHaveCount(0);
+          await expect(page.getByRole('button', { name: /^(Dashboard|Back to model|Back to processes|Previous|Next instance)$/ })).toHaveCount(0);
+          await expect(page.getByText(/^\d+ of \d+$/)).toHaveCount(0);
+          await expect(page.getByText(/NaNm/)).toHaveCount(0);
+          expect(overviewErrors).toEqual([]);
+        };
         if (large) {
           const activity = page.locator('.eg-dashboard-controls');
           await expect(activity.locator('.eg-work-row')).toHaveCount(3);
@@ -386,16 +401,10 @@ test.describe('Engine selector layout', () => {
           await page.goBack();
           await activity.locator('.eg-work-row').first().press('Enter');
           await overview(23, 'incident activity');
-          await instance('one').click();
-          const nav = page.getByRole('navigation', { name: 'Incident investigation' });
-          await expect(nav.getByText('1 of 23')).toBeVisible();
-          await expect(page.locator('[data-element-id="payment"]').first()).toBeVisible();
-          await expect(page.getByText(/NaNm/)).toHaveCount(0);
+          await openInstance('one');
+          await expect(page.getByText('1 incident occurred in this instance.')).toBeVisible();
           await capture(page, '25-instance');
-          await nav.getByText('Next instance').click();
-          await expect(nav.getByText('2 of 23')).toBeVisible();
-          await capture(page, '26-next');
-          await nav.getByText('Back to processes').click();
+          await processes.click();
           await overview(23, 'incident activity');
           await page.goto('/');
           await page.getByRole('button', { name: '37 Running now' }).click();
@@ -407,14 +416,9 @@ test.describe('Engine selector layout', () => {
           await capture(page, '27-history');
           await page.getByRole('button', { name: /next page/i }).click();
           await expect(instance('instance-50')).toBeVisible();
-          await instance('instance-50').click();
-          await expect(nav.getByText('51 of 54')).toBeVisible();
-          await nav.getByText('Previous', { exact: true }).click();
-          await expect(nav.getByText('50 of 54')).toBeVisible();
-          await nav.getByText('Next instance').click();
-          await expect(nav.getByText('51 of 54')).toBeVisible();
-          await nav.getByText('Back to processes').click();
-          await expect(instance('instance-50')).toBeVisible();
+          await openInstance('instance-50');
+          await processes.click();
+          await overview(54, 'completed');
           expect(overviewErrors).toEqual([]);
           return;
         }
@@ -437,18 +441,15 @@ test.describe('Engine selector layout', () => {
         await expect(jump).toBeHidden();
         await page.getByRole('button', { name: /payment.*View model/ }).click();
         await overview(2, 'incident activity');
-        await instance('one').click();
-        const queue = page.getByRole('navigation', { name: 'Incident investigation' });
-        await expect(queue.getByText('1 of 2')).toBeVisible();
-        await queue.getByRole('button', { name: 'Next instance' }).click();
-        await expect(page).toHaveURL(/instances\/two\?engineId=orders/);
-        await expect(queue.getByText('2 of 2')).toBeVisible();
-        await queue.getByRole('button', { name: 'Dashboard' }).click();
-        await page.getByRole('button', { name: /payment.*View model/ }).click();
+        await openInstance('one');
+        await breadcrumbs.getByRole('link', { name: 'Order intake (v12)' }).click();
         await overview(2, 'incident activity');
+        await openInstance('two');
         await page.keyboard.press('Control+k');
-        await expect(jump.getByRole('button', { name: /Return to investigation.*two/ })).toBeVisible();
-        await page.keyboard.press('Escape');
+        await expect(jump.getByRole('button', { name: /Processes/ })).toBeVisible();
+        await expect(jump.getByRole('button', { name: /Return to investigation/ })).toHaveCount(0);
+        await jump.getByRole('button', { name: /Dashboard/ }).click();
+        await expect(page.getByRole('button', { name: /payment.*View model/ })).toBeVisible();
         await page.goto('/starbase/editor/shipping');
         await page.locator('[data-element-id="freeFrom"]').first().click();
         // Leave through the application so WebKit can finish releasing the editor lock.
@@ -510,8 +511,8 @@ test.describe('Engine selector layout', () => {
         await expect(page.locator('[data-element-id="done"]').first()).toBeInViewport({ ratio: 1 });
         await capture(page, 'timed-model', true);
         await page.setViewportSize({ width: 1440, height: 900 });
-        await instance('one').click();
-        await queue.getByText('Back to processes').click();
+        await openInstance('one');
+        await processes.click();
         await overview(2, 'incident activity');
         await expect(page.getByText(/From: .*To:/)).toBeVisible();
         await page.goto('/');

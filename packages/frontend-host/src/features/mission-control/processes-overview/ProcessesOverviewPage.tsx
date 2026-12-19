@@ -9,7 +9,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BreadcrumbBar } from '../../shared/components/BreadcrumbBar'
 import { TableSearchBar } from '../../../shared/components/ui/TableSearchBar'
 import { SplitPane, Pane } from 'react-split-pane'
-import { useInvestigationLinks } from '../../dashboard/InvestigationNav'
 import { useProcessesFilterStore } from '../shared/stores/processesFilterStore'
 import { useDiagramViewStore } from '../shared/stores/diagramViewStore'
 import { createCountBadge, getBadgePosition, hasBpmnDiagramLayout } from '../../shared/components/viewer/viewerUtils'
@@ -419,7 +418,6 @@ export default function ProcessesOverviewPage() {
   })
 
   const { page, setPage, total } = processesData
-  const rememberInstance = useInvestigationLinks(selectedEngineId, processesData)
   const pageScope = JSON.stringify([processesData.filterKey, page])
   React.useEffect(() => {
     setSelectedMap({})
@@ -1482,7 +1480,6 @@ export default function ProcessesOverviewPage() {
             {instQ.isError ? <InlineNotification kind="error" title="Could not load process instances" subtitle={getUiErrorMessage(instQ.error, 'Try again.')} hideCloseButton />
               : instQ.isLoading ? <div role="status">Loading process instances…</div> : <ProcessesDataTable
               data={instQ.data || []}
-              onOpenInstance={rememberInstance}
               onTerminate={(id) => {
                 if (selectedEngineId) terminateModal.openModal({
                   instanceId: id,
