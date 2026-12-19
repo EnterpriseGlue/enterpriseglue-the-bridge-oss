@@ -207,7 +207,7 @@ test.describe('Engine selector layout', () => {
           acquiredAt: Date.now(), lastInteractionAt: Date.now(), heartbeatAt: Date.now(), expiresAt: Date.now() + 45000,
           sessionStatus: 'active', visibilityState: 'visible', visibilityChangedAt: Date.now() } });
       });
-      await page.route(/\/mission-control-api\/(?:history\/variable-instances|process-instances\/(?:one|two|order-10|order-11)\/(?:history\/activity-instances|jobs|failed-external-tasks))\?/, route =>
+      await page.route(/\/mission-control-api\/(?:history\/variable-instances|process-instances\/(?:one|two|instance-49|instance-50)\/(?:history\/activity-instances|jobs|failed-external-tasks))\?/, route =>
         route.fulfill({ json: [] }));
       await page.route('**/mission-control-api/process-instances/*/variables?*', route => route.fulfill({ json: {} }));
       await page.route('**/mission-control-api/process-instances/*/activity-instances?*', route =>
@@ -232,7 +232,7 @@ test.describe('Engine selector layout', () => {
       await page.route('**/mission-control-api/process-definitions?*', route => route.fulfill({ json: [
         { id: 'definition', key: 'orders', name: 'Order intake', version: 12 },
       ] }));
-      await page.route(/\/mission-control-api\/(?:history\/)?process-instances\/(one|two|order-10|order-11)\?/, route => {
+      await page.route(/\/mission-control-api\/(?:history\/)?process-instances\/(one|two|instance-49|instance-50)\?/, route => {
         const id = new URL(route.request().url()).pathname.split('/').pop();
         return route.fulfill({ json: { id, definitionId: 'definition', processDefinitionId: 'definition',
           processDefinitionKey: 'orders', processDefinitionName: 'Order intake', processDefinitionVersion: 12,
@@ -250,24 +250,32 @@ test.describe('Engine selector layout', () => {
       const groups = large ? [top, ...other.map((activity, index) => ({ id: (index + 1).toString(16).padStart(64, '0'),
         process: ['shipping', 'fulfillment', 'orders'][index % 3], version: 12, definitionId: 'definition', activity, affected: 1,
         oldest: oldest - (index + 1) * 3600000 }))] : [top];
+      const overviewErrors: string[] = [];
+      const overviewOpen = () => new URL(page.url()).pathname.includes('/mission-control/processes');
+      page.on('pageerror', error => overviewErrors.push(error.message));
+      page.on('console', message => {
+        if (overviewOpen() && ['warning', 'error'].includes(message.type())) overviewErrors.push(message.text());
+      });
+      page.on('response', response => {
+        if (overviewOpen() && response.status() >= 400) overviewErrors.push(response.status() + ' ' + response.url());
+      });
+      page.on('requestfailed', request => {
+        if (overviewOpen()) overviewErrors.push(request.failure()?.errorText + ' ' + request.url());
+      });
+      await page.route('**/engines-api/saved-filters*', route => route.fulfill({ json: [] }));
+      await page.route('**/mission-control-api/process-definitions/definition/active-activity-counts?*', route => route.fulfill({ json: {} }));
+      await page.route('**/mission-control-api/process-definitions/definition/activity-counts-by-state?*', route =>
+        route.fulfill({ json: { active: {}, incidents: { payment: top.affected }, suspended: {}, canceled: {}, completed: {} } }));
       await page.route('**/mission-control-api/incident-groups?*', route => {
         const q = new URL(route.request().url()).searchParams;
         expect(q.get('engineId')).toBe('orders');
+        expect(q.has('groupId')).toBe(false);
         if (q.has('startedAfter')) {
           expect(Date.parse(q.get('startedBefore')!) - Date.parse(q.get('startedAfter')!)).toBe(7 * 86_400_000);
-        }
-        const first = Number(q.get('firstResult'));
-        const end = first + Number(q.get('maxResults'));
-        const filtered = groups.filter(g => (!q.has('groupId') || q.get('groupId') === g.id)
-          && g.process.includes(q.get('process') || '') && g.activity.includes(q.get('activity') || '')
-          && (!q.has('version') || g.version === Number(q.get('version')))
-          && (Date.now() - g.oldest >= Number(q.get('minAgeMinutes')) * 60000));
-        if (q.get('order') === 'oldest') filtered.sort((a, b) => a.oldest - b.oldest);
-        const items = q.has('groupId') ? filtered : filtered.slice(first, end);
-        const members = q.has('groupId') ? Array.from({ length: filtered[0]?.affected ?? 0 }, (_, index) => ({
-          id: ['one', 'two'][index] ?? 'order-' + (index + 1), oldest: oldest + index * 60000,
-        })).slice(first, end) : undefined;
-        return route.fulfill({ json: { items, members, total: filtered.length, affected: filtered.reduce((n, g) => n + g.affected, 0) } });
+          expect(q.get('maxResults')).toBe('1');
+        } else expect(q.get('maxResults')).toBe('3');
+        return route.fulfill({ json: { items: groups.slice(0, Number(q.get('maxResults'))), total: groups.length,
+          affected: groups.reduce((n, g) => n + g.affected, 0) } });
       });
       const periods: number[] = [];
       await page.route('**/mission-control-api/process-overview?*', route => {
@@ -288,43 +296,39 @@ test.describe('Engine selector layout', () => {
         const query = new URL(route.request().url()).searchParams;
         expect(query.get('engineId')).toBe('orders');
         expect(query.get('includeTotal')).toBe('true');
-        if (query.has('startedAfter')) {
-          const end = Date.parse(query.get('startedBefore')!);
-          const days = (end - Date.parse(query.get('startedAfter')!)) / 86_400_000;
-
-          const items = Array.from({ length: days === 7 ? 80 : 100 }, (_, i) => ({
-            id: 'instance-' + i, state: i < 19 ? 'ACTIVE' : i === 19 ? 'SUSPENDED' : i < 26 ? 'CANCELED' : 'COMPLETED',
-            hasIncident: i < 2, startTime: new Date(end - 3_600_000).toISOString(),
-            endTime: i < 20 ? null : new Date(end - 2_880_000).toISOString(),
-          }));
-          if (query.has('firstResult') && query.has('active')) {
-            expect(query.get('withIncidents')).toBe('true');
-            expect(query.get('suspended')).toBe('true');
-            expect(query.get('canceled')).toBe('true');
-            expect(query.get('completed')).toBe('true');
-            expect(end - Date.parse(query.get('startedAfter')!)).toBe(86_400_000 - 1);
-            return route.fulfill({ json: { items: items.slice(0, 8), total: 8 } });
-          }
-          if (query.has('firstResult')) {
-            expect(query.get('completed')).toBe('true');
-            expect(query.has('active')).toBe(false);
-            const first = Number(query.get('firstResult'));
-            const completed = items.filter(i => i.state === 'COMPLETED').map(i => ({ ...i, processDefinitionKey: 'orders', version: 12 }));
-            return route.fulfill({ json: { items: completed.slice(first, first + 10), total: completed.length } });
-          }
-          return route.fulfill({ json: { items, total: items.length } });
+        const first = Number(query.get('firstResult'));
+        const limit = Number(query.get('maxResults'));
+        const active = query.has('active');
+        const timed = query.has('startedAfter');
+        const focused = query.has('processDefinitionId');
+        const completed = query.has('completed');
+        if (limit === 1) {
+          expect(active && query.has('withIncidents')).toBe(true);
+          return route.fulfill({ json: { items: [], total: 37 } });
         }
-        expect(query.has('startedAfter')).toBe(false);
-        if (large && query.has('firstResult') && query.get('maxResults') === '10' && query.has('active')) {
-          const items = Array.from({ length: 10 }, (_, i) => ({
-            id: ['one', 'two'][i] ?? 'order-' + (i + 1), processDefinitionKey: 'orders', version: 12,
-            state: 'ACTIVE', hasIncident: i !== 2 && i !== 6, startTime: new Date(oldest - i * 60000).toISOString(),
-          }));
-          return route.fulfill({ json: { items, total: 37 } });
+        expect(limit).toBe(50);
+        expect(query.has('search')).toBe(false);
+        if (focused) {
+          expect(query.get('processDefinitionId')).toBe('definition');
+          expect(query.get('activityId')).toBe('payment');
+          expect(active || completed).toBe(false);
         }
-        return route.fulfill({ json: query.has('active') ? { items: [{ id: 'one', state: 'ACTIVE' }], total: 37 } : {
-          items: ['one', 'two'].map(id => ({ id, state: 'ACTIVE', processDefinitionKey: 'Order intake', version: 12, hasIncident: true })), total: 2,
-        } });
+        if (timed) {
+          const duration = Date.parse(query.get('startedBefore')!) - Date.parse(query.get('startedAfter')!);
+          expect(duration).toBe(active ? 86_400_000 - 1 : 7 * 86_400_000);
+          expect(query.has('suspended')).toBe(active);
+          expect(query.has('canceled')).toBe(active);
+        }
+        expect(query.has('withIncidents')).toBe(!completed || active);
+        const total = focused ? top.affected : timed ? (active ? 8 : 54) : active ? 37 : 35;
+        const items = Array.from({ length: total }, (_, i) => ({
+          id: completed ? 'instance-' + i : ['one', 'two'][i] ?? 'order-' + (i + 1),
+          processDefinitionKey: 'orders', version: 12, state: completed ? 'COMPLETED' : 'ACTIVE',
+          hasIncident: !completed && (!active || i < 35),
+          startTime: new Date(oldest - (i + 60) * 60000).toISOString(),
+          endTime: completed ? new Date(oldest - (i + 48) * 60000).toISOString() : null,
+        }));
+        return route.fulfill({ json: { items: items.slice(first, first + limit), total } });
       });
       await page.route('**/mission-control-api/process-instances/*/incidents*', route => route.fulfill({ json: [
         { id: 'payment-timeout', activityId: 'payment', incidentTimestamp: new Date(Date.now() - 42 * 60000).toISOString() },
@@ -343,59 +347,46 @@ test.describe('Engine selector layout', () => {
         await expect(page.getByRole('button', { name: '37 Running now' })).toBeVisible();
         await expect(page.getByRole('heading', { name: 'Order processing', exact: true })).toBeVisible();
         await expect(page.getByText('Production', { exact: true })).toBeVisible();
+        const model = page.locator('[data-element-id="payment"].highlight-selected');
+        const instance = (id: string) => page.getByRole('button', { name: id, exact: true });
+        const overview = async (count: number, filter: 'incident activity' | 'incidents' | 'running' | 'completed' | 'all') => {
+          await expect(page.getByText(count + ' Process Instances', { exact: true })).toBeVisible();
+          await expect(page).toHaveURL(/\/mission-control\/processes\?engineId=orders$/);
+          await expect(page.getByRole('heading', { name: 'Filters' })).toBeVisible();
+          await expect(page.getByRole('checkbox', { name: 'Incidents', exact: true })).toBeChecked({ checked: filter !== 'completed' });
+          await expect(page.getByRole('checkbox', { name: 'Active', exact: true })).toBeChecked({ checked: filter === 'running' || filter === 'all' });
+          await expect(page.getByRole('navigation', { name: 'Process views' })).toHaveCount(0);
+          await expect(page.getByRole('link', { name: 'Explore process' })).toHaveCount(0);
+          await expect(page.locator('.eg-result-sheet')).toHaveCount(0);
+          if (filter === 'incident activity') {
+            await expect(page.getByText('Job definitions', { exact: true }).first()).toBeVisible();
+            await expect(model).toBeVisible();
+            await expect(page.getByText('Order intake (v12)', { exact: true })).toBeVisible();
+            await expect(page.locator('.djs-overlay').getByText(String(count), { exact: true })).toBeVisible();
+          } else {
+            await expect(page.getByText('To view a diagram, select a process in the Filters panel.')).toBeVisible();
+            await expect(model).toHaveCount(0);
+          }
+          await expect(page.getByText(/could not load process instances|something went wrong/i)).toHaveCount(0);
+          expect(overviewErrors).toEqual([]);
+        };
         if (large) {
-          const sheet = page.locator('.eg-result-sheet');
-          const next = page.getByRole('button', { name: 'Next page' });
           const activity = page.locator('.eg-dashboard-controls');
           await expect(activity.locator('.eg-work-row')).toHaveCount(3);
           await expect(activity.locator('.eg-work-row').first()).toContainText('23 affected');
+          await expect(page.getByRole('button', { name: 'View successful instances' })).toBeVisible();
           await capture(page, '20-priorities');
           await page.getByRole('button', { name: '35 With incidents' }).click();
-          const deployed = page.getByRole('region', { name: 'Deployed process model' });
-          await expect(deployed.locator('[data-element-id="payment"].highlight-selected')).toBeVisible();
-          await expect(sheet.getByText('23 affected instances')).toBeVisible();
-          await expect(sheet.getByText('payment · With incidents')).toBeVisible();
+          await overview(23, 'incident activity');
           await capture(page, '15-live-model');
-          await page.getByRole('link', { name: 'Dashboard', exact: true }).last().click();
-          await page.getByRole('button', { name: 'View all incidents' }).click();
-          await expect(sheet.getByText('13 incident groups')).toBeVisible();
-          await expect(sheet.locator('.eg-work-row')).toHaveCount(10);
-          await capture(page, '21-all-incidents');
-          await next.click();
-          await expect(sheet.getByText('11–13 of 13')).toBeVisible();
-          await capture(page, '22-second-page');
-          await sheet.getByRole('button', { name: /Notify customer/ }).click();
-          await expect(sheet.getByText('Notify customer · With incidents')).toBeVisible();
-          await sheet.getByText('Back to incidents').click();
-          await expect(sheet.getByText('11–13 of 13')).toBeVisible();
-          await page.getByLabel('Process key', { exact: true }).fill('orders');
-          await sheet.getByLabel('Version', { exact: true }).fill('12');
-          await sheet.getByLabel('Sort by').selectOption('oldest');
-          await sheet.getByText('Apply', { exact: true }).click();
-          await expect(sheet.getByText('5 incident groups')).toBeVisible();
-          await expect(sheet.locator('.eg-work-row').first()).toContainText('Notify customer');
-          const filtered = page.url();
-          await capture(page, '23-filtered');
-          await page.setViewportSize({ width: 390, height: 844 });
-          await expect(sheet).toBeInViewport();
-          expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
-          await capture(page, '23-filtered', true);
-          await page.setViewportSize({ width: 1440, height: 900 });
-          await sheet.getByRole('button', { name: /payment.*23 affected/ }).click();
-          await expect(sheet.getByText('1–10 of 23')).toBeVisible();
-          await next.click();
-          await expect(sheet.getByText('11–20 of 23')).toBeVisible();
-          await page.getByRole('button', { name: 'Previous page' }).click();
-          await expect(sheet.getByText('1–10 of 23')).toBeVisible();
-          await capture(page, '24-group');
-          const diagram = sheet.getByRole('link', { name: 'Explore process' });
-          await expect(diagram).toHaveAttribute('href', /process=orders&version=12&node=payment&engineId=orders/);
-          await diagram.click();
-          await expect(page.locator('[data-element-id="payment"]').first()).toBeVisible();
-          await capture(page, '28-diagram');
           await page.goBack();
-          await expect(sheet.getByText('1–10 of 23')).toBeVisible();
-          await sheet.getByRole('button', { name: /orders.*one.*Open/ }).click();
+          await page.getByRole('button', { name: 'View all incidents' }).click();
+          await overview(35, 'incidents');
+          await capture(page, '21-all-incidents');
+          await page.goBack();
+          await activity.locator('.eg-work-row').first().press('Enter');
+          await overview(23, 'incident activity');
+          await instance('one').click();
           const nav = page.getByRole('navigation', { name: 'Incident investigation' });
           await expect(nav.getByText('1 of 23')).toBeVisible();
           await expect(page.locator('[data-element-id="payment"]').first()).toBeVisible();
@@ -404,35 +395,27 @@ test.describe('Engine selector layout', () => {
           await nav.getByText('Next instance').click();
           await expect(nav.getByText('2 of 23')).toBeVisible();
           await capture(page, '26-next');
-          await nav.getByText('Back to model').click();
-          await sheet.getByRole('button', { name: /orders.*order-10.*Open/ }).click();
-          await expect(nav.getByText('10 of 23')).toBeVisible();
-          await nav.getByText('Next instance').click();
-          await expect(nav.getByText('11 of 23')).toBeVisible();
-          await nav.getByText('Previous', { exact: true }).click();
-          await expect(nav.getByText('10 of 23')).toBeVisible();
-          await nav.getByText('Back to model').click();
-          await sheet.getByText('Back to incidents').click();
-          await expect(page).toHaveURL(filtered);
-          await expect(sheet.getByText('5 incident groups')).toBeVisible();
-          await page.getByRole('link', { name: 'Dashboard', exact: true }).last().click();
+          await nav.getByText('Back to processes').click();
+          await overview(23, 'incident activity');
+          await page.goto('/');
           await page.getByRole('button', { name: '37 Running now' }).click();
-          await expect(sheet.getByText('1–10 of 37')).toBeVisible();
+          await overview(37, 'running');
           await capture(page, '29-running');
-          await sheet.getByRole('button', { name: /orders.*two.*Open/ }).click();
-          await nav.getByText('Back to results').click();
-          await expect(sheet.getByText('1–10 of 37')).toBeVisible();
-          await page.getByRole('link', { name: 'Dashboard', exact: true }).last().click();
-          await expect(page.getByRole('region', { name: 'Engine overview' })).toBeVisible();
-          await page.getByRole('button', { name: 'View successful instances' }).click();
-          await expect(sheet.getByText('1–10 of 54')).toBeVisible();
-          await capture(page, '27-history');
-          await next.click();
-          await expect(sheet.getByText('11–20 of 54')).toBeVisible();
           await page.goBack();
-          await expect(sheet.getByText('1–10 of 54')).toBeVisible();
-          await sheet.getByText('Clear filters').click();
-          await expect(page.getByRole('navigation', { name: 'Process views' })).toBeVisible();
+          await page.getByRole('button', { name: 'View successful instances' }).click();
+          await overview(54, 'completed');
+          await capture(page, '27-history');
+          await page.getByRole('button', { name: /next page/i }).click();
+          await expect(instance('instance-50')).toBeVisible();
+          await instance('instance-50').click();
+          await expect(nav.getByText('51 of 54')).toBeVisible();
+          await nav.getByText('Previous', { exact: true }).click();
+          await expect(nav.getByText('50 of 54')).toBeVisible();
+          await nav.getByText('Next instance').click();
+          await expect(nav.getByText('51 of 54')).toBeVisible();
+          await nav.getByText('Back to processes').click();
+          await expect(instance('instance-50')).toBeVisible();
+          expect(overviewErrors).toEqual([]);
           return;
         }
         const heading = page.getByRole('heading', { name: 'Order processing', exact: true });
@@ -453,7 +436,8 @@ test.describe('Engine selector layout', () => {
         await page.keyboard.press('Escape');
         await expect(jump).toBeHidden();
         await page.getByRole('button', { name: /payment.*View model/ }).click();
-        await page.locator('.eg-result-sheet').getByRole('button', { name: /orders.*one.*Open/ }).click();
+        await overview(2, 'incident activity');
+        await instance('one').click();
         const queue = page.getByRole('navigation', { name: 'Incident investigation' });
         await expect(queue.getByText('1 of 2')).toBeVisible();
         await queue.getByRole('button', { name: 'Next instance' }).click();
@@ -461,9 +445,18 @@ test.describe('Engine selector layout', () => {
         await expect(queue.getByText('2 of 2')).toBeVisible();
         await queue.getByRole('button', { name: 'Dashboard' }).click();
         await page.getByRole('button', { name: /payment.*View model/ }).click();
-        await expect(page.getByRole('button', { name: /orders.*two.*Resume/ })).toBeVisible();
+        await overview(2, 'incident activity');
+        await page.keyboard.press('Control+k');
+        await expect(jump.getByRole('button', { name: /Return to investigation.*two/ })).toBeVisible();
+        await page.keyboard.press('Escape');
         await page.goto('/starbase/editor/shipping');
         await page.locator('[data-element-id="freeFrom"]').first().click();
+        // Leave through the application so WebKit can finish releasing the editor lock.
+        const released = page.waitForResponse(response => response.url().endsWith('/git-api/locks/lock-shipping')
+          && response.request().method() === 'DELETE' && response.ok());
+        await page.getByRole('button', { name: /Quick switch/ }).click();
+        await jump.getByRole('button', { name: /Dashboard/ }).click();
+        await released;
         await page.goto('/starbase/editor/intake');
         await page.locator('[data-element-id="payment"]').first().click();
         await page.getByRole('button', { name: /Quick switch/ }).click();
@@ -501,30 +494,27 @@ test.describe('Engine selector layout', () => {
         await page.setViewportSize({ width: 1440, height: 900 });
         await metrics.getByRole('button', { name: '7 days' }).click();
         await metrics.getByRole('button', { name: /8 starts from/ }).click();
-        await expect(page.locator('.eg-result-sheet').getByText('1–8 of 8')).toBeVisible();
-        await expect(page).toHaveURL(/state=all&from=.*&to=/);
+        await overview(8, 'all');
         await page.goBack();
         await metrics.getByRole('button', { name: 'With incidents 2' }).click();
-        const model = page.getByRole('region', { name: 'Deployed process model' });
-        await expect(model.locator('[data-element-id="payment"].highlight-selected')).toBeVisible();
-        await expect(page.getByText('2 affected instances')).toBeVisible();
-        await expect(page).toHaveURL(/from=.*&to=.*&.*group=/);
-        const timed = page.url();
+        await overview(2, 'incident activity');
+        await expect(page.getByText(/From: .*To:/)).toBeVisible();
         await capture(page, '16-timed-model');
-        await page.setViewportSize({ width: 390, height: 844 });
-        await expect(model).toBeInViewport();
-        await expect(model.locator('[data-element-id="payment"].highlight-selected')).toBeInViewport({ ratio: 1 });
+        // A 1440 × 900 viewport at 200% zoom exposes 720 × 450 CSS pixels.
+        await page.setViewportSize({ width: 720, height: 450 });
+        await expect(model).toBeInViewport({ ratio: 1 });
         expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
-        await expect(model.locator('[data-element-id="done"]').first()).toBeInViewport({ ratio: 1 });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expect(model).toBeInViewport({ ratio: 1 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+        await expect(page.locator('[data-element-id="done"]').first()).toBeInViewport({ ratio: 1 });
         await capture(page, 'timed-model', true);
         await page.setViewportSize({ width: 1440, height: 900 });
-        await page.getByRole('button', { name: /orders.*one.*Open/ }).click();
-        await queue.getByText('Back to model').click();
-        await expect(page).toHaveURL(timed);
-        await page.getByText('Clear time filter').click();
-        await expect(page).not.toHaveURL(/from=/);
-        await expect(model).toBeVisible();
-        await page.getByRole('link', { name: 'Dashboard', exact: true }).last().click();
+        await instance('one').click();
+        await queue.getByText('Back to processes').click();
+        await overview(2, 'incident activity');
+        await expect(page.getByText(/From: .*To:/)).toBeVisible();
+        await page.goto('/');
         await compare.click();
         await expect(page.getByText('Take payment → Verify payment')).toBeVisible();
         await capture(page, '11-comparison');

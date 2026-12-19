@@ -17,7 +17,7 @@
     "Creating an engine grants ownership of that engine. Access to other engines still requires a grant.",
     "Users without engine access or registration permission see projects and files on the dashboard. Engine controls and deployment options appear only when applicable.",
     "Resume recent models and switch work with Ctrl or Command plus K. Operators can inspect groups of affected instances and compare a recent file with a verified deployment.",
-    "The dashboard prioritizes up to three actions. Incident links open the deployed model with the affected activity highlighted and matching instances below it. View all incidents opens the filterable queue.",
+    "The dashboard prioritizes up to three actions. Incident links open the existing Processes overview with the affected activity selected. View all incidents applies the incident filter across processes.",
     "The engine overview shows starts, process states, average duration and success rate for 7, 30 or 90 days. Chart links retain the selected window."
   ],
   "upgrade": {

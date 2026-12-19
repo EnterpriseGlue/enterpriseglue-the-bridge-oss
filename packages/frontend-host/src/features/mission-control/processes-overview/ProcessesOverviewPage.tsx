@@ -1,4 +1,3 @@
-import { ProcessResults, ProcessTabs } from './ProcessResults'
 import React from 'react'
 import { ContextJobs } from '../jobs/ContextJobs'
 import { useLocation, useSearchParams } from 'react-router-dom'
@@ -10,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BreadcrumbBar } from '../../shared/components/BreadcrumbBar'
 import { TableSearchBar } from '../../../shared/components/ui/TableSearchBar'
 import { SplitPane, Pane } from 'react-split-pane'
+import { useInvestigationLinks } from '../../dashboard/InvestigationNav'
 import { useProcessesFilterStore } from '../shared/stores/processesFilterStore'
 import { useDiagramViewStore } from '../shared/stores/diagramViewStore'
 import { createCountBadge, getBadgePosition, hasBpmnDiagramLayout } from '../../shared/components/viewer/viewerUtils'
@@ -221,12 +221,6 @@ export function getBulkProcessActionEligibility(
 }
 
 export default function ProcessesOverviewPage() {
-  const [params] = useSearchParams()
-  const view = params.get('view')
-  return view === 'incidents' || view === 'instances' ? <ProcessResults incidents={view === 'incidents'} /> : <InstancesWorkspace />
-}
-
-function InstancesWorkspace() {
   const { tenantNavigate, toTenantPath } = useTenantNavigate()
   const location = useLocation() as any
   const [searchParams, setSearchParams] = useSearchParams()
@@ -283,6 +277,7 @@ function InstancesWorkspace() {
     dateTo,
     timeFrom,
     timeTo,
+    startWindow,
   } = useProcessesFilterStore()
 
   // Derived boolean flags from selectedStates
@@ -408,6 +403,7 @@ function InstancesWorkspace() {
     dateTo,
     timeFrom,
     timeTo,
+    startWindow,
     varName,
     varType,
     varOp,
@@ -423,6 +419,7 @@ function InstancesWorkspace() {
   })
 
   const { page, setPage, total } = processesData
+  const rememberInstance = useInvestigationLinks(selectedEngineId, processesData)
   const pageScope = JSON.stringify([processesData.filterKey, page])
   React.useEffect(() => {
     setSelectedMap({})
@@ -671,6 +668,21 @@ function InstancesWorkspace() {
   // Viewer API for managing BPMN diagram
   const [viewerApi, setViewerApi] = React.useState<any>(null)
 
+  // The viewer caches its canvas width. Keep a linked node on screen if
+  // the sidebar collapses or the device rotates after the model has loaded.
+  React.useEffect(() => {
+    const container = viewerApi?.getContainerRef?.().current
+    if (!container || !flowNode || typeof ResizeObserver === 'undefined') return
+    let width = container.clientWidth
+    const resize = new ResizeObserver(() => {
+      if (!container.clientWidth || width === container.clientWidth) return
+      width = container.clientWidth
+      viewerApi.fitViewport()
+    })
+    resize.observe(container)
+    return () => resize.disconnect()
+  }, [viewerApi, flowNode])
+
   // Flow nodes extracted from the diagram for the filter dropdown
   const [diagramFlowNodes, setDiagramFlowNodes] = React.useState<Array<{ id: string; name: string; type: string; x: number }>>([])
 
@@ -798,9 +810,17 @@ function InstancesWorkspace() {
 
   // Combined callback for onDiagramReset - applies badges AND extracts flow nodes
   const handleDiagramReset = React.useCallback(() => {
+    // At phone widths leave room for the original viewer controls. The canvas
+    // uses screen coordinates for zoom and diagram coordinates for its viewbox.
+    const container = viewerApi?.getContainerRef?.().current
+    if (flowNode && container?.clientWidth && container.clientWidth < 480) {
+      const { canvas } = viewerApi.getInternals()
+      canvas.zoom('fit-viewport', 'auto')
+      canvas.zoom(canvas.zoom() * 0.78)
+    }
     applyBadges()
     extractFlowNodes()
-  }, [applyBadges, extractFlowNodes])
+  }, [applyBadges, extractFlowNodes, viewerApi, flowNode])
 
   // Apply activity count overlays when viewer is ready and counts change
   React.useEffect(() => {
@@ -1182,7 +1202,6 @@ function InstancesWorkspace() {
           </BreadcrumbItem>
         )}
       </BreadcrumbBar>
-      <ProcessTabs incidents={false} />
       <BridgeAccessNotice title="Starbase edit unavailable" decision={starbaseBridge.decision} error={starbaseBridge.error} />
       {defsQ.error && !engineAccessError && (
         <InlineNotification
@@ -1463,6 +1482,7 @@ function InstancesWorkspace() {
             {instQ.isError ? <InlineNotification kind="error" title="Could not load process instances" subtitle={getUiErrorMessage(instQ.error, 'Try again.')} hideCloseButton />
               : instQ.isLoading ? <div role="status">Loading process instances…</div> : <ProcessesDataTable
               data={instQ.data || []}
+              onOpenInstance={rememberInstance}
               onTerminate={(id) => {
                 if (selectedEngineId) terminateModal.openModal({
                   instanceId: id,

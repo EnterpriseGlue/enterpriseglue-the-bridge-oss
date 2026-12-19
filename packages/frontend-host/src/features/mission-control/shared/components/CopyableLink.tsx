@@ -10,6 +10,7 @@ interface CopyableLinkProps {
   displayValue?: string
   /** Navigation path. If provided, clicking the link navigates to this path */
   navigateTo?: string
+  onNavigate?: (id: string) => void
   /** Whether the row is currently hovered (controls copy icon visibility) */
   isHovered: boolean
   /** Engine context retained when navigating to another Mission Control view. */
@@ -28,6 +29,7 @@ export function CopyableLink({
   fullValue,
   displayValue,
   navigateTo,
+  onNavigate,
   isHovered,
   engineId,
   maxLength = 19,
@@ -47,6 +49,7 @@ export function CopyableLink({
       if (openInNewTab) {
         window.open(toTenantPath(contextualPath), '_blank')
       } else {
+        onNavigate?.(fullValue)
         tenantNavigate(contextualPath)
       }
     }

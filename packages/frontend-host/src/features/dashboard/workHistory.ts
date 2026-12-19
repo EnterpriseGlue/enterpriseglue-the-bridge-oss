@@ -100,7 +100,7 @@ export function instancePath(engine: string, id: string) {
 }
 
 // The list is a short-lived navigation aid, never permission to read an instance.
-type ReturnContext = { path?: string; pageSize?: number; scrollTop?: number; groupScroll?: number; groupId?: string; offset?: number; total?: number }
+type ReturnContext = { filterKey?: string; offset?: number; total?: number }
 export type Investigation = ReturnContext & { scope: string; engine: string; ids: string[]; at: number }
 let last: Investigation | undefined
 export function rememberInvestigation(scope: string, engine: string, ids: string[], at: number, context: ReturnContext = {}) {

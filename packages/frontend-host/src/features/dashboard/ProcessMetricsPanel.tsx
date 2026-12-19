@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Button, SkeletonText } from '@carbon/react'
 import { useDashboardFilterStore } from '../../stores/dashboardFilterStore'
 import { useTenantNavigate } from '../../shared/hooks/useTenantNavigate'
-import { incidentsPath, instancesPath, type MetricState } from './engineActivity'
+import { useGuardedEngineTask } from '../mission-control/shared/engineContext'
+import { firstIncident, openProcesses, type MetricState } from './engineActivity'
 import { metricPageSize, periods, processMetrics, type Period } from './processMetrics'
 
 function duration(ms: number | null) {
@@ -19,8 +20,20 @@ type Data = Awaited<ReturnType<typeof processMetrics>>
 function Breakdown({ data, days, incidentsAllowed }: { data: Data; days: Period; incidentsAllowed: boolean }) {
   const { tenantNavigate } = useTenantNavigate()
   const { engineId } = data.range
-  const drill = (state: MetricState) => tenantNavigate(state === 'incidents' && incidentsAllowed
-    ? incidentsPath(engineId, undefined, data.range) : instancesPath(engineId, state, data.range))
+  const run = useGuardedEngineTask(engineId)
+  const [opening, setOpening] = React.useState(false)
+  const drill = (state: MetricState) => {
+    const range = data.range
+    if (state !== 'incidents' || !incidentsAllowed || !data.incidents) {
+      openProcesses(tenantNavigate, engineId, state, { range })
+      return
+    }
+    setOpening(true)
+    void run(id => firstIncident(id, range), {
+      onSuccess: group => openProcesses(tenantNavigate, engineId, state, { range, group }),
+      onError: () => openProcesses(tenantNavigate, engineId, state, { range }),
+    })
+  }
   const ended = data.completed + data.canceled
   const states = [
     ['Completed', data.completed, 'blue', 'completed'], ['Active', data.active, 'green', 'active'],
@@ -50,7 +63,7 @@ function Breakdown({ data, days, incidentsAllowed }: { data: Data; days: Period;
             const label = new Date(bucket.startedAfter).toLocaleString() + ' – ' + new Date(bucket.startedBefore).toLocaleString()
             return <button type="button" key={bucket.startedAfter} title={label}
               aria-label={bucket.count + ' starts from ' + label}
-              onClick={() => tenantNavigate(instancesPath(engineId, 'all', bucket))}>
+              onClick={() => openProcesses(tenantNavigate, engineId, 'all', { range: bucket })}>
               <span>{bucket.count.toLocaleString()}</span>
               <i aria-hidden style={{ height: (bucket.count / maximum * 68) + '%' }} />
               <small>{date(bucket.startedAfter)}</small>
@@ -61,7 +74,8 @@ function Breakdown({ data, days, incidentsAllowed }: { data: Data; days: Period;
       <div>
         <h3>Process states <small>Started in period</small></h3>
         <div className="eg-process-states" role="group" aria-label="Process states">
-          {states.map(([label, count, tone, state]) => <button key={label} type="button" aria-label={label + ' ' + count.toLocaleString()} onClick={() => drill(state)}>
+          {states.map(([label, count, tone, state]) => <button key={label} type="button"
+            disabled={state === 'incidents' && opening} aria-label={label + ' ' + count.toLocaleString()} onClick={() => drill(state)}>
             {label}<span aria-hidden><i className={'eg-dashboard-chart__bar--' + tone} style={{ width: (100 * count / largest) + '%' }} /></span>
             <strong>{count.toLocaleString()}</strong>
           </button>)}
@@ -97,6 +111,6 @@ export function ProcessMetricsPanel({ engineId, name, scope, revision, incidents
       : metrics.isError || !metrics.data ? <>
         <p role="status">Process metrics are unavailable for this period.</p>
         <Button kind="ghost" size="sm" disabled={metrics.isFetching} onClick={() => void metrics.refetch()}>Retry metrics</Button>
-      </> : <Breakdown data={metrics.data} days={days} incidentsAllowed={incidentsAllowed} />}
+      </> : <Breakdown key={metrics.data.startedAfter} data={metrics.data} days={days} incidentsAllowed={incidentsAllowed} />}
   </section>
 }

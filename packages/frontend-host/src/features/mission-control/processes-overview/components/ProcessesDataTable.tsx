@@ -64,6 +64,7 @@ function InstanceDate({ value }: { value?: string | null }) {
 
 interface ProcessesDataTableProps {
   data: ProcInst[]
+  onOpenInstance?: (id: string) => void
   onTerminate: (id: string) => void
   onRetry: (id: string) => void
   onActivate: (id: string) => Promise<any>
@@ -80,7 +81,8 @@ interface ProcessesDataTableProps {
   engineId?: string | null
 }
 
-type ProcessSelection = Pick<ProcessesDataTableProps, "selectedMap" | "setSelectedMap">
+type ProcessSelection = Pick<ProcessesDataTableProps,
+  "selectedMap" | "setSelectedMap" | "engineId" | "onOpenInstance" | "hoveredRowId">
 const SelectionContext = React.createContext<ProcessSelection | null>(null)
 
 function useProcessSelection() {
@@ -91,6 +93,19 @@ function useProcessSelection() {
 
 // TanStack renders these functions as React components. Keep their identities
 // stable so a hover update cannot replace the label between mouse down and up.
+function InstanceIdCell({ row }: CellContext<ProcInst, unknown>) {
+  const { engineId, onOpenInstance, hoveredRowId } = useProcessSelection()
+  const id = row.original.id
+  if (!id) return "--"
+  return <CopyableLink
+    fullValue={id}
+    onNavigate={onOpenInstance}
+    navigateTo={`/mission-control/processes/instances/${encodeURIComponent(id)}`}
+    engineId={engineId}
+    isHovered={hoveredRowId === id}
+  />
+}
+
 const selectionColumn: ColumnDef<ProcInst> = {
   id: "select",
   header: function SelectPage({ table }) {
@@ -141,6 +156,7 @@ const selectionColumn: ColumnDef<ProcInst> = {
 
 export function ProcessesDataTable({
   data,
+  onOpenInstance,
   onTerminate,
   onRetry,
   onActivate,
@@ -237,19 +253,7 @@ export function ProcessesDataTable({
     {
       accessorKey: "id",
       header: "Instance ID",
-      cell: ({ row }) => {
-        const fullKey = row.original.id ? String(row.original.id) : ''
-        if (!fullKey) return "--"
-        const isHovered = hoveredRowId === row.original.id
-        return (
-          <CopyableLink
-            fullValue={fullKey}
-            navigateTo={`/mission-control/processes/instances/${fullKey}`}
-            engineId={engineId}
-            isHovered={isHovered}
-          />
-        )
-      },
+      cell: InstanceIdCell,
       size: 162,
     },
     {
@@ -413,7 +417,8 @@ export function ProcessesDataTable({
     },
   ]
 
-  const selection = React.useMemo(() => ({ selectedMap, setSelectedMap }), [selectedMap, setSelectedMap])
+  const selection = React.useMemo(() => ({ selectedMap, setSelectedMap, engineId, onOpenInstance, hoveredRowId }),
+    [selectedMap, setSelectedMap, engineId, onOpenInstance, hoveredRowId])
   return (
     <SelectionContext.Provider value={selection}>
       <CompactDataTable

@@ -138,18 +138,22 @@ members and conveys no authority. Each request rechecks the current engine
 scope. Responses omit incident messages, variables and business keys.
 Each engine request reads at most 100 records. Complete aggregation still
 scans the current affected inventory, so pages can shift as incidents
-change. Mission Control displays ten results per page and keeps selections
-in the URL independently of saved filters.
+change.
 
-A group identifies the authorized deployment and supplies its definition ID.
-The model view reads that exact BPMN through the separate process-definition
-read action, marks the incident activity and lists affected instances. With
-no diagram access or visible shape, the instance list remains available.
+Dashboard links use the existing Mission Control Processes overview,
+its editable filters and its paginated instance table. The dashboard sets
+the incident state and passes the engine, process key, version and activity
+to the existing definition resolver. It verifies the version against the
+engine's available definitions before selecting the node. Diagram access
+requires the separate process-definition read action. With no diagram grant,
+the dashboard links to the incident filter without a definition selection.
+
 The live incident count selects the highest-impact group. The incident
-state in the period chart selects the highest-impact group within that
-start window. The full queue remains available through View all incidents.
-The URL retains the time range and group while moving between member pages.
-The selected group, time range and instance page do not change saved filters.
+bar requests the highest-impact group within the selected start window.
+View all incidents clears the process, activity and time selection.
+These actions replace the active browser filters and leave server-side
+saved filters unchanged. Editing a date or time replaces the chart's exact
+millisecond bounds with the overview's normal minute-based filters.
 
 The engine overview requires dashboard metric visibility and instance read
 access to the selected engine. `GET /mission-control-api/process-overview`

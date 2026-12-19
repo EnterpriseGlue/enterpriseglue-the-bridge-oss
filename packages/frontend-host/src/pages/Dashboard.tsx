@@ -30,7 +30,7 @@ import { PageHeader, PageLayout, PAGE_GRADIENTS } from '../shared/components/Pag
 
 import { elapsed, filePath, readableEngine, useRecentFiles, workScope } from '../features/dashboard/workHistory'
 import { getEngineEnvironmentTags } from '../features/mission-control/engines/api/engines'
-import { engineActivity, incidentsPath, instancesPath } from '../features/dashboard/engineActivity'
+import { engineActivity, openProcesses } from '../features/dashboard/engineActivity'
 import { ProcessMetricsPanel } from '../features/dashboard/ProcessMetricsPanel'
 import { DeploymentChanges } from '../features/dashboard/DeploymentChanges'
 import { withEngineContext } from '../features/mission-control/shared/engineContext'
@@ -185,6 +185,8 @@ export default function Dashboard() {
       navigate(url.pathname + url.search + url.hash, options)
     } catch { /* invalid URL — do not navigate */ }
   }, [navigate])
+
+  const navigateToProcesses = (path: string) => safeNavigate(toTenantPath(path))
 
   // Fetch dashboard context for role-based visibility
   const contextQuery = useQuery({ ...dashboardContextQuery(scope), enabled: canViewDashboard })
@@ -434,11 +436,11 @@ export default function Dashboard() {
               </> : <>
                 <div className="eg-engine-overview">
                   <div className="eg-work-status" aria-live="polite">
-                    <button type="button" onClick={() => safeNavigate(toTenantPath(instancesPath(selectedEngineId, 'running')))}>
+                    <button type="button" onClick={() => openProcesses(navigateToProcesses, selectedEngineId, 'running')}>
                       <strong>{live.running}</strong> Running now
                     </button>
-                    <button type="button" onClick={() => safeNavigate(toTenantPath(incidentsAllowed
-                      ? incidentsPath(selectedEngineId, live.groups[0]?.id) : instancesPath(selectedEngineId, 'incidents')))}>
+                    <button type="button" onClick={() => openProcesses(navigateToProcesses, selectedEngineId, 'incidents',
+                      { group: incidentsAllowed && diagramAllowed ? live.groups[0] : undefined })}>
                       <strong className={live.affected ? 'eg-metrics-alert' : undefined}>{live.affected}</strong> With incidents
                     </button>
                   </div>
@@ -447,7 +449,7 @@ export default function Dashboard() {
                 {live.groups.map(group => {
                   const definition = group.process + ' v' + group.version
                   return <button key={group.id} className="eg-work-row" type="button" onClick={() =>
-                    safeNavigate(toTenantPath(incidentsPath(selectedEngineId, group.id)))}>
+                    openProcesses(navigateToProcesses, selectedEngineId, 'incidents', { group: diagramAllowed ? group : undefined })}>
                     <Warning size={22} aria-hidden className="eg-work-warning" />
                     <span>{group.activity || definition}
                       <small>{group.affected} affected {group.affected === 1 ? 'instance' : 'instances'}
@@ -463,7 +465,7 @@ export default function Dashboard() {
                     Updated {new Date(activity.dataUpdatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
                   </time>
                   {incidentsAllowed && live.affected > 0 && <Button kind="ghost" size="sm"
-                    onClick={() => safeNavigate(toTenantPath(incidentsPath(selectedEngineId)))}>View all incidents</Button>}
+                    onClick={() => openProcesses(navigateToProcesses, selectedEngineId, 'incidents')}>View all incidents</Button>}
                   <Button kind="ghost" size="sm" onClick={() => safeNavigate(toTenantPath(withEngineContext('/mission-control/processes', selectedEngineId)))}>View processes</Button>
                 </footer>
               </>}
@@ -473,7 +475,7 @@ export default function Dashboard() {
       {ctx?.canViewMetrics && canViewProcessData && currentEngine && selectedEngineId && !enginesFailed && !isResolving && (
         <ProcessMetricsPanel key={JSON.stringify([scope, selectedEngineId, permissions?.authorizationVersion])}
           name={engineDisplayName(currentEngine)} engineId={selectedEngineId} scope={scope}
-          incidentsAllowed={incidentsAllowed} revision={permissions?.authorizationVersion} />
+          incidentsAllowed={incidentsAllowed && diagramAllowed} revision={permissions?.authorizationVersion} />
       )}
       <div className="eg-work-links">
         {starbase && <DashboardTile onClick={() => safeNavigate(toTenantPath('/starbase'))}><DashboardKpi label="Projects" loading={statsQuery.isLoading} value={statsQuery.data?.totalProjects ?? '—'} icon={FolderOpen} /></DashboardTile>}

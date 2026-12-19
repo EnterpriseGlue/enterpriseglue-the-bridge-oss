@@ -19,6 +19,8 @@ interface ProcessFilterState {
   dateTo: string
   timeFrom: string
   timeTo: string
+  // Chart buckets have millisecond boundaries. The sidebar edits whole minutes.
+  startWindow?: { startedAfter: string; startedBefore: string }
   
   setSelectedProcess: (process: { id: string; label: string; key: string; version: number } | null) => void
   setSelectedVersion: (version: number | null) => void
@@ -55,10 +57,11 @@ export const useProcessesFilterStore = create<ProcessFilterState>()(
       setFlowNodes: (nodes) => set({ flowNodes: nodes }),
       setSelectedStates: (states) => set({ selectedStates: states }),
       setSearchValue: (value) => set({ searchValue: value }),
-      setDateRange: (dateFrom, dateTo) => set({ dateFrom, dateTo }),
-      setTimeFrom: (value) => set({ timeFrom: value }),
-      setTimeTo: (value) => set({ timeTo: value }),
+      setDateRange: (dateFrom, dateTo) => set({ dateFrom, dateTo, startWindow: undefined }),
+      setTimeFrom: (value) => set({ timeFrom: value, startWindow: undefined }),
+      setTimeTo: (value) => set({ timeTo: value, startWindow: undefined }),
       reset: () => set({
+        startWindow: undefined,
         selectedProcess: null,
         selectedVersion: null,
         flowNode: '',
