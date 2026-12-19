@@ -34,7 +34,9 @@ test.describe('Local LDAP rehearsal', () => {
     const admin = await adminContext.newPage();
     try {
       await loginLocalAdministrator(admin);
-      const csrf = await admin.request.get('/api/csrf-token');
+      // Retry connection resets on reads only. A second reconciliation POST
+      // could start a duplicate sync after a lost response.
+      const csrf = await admin.request.get('/api/csrf-token', { maxRetries: 2 });
       expect(csrf.status()).toBe(200);
       const csrfToken = csrf.headers()['x-xsrf-token'];
       expect(csrfToken).toBeTruthy();
@@ -47,7 +49,10 @@ test.describe('Local LDAP rehearsal', () => {
       expect(result?.processed).toBeGreaterThanOrEqual(3);
       expect(result?.runId).toBeTruthy();
 
-      const runs = await admin.request.get(`/api/identity/providers/${encodeURIComponent(providerKey)}/sync-runs?limit=5`);
+      const runs = await admin.request.get(
+        `/api/identity/providers/${encodeURIComponent(providerKey)}/sync-runs?limit=5`,
+        { maxRetries: 2 },
+      );
       const syncRuns = await runs.json().catch(() => null) as Array<{ id: string; trigger: string; status: string }> | null;
       expect(runs.status(), JSON.stringify(syncRuns)).toBe(200);
       expect(syncRuns).toEqual(expect.arrayContaining([
