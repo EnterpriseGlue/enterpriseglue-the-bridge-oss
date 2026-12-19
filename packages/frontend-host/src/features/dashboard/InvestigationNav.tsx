@@ -34,7 +34,7 @@ export function InvestigationNav({ engine, id, disabled }: { engine?: string | n
   return <nav className="eg-investigation" aria-label="Incident investigation">
     <Button size="sm" kind="ghost" disabled={disabled} onClick={() => tenantNavigate('/')}>Dashboard</Button>
     {queue.path && <Button size="sm" kind="ghost" disabled={disabled} onClick={() => tenantNavigate(queue.path!, { state: { scrollTop: queue.scrollTop, groupScroll: queue.groupScroll } })}>
-      {queue.groupId ? 'Back to group' : 'Back to results'}
+      {queue.groupId ? 'Back to model' : 'Back to results'}
     </Button>}
     {total > 1 && <>
       <Button size="sm" kind="ghost" disabled={disabled || offset + at === 0} onClick={() => move(at - 1)}>Previous</Button>

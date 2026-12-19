@@ -1040,6 +1040,18 @@ export const ENGINE_AUTHZ_ACTIONS = [
       routes: [
         {
           method: 'GET',
+          route: '/mission-control-api/process-overview',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['engineId is resolved from query string by action middleware'],
+        },
+        {
+          method: 'GET',
+          route: '/t/{tenantSlug}/mission-control-api/process-overview',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['engineId is resolved from query string by action middleware'],
+        },
+        {
+          method: 'GET',
           route: '/mission-control-api/process-instances',
           resourceResolver: 'engine.byId',
           additionalChecks: ['engineId is resolved from query string by action middleware'],

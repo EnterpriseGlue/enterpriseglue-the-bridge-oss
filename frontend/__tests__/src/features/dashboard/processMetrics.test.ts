@@ -5,51 +5,42 @@ import { processMetrics } from '@src/features/dashboard/processMetrics'
 vi.mock('@src/shared/api/client', () => ({ apiClient: { get: vi.fn() } }))
 const get = vi.mocked(apiClient.get)
 const signal = new AbortController().signal
-const completed = { id: 'a', state: 'COMPLETED', startTime: '2026-03-01T00:00:00Z', endTime: '2026-03-01T00:10:00Z' }
+const empty = {
+  startedAfter: '2026-01-01T00:00:00.000Z', startedBefore: '2026-01-08T00:00:00.000Z',
+  starts: [0, 0, 0, 0, 0, 0, 0], active: 0, incidents: 0, suspended: 0, completed: 0, canceled: 0, measured: 0, averageMs: null,
+}
 
 describe('Engine process metrics', () => {
   beforeEach(() => get.mockReset())
 
-  it('counts each state once and only times completed instances with valid dates', async () => {
-    const items = [completed, { ...completed, id: 'b', endTime: null }, { ...completed, id: 'c', endTime: 'invalid' },
-      { id: 'd', state: 'SUSPENDED', hasIncident: true }, { id: 'e', state: 'ACTIVE', hasIncident: true },
-      { id: 'f', state: 'INCIDENT' }, { id: 'g', state: 'ACTIVE' }, { id: 'h', state: 'CANCELED' }]
-    get.mockResolvedValueOnce({ items, total: items.length })
-    await expect(processMetrics('orders', 7, signal)).resolves.toEqual({
-      range: expect.objectContaining({ engineId: 'orders', startedAfter: expect.any(String), startedBefore: expect.any(String) }),
-      active: 1, incidents: 2, suspended: 1, completed: 3, canceled: 1, total: 8, averageMs: 600000, measured: 1,
-    })
-    expect(get).toHaveBeenCalledTimes(1)
-  })
-
-  it('uses full filtered totals for a large engine and bounds duration sampling', async () => {
-    get.mockResolvedValueOnce({ items: [completed], total: 2100 })
-      .mockResolvedValueOnce({ items: [{ id: 'active' }], total: 90 })
-      .mockResolvedValueOnce({ items: [{ id: 'incident' }], total: 8 })
-      .mockResolvedValueOnce({ items: [completed], total: 2000 })
-      .mockResolvedValueOnce({ items: Array.from({ length: 100 }, (_, i) => ({ ...completed, id: String(i) })), total: 1700 })
-    await expect(processMetrics('orders', 30, signal)).resolves.toEqual({
-      range: expect.objectContaining({ engineId: 'orders', startedAfter: expect.any(String), startedBefore: expect.any(String) }),
-      active: 82, incidents: 8, suspended: 10, completed: 1700, canceled: 300, total: 2100, averageMs: 600000, measured: 100,
-    })
-    for (const [url, params, options] of get.mock.calls) {
-      expect(url).toBe('/mission-control-api/process-instances')
-      expect(params).toMatchObject({ engineId: 'orders', includeTotal: true,
-        startedAfter: get.mock.calls[0][1]!.startedAfter, startedBefore: get.mock.calls[0][1]!.startedBefore })
-      expect(params!.maxResults).toBeLessThanOrEqual(100)
-      expect(options?.signal).toBe(signal)
+  it.each([[7, 7], [30, 6], [90, 9]] as const)('uses contiguous inclusive drill-down ranges for %d days', async (days, count) => {
+    const startedBefore = new Date(Date.parse(empty.startedAfter) + days * 86_400_000).toISOString()
+    const starts = Array(count).fill(0)
+    starts[0] = 500
+    starts[count - 1] = 1600
+    get.mockResolvedValueOnce({ ...empty, starts, startedBefore, active: 82, incidents: 8, suspended: 10,
+      completed: 1700, canceled: 300, measured: 100, averageMs: 600000 })
+    const data = await processMetrics('orders', days, signal)
+    expect(data).toMatchObject({ total: 2100, measured: 100, averageMs: 600000,
+      range: { engineId: 'orders', startedAfter: empty.startedAfter, startedBefore } })
+    expect(data.buckets.map(item => item.count)).toEqual(starts)
+    expect(data.buckets[0].startedAfter).toBe(empty.startedAfter)
+    expect(data.buckets[count - 1].startedBefore).toBe(startedBefore)
+    for (let i = 1; i < count; i++) {
+      expect(Date.parse(data.buckets[i].startedAfter)).toBe(Date.parse(data.buckets[i - 1].startedBefore) + 1)
     }
-    expect(get.mock.calls.map(([, params]) => [params?.active, params?.withIncidents, params?.completed, params?.canceled]))
-      .toEqual([[true, true, true, true], [true, true, undefined, undefined], [undefined, true, undefined, undefined],
-        [undefined, undefined, true, true], [undefined, undefined, true, undefined]])
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(get).toHaveBeenCalledWith('/mission-control-api/process-overview', { engineId: 'orders', days }, { signal })
   })
 
-  it('separates empty data from unavailable or inconsistent totals', async () => {
-    get.mockResolvedValueOnce({ items: [], total: 0 })
-      .mockRejectedValueOnce(new Error('History unavailable'))
-      .mockResolvedValueOnce({ items: [completed], total: 0 })
+  it('separates empty data from unavailable, inconsistent or stale totals', async () => {
+    get.mockResolvedValueOnce(empty).mockRejectedValueOnce(new Error('History unavailable'))
     await expect(processMetrics('orders', 7, signal)).resolves.toMatchObject({ total: 0, averageMs: null })
     await expect(processMetrics('orders', 7, signal)).rejects.toThrow('History unavailable')
-    await expect(processMetrics('orders', 7, signal)).rejects.toThrow('Invalid process totals')
+    for (const invalid of [{ completed: 1 }, { measured: 1 }, { averageMs: 1 }, { starts: Array(6).fill(0) },
+      { startedBefore: '2026-02-01T00:00:00.000Z' }]) {
+      get.mockResolvedValueOnce({ ...empty, ...invalid })
+      await expect(processMetrics('orders', 7, signal)).rejects.toThrow('Inconsistent process overview')
+    }
   })
 })

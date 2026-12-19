@@ -418,13 +418,15 @@ test.describe.serial('Governance administration with the real local API', () => 
     expect(groups.items.every(group => group.process === 'invoice-process')).toBe(true);
     const history = page.waitForResponse(response => {
       const url = new URL(response.url());
-      return url.pathname.endsWith('/mission-control-api/process-instances') && url.searchParams.has('startedAfter');
+      return url.pathname.endsWith('/mission-control-api/process-overview') && url.searchParams.get('days') === '30';
     });
-    await controls.getByRole('button', { name: 'Process metrics' }).click();
+    const overview = page.getByRole('region', { name: 'Engine overview' });
+    await expect(overview.getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'true');
+    await overview.getByRole('button', { name: '30 days' }).click();
     const response = await history;
     expect(response.status()).toBe(200);
     expect(new URL(response.url()).searchParams.get('engineId')).toBe(fixture.runtimeScopedEngineId);
-    await expect(controls.getByText(/instances? started|No processes started/)).toBeVisible();
+    await expect(overview.getByText(/Instances started|No processes started/).first()).toBeVisible();
     await expect(counter).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
   });

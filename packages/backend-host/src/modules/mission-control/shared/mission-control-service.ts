@@ -31,6 +31,15 @@ function getProcessStartTimeRange({ startedAfter, startedBefore }: ProcessStartT
   return { after: isNaN(after) ? -Infinity : after, before: isNaN(before) ? Infinity : before }
 }
 
+// Engine history uses strict bounds. Both native counts and scanned pages
+// must include the two instants displayed in the overview and its drill-downs.
+export function engineStartBounds(filter: ProcessStartTimeFilter) {
+  const range = getProcessStartTimeRange(filter)
+  const format = (ms: number) => Number.isFinite(ms) && Math.abs(ms) <= 8.64e15
+    ? new Date(ms).toISOString().replace(/Z$/, '+0000') : undefined
+  return range ? { startedAfter: format(range.after - 1), startedBefore: format(range.before + 1) } : {}
+}
+
 function startsWithinRange(startTime: string | null | undefined, { after, before }: ProcessStartTimeRange) {
   const timestamp = Date.parse(startTime ?? '')
   return timestamp >= after && timestamp <= before
@@ -452,7 +461,7 @@ export async function listProcessInstancesDetailed(engineId: string, query: any,
       }
       if (!rows.length) continue
       // A withIncident inventory already establishes membership and doesn't need history.
-      if (sources.incidentInventory && params.withIncident) {
+      if (sources.incidentInventory && params.withIncident && !range) {
         await emit(rows)
         continue
       }
@@ -461,7 +470,7 @@ export async function listProcessInstancesDetailed(engineId: string, query: any,
       // instances withIncident also bounds the result to one record per instance.
       const lookup = { processInstanceIds: ids, tenantIdIn, withoutTenantId, maxResults: rows.length }
       const [incidents, history] = await Promise.all([
-        camundaGet<any[]>(engineId, '/process-instance', { ...lookup, withIncident: true }),
+        params.withIncident ? Promise.resolve(rows) : camundaGet<any[]>(engineId, '/process-instance', { ...lookup, withIncident: true }),
         sources.liveHistory ? Promise.resolve(sources.liveHistory) : camundaGet<any[]>(engineId, '/history/process-instance', lookup).catch(error => {
           if (isHistoryReadForbidden(error)) return []
           throw error
@@ -498,6 +507,7 @@ export async function listProcessInstancesDetailed(engineId: string, query: any,
       withoutTenantId,
       maxResults,
     }
+    Object.assign(histParams, engineStartBounds({ startedAfter, startedBefore }))
     if (processDefinitionKey) histParams.processDefinitionKey = processDefinitionKey
     if (processDefinitionId) histParams.processDefinitionId = processDefinitionId
     if (superProcessInstanceId) histParams.superProcessInstanceId = superProcessInstanceId

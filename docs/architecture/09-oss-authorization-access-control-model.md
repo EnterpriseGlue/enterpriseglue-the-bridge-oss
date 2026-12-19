@@ -141,18 +141,30 @@ scans the current affected inventory, so pages can shift as incidents
 change. Mission Control displays ten results per page and keeps selections
 in the URL independently of saved filters.
 
-The expandable process metrics require both dashboard metric visibility and
-instance read access to the selected engine. They use the same authorized
-collection with a separate 7, 30 or 90-day start window. A complete page
-provides the state distribution. Larger windows use filtered totals over
-the same start window for the state counts and rates. Active instances
-with incidents form a separate category from other active instances.
-Completion and cancellation rates divide each outcome by all ended instances.
-Cancellation does not establish a technical failure. The average duration
-uses valid timestamps from at most the 100 most recently started completed
-instances. The panel reports limited coverage and withholds inconsistent
-totals. A metric link carries the original start and end instants and state.
-Changing the period leaves live activity and incident navigation intact.
+A group identifies the authorized deployment and supplies its definition ID.
+The model view reads that exact BPMN through the separate process-definition
+read action, marks the incident activity and lists affected instances. With
+no diagram access or visible shape, the instance list remains available.
+The live incident count selects the highest-impact group. The incident
+state in the period chart selects the highest-impact group within that
+start window. The full queue remains available through View all incidents.
+The URL retains the time range and group while moving between member pages.
+The selected group, time range and instance page do not change saved filters.
+
+The engine overview requires dashboard metric visibility and instance read
+access to the selected engine. `GET /mission-control-api/process-overview`
+and its tenant-prefixed alias use `engine.runtime.process-instances.read`.
+The host validates runtime tenant and definition scope before accumulating
+the rolling 7, 30 or 90-day start window in batches of up to 100. It returns
+only counts, time bounds and aggregate duration data. Buckets span 1, 5 or
+10 days respectively. Each timestamp belongs to a single bucket. Chart
+links use the same inclusive millisecond bounds as the instance queries.
+Active instances with incidents form a separate category. Suspended
+instances remain suspended even when they have incidents. The success
+rate divides completed instances by all completed and canceled instances.
+The average uses valid durations from the 100 most recently started
+completed instances. Missing or partial measurements are identified.
+The live incident and running totals remain independent of the start window.
 
 The browser keeps the three most recent file references in tab storage,
 scoped to the signed-in account, tenant, route and authorization revision.

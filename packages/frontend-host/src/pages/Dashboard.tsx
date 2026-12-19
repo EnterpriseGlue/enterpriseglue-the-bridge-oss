@@ -28,7 +28,7 @@ import { evaluateActionSnapshot } from '../shared/auth/guards'
 import type { ProjectOverviewProject } from '@enterpriseglue/shared/schemas/starbase/project.js'
 import { PageHeader, PageLayout, PAGE_GRADIENTS } from '../shared/components/PageLayout'
 
-import { elapsed, filePath, instancePath, investigation, readableEngine, useRecentFiles, workScope } from '../features/dashboard/workHistory'
+import { elapsed, filePath, readableEngine, useRecentFiles, workScope } from '../features/dashboard/workHistory'
 import { getEngineEnvironmentTags } from '../features/mission-control/engines/api/engines'
 import { engineActivity, incidentsPath, instancesPath } from '../features/dashboard/engineActivity'
 import { ProcessMetricsPanel } from '../features/dashboard/ProcessMetricsPanel'
@@ -199,7 +199,6 @@ export default function Dashboard() {
   const work = workScope(user, permissions, location.pathname)
   const starbase = hasStarbaseUiAccess(permissions)
   const files = useRecentFiles(canViewDashboard && starbase && contextQuery.isSuccess ? work : null, permissions)
-  const previous = investigation(work, permissions)
 
   // Fetch dashboard stats
   const statsQuery = useQuery({ ...dashboardStatsQuery(scope), enabled: canViewDashboard })
@@ -224,6 +223,7 @@ export default function Dashboard() {
   const environment = tags.isSuccess && currentEngine?.environmentTagId
     ? tags.data.find(tag => tag.id === currentEngine.environmentTagId)?.name : undefined
   const incidentsAllowed = !selected?.actionAvailability?.restrictions?.['engine.runtime.process-instances.incidents.read']
+  const diagramAllowed = !selected?.actionAvailability?.restrictions?.['engine.runtime.process-definitions.read']
   const activity = useQuery({
     queryKey: ['dashboard-activity', scope, permissions?.authorizationVersion, selectedEngineId, incidentsAllowed],
     queryFn: () => engineActivity(selectedEngineId!, incidentsAllowed),
@@ -438,26 +438,23 @@ export default function Dashboard() {
                       <strong>{live.running}</strong> Running now
                     </button>
                     <button type="button" onClick={() => safeNavigate(toTenantPath(incidentsAllowed
-                      ? incidentsPath(selectedEngineId) : instancesPath(selectedEngineId, 'incidents')))}>
+                      ? incidentsPath(selectedEngineId, live.groups[0]?.id) : instancesPath(selectedEngineId, 'incidents')))}>
                       <strong className={live.affected ? 'eg-metrics-alert' : undefined}>{live.affected}</strong> With incidents
                     </button>
                   </div>
-                  {ctx?.canViewMetrics && <ProcessMetricsPanel key={JSON.stringify([scope, selectedEngineId, permissions?.authorizationVersion])}
-                    engineId={selectedEngineId} scope={scope} revision={permissions?.authorizationVersion} />}
                 </div>
                 {live.unavailable && <p role="status">Incident groups are unavailable.</p>}
                 {live.groups.map(group => {
                   const definition = group.process + ' v' + group.version
-                  const resume = previous?.engine === selectedEngineId && previous.groupId === group.id ? previous : null
                   return <button key={group.id} className="eg-work-row" type="button" onClick={() =>
-                    safeNavigate(toTenantPath(resume ? instancePath(selectedEngineId, resume.ids[resume.at]) : incidentsPath(selectedEngineId, group.id)))}>
+                    safeNavigate(toTenantPath(incidentsPath(selectedEngineId, group.id)))}>
                     <Warning size={22} aria-hidden className="eg-work-warning" />
                     <span>{group.activity || definition}
                       <small>{group.affected} affected {group.affected === 1 ? 'instance' : 'instances'}
                         {group.oldest != null && <> · <span>Oldest {elapsed(group.oldest, 'duration')}</span></>}
-                        {group.activity && <span> · {definition}</span>}
+                        {group.activity && <> · {definition}</>}
                       </small></span>
-                    <strong>{resume ? 'Resume' : 'Inspect'} <ArrowRight size={18} aria-hidden /></strong>
+                    <strong>{diagramAllowed ? 'View model' : 'View instances'} <ArrowRight size={18} aria-hidden /></strong>
                   </button>
                 })}
                 {live.groups.length < 3 && <DeploymentChanges key={selectedEngineId} files={files} engineId={selectedEngineId} scope={work} />}
@@ -473,6 +470,11 @@ export default function Dashboard() {
           </Tile>
         )}
       </div>
+      {ctx?.canViewMetrics && canViewProcessData && currentEngine && selectedEngineId && !enginesFailed && !isResolving && (
+        <ProcessMetricsPanel key={JSON.stringify([scope, selectedEngineId, permissions?.authorizationVersion])}
+          name={engineDisplayName(currentEngine)} engineId={selectedEngineId} scope={scope}
+          incidentsAllowed={incidentsAllowed} revision={permissions?.authorizationVersion} />
+      )}
       <div className="eg-work-links">
         {starbase && <DashboardTile onClick={() => safeNavigate(toTenantPath('/starbase'))}><DashboardKpi label="Projects" loading={statsQuery.isLoading} value={statsQuery.data?.totalProjects ?? '—'} icon={FolderOpen} /></DashboardTile>}
         {showEngineSummary && canOpenEngines && <DashboardTile onClick={() => safeNavigate(toTenantPath('/engines'))}><DashboardKpi label="Engines" loading={isResolving} value={enginesFailed ? '—' : connectedEngines} icon={Chip} /></DashboardTile>}

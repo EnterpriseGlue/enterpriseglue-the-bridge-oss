@@ -41,6 +41,20 @@ describe('authorized process instance pages', () => {
     expect(camundaPost).not.toHaveBeenCalled();
   });
 
+  it('counts starts at both ends of the selected chart interval exactly once', async () => {
+    const startedAfter = '2026-01-01T00:00:00.000Z';
+    const startedBefore = '2026-01-01T23:59:59.999Z';
+    vi.mocked(camundaPost).mockImplementation(async (_engine, path, filters) => {
+      expect(path).toBe('/history/process-instance/count');
+      expect(filters).toMatchObject({ startedAfter: '2025-12-31T23:59:59.999+0000', startedBefore: '2026-01-02T00:00:00.000+0000' });
+      return { count: 2 };
+    });
+    vi.mocked(camundaGet).mockResolvedValue([]);
+    const result = await pageProcessInstances('engine', { startedAfter, startedBefore, completed: 'true', canceled: 'true',
+      firstResult: 2 }, null, undefined, unchanged);
+    expect(result).toEqual({ items: [], total: 2 });
+  });
+
   it('uses a bounded window for page two on a large engine-wide active and completed list', async () => {
     const rows = Array.from({ length: 2000 }, (_, i) => ({
       id: String(i).padStart(4, '0'), startTime: new Date(1700000000000 - i * 1000).toISOString(),

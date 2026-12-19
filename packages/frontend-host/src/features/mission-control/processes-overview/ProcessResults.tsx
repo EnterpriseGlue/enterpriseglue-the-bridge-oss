@@ -10,7 +10,8 @@ import { useTenantNavigate } from '../../../shared/hooks/useTenantNavigate'
 import { apiClient } from '../../../shared/api/client'
 import { withEngineContext } from '../shared/engineContext'
 import { incidentsPath, processesPath, states, type MetricState } from '../../dashboard/engineActivity'
-import { elapsed, instancePath, readableEngine, rememberInvestigation, workScope } from '../../dashboard/workHistory'
+import { IncidentModel } from './IncidentModel'
+import { elapsed, instancePath, investigation, readableEngine, rememberInvestigation, workScope } from '../../dashboard/workHistory'
 
 const size = 10
 const labels = { running: 'Running now', active: 'Active', suspended: 'Suspended', completed: 'Completed',
@@ -23,7 +24,9 @@ function useProcessAccess() {
   const scope = workScope(auth?.user, auth?.permissions, pathname)
   const read = readableEngine(auth?.permissions, engine)
   const entry = auth?.permissions?.engines?.find(e => e.resourceId === engine)
-  return { engine, scope, read, inspect: read && !entry?.actionAvailability?.restrictions?.['engine.runtime.process-instances.incidents.read'] }
+  return { engine, scope, read, last: investigation(scope, auth?.permissions),
+    diagramAllowed: read && !entry?.actionAvailability?.restrictions?.['engine.runtime.process-definitions.read'],
+    inspect: read && !entry?.actionAvailability?.restrictions?.['engine.runtime.process-instances.incidents.read'] }
 }
 
 export function ProcessTabs({ incidents }: { incidents: boolean }) {
@@ -59,7 +62,7 @@ function Filters({ params, apply }: { params: URLSearchParams; apply: (values: R
 
 export function ProcessResults({ incidents }: { incidents: boolean }) {
   const { toTenantPath, tenantNavigate } = useTenantNavigate()
-  const { engine, scope, read, inspect } = useProcessAccess()
+  const { engine, scope, read, inspect, diagramAllowed, last } = useProcessAccess()
   const [params, setParams] = useSearchParams()
   const groupId = incidents ? params.get('group') || undefined : undefined
   const pageKey = groupId ? 'members' : 'page'
@@ -68,8 +71,9 @@ export function ProcessResults({ incidents }: { incidents: boolean }) {
   const firstResult = (page - 1) * size
   const state = params.get('state') as MetricState
   const from = params.get('from'), to = params.get('to')
-  const valid = incidents || (Object.prototype.hasOwnProperty.call(states, state) && ((!from && !to) ||
-    (!!from && !!to && Date.parse(from) < Date.parse(to))))
+  const focusFirst = incidents && !groupId && params.get('focus') === 'first'
+  const valid = (incidents || Object.prototype.hasOwnProperty.call(states, state)) &&
+    ((!from && !to) || (!!from && !!to && Date.parse(from) < Date.parse(to)))
   const allowed = !!engine && !!scope && (incidents ? inspect : read)
   const request = { engineId: engine, firstResult, maxResults: size }
   const path = (values: Record<string, string>) => {
@@ -82,7 +86,8 @@ export function ProcessResults({ incidents }: { incidents: boolean }) {
     enabled: allowed && valid, retry: false, refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => incidents
       ? { groups: await apiClient.get<IncidentGroupPage>('/mission-control-api/incident-groups', {
-        ...request, groupId, process: params.get('q') || undefined, version: params.get('v') || undefined,
+        ...request, groupId, startedAfter: from || undefined, startedBefore: to || undefined,
+        process: params.get('q') || undefined, version: params.get('v') || undefined,
         activity: params.get('step') || undefined, minAgeMinutes: params.get('age') || undefined,
         order: params.get('order') || undefined,
       }, { signal }) }
@@ -100,12 +105,17 @@ export function ProcessResults({ incidents }: { incidents: boolean }) {
   const location = useLocation()
   React.useEffect(() => {
     if (!results.isSuccess || !allowed || results.isFetching) return
-    if (page > pages) {
+    if (focusFirst && groups?.items[0]) {
+      const next = new URLSearchParams(params)
+      next.set('group', groups.items[0].id)
+      next.delete('focus')
+      setParams(next, { replace: true })
+    } else if (page > pages) {
       const next = new URLSearchParams(params)
       next.set(pageKey, String(pages))
       setParams(next, { replace: true })
     }
-  }, [allowed, page, pageKey, pages, params, setParams, results.isFetching, results.isSuccess])
+  }, [allowed, page, pageKey, pages, params, setParams, results.isFetching, results.isSuccess, focusFirst, groups])
   React.useLayoutEffect(() => {
     if (results.isSuccess && list.current) list.current.scrollTop = location.state?.scrollTop ?? 0
   }, [location.key, results.isSuccess])
@@ -128,7 +138,7 @@ export function ProcessResults({ incidents }: { incidents: boolean }) {
     open(edge === 'last' ? rows.length - 1 : 0, true)
   })
 
-  const diagram = group && new URLSearchParams({ process: group.process, version: String(group.version),
+  const diagram = diagramAllowed && group && new URLSearchParams({ process: group.process, version: String(group.version),
     ...(group.activity ? { node: group.activity } : {}) })
   return <div className="eg-process-results" ref={list}>
     <div className="eg-results-top">
@@ -139,7 +149,11 @@ export function ProcessResults({ incidents }: { incidents: boolean }) {
     <ProcessTabs incidents={incidents} />
     {!allowed || !valid ? <p role="status">This selection is unavailable. Choose an accessible engine or clear the filters.</p> :
     <section className="eg-result-sheet">
-      {incidents && !groupId && <Filters key={location.key} params={params}
+      {incidents && from && to && <div className="eg-results-title">
+        <span>Started {new Date(from).toLocaleString()} – {new Date(to).toLocaleString()}</span>
+        <Link to={toTenantPath(path({ from: '', to: '', page: '', members: '', focus: '' }))}>Clear time filter</Link>
+      </div>}
+      {incidents && !groupId && !focusFirst && <Filters key={location.key} params={params}
         apply={values => tenantNavigate(path({ ...values, page: '' }))} />}
       {groupId && <Link state={{ scrollTop: location.state?.groupScroll }} to={toTenantPath(path({ group: '', members: '' }))}>Back to incidents</Link>}
       {!incidents && <div className="eg-results-title">
@@ -147,15 +161,22 @@ export function ProcessResults({ incidents }: { incidents: boolean }) {
         {from && to && <span>Started {new Date(from).toLocaleString()} – {new Date(to).toLocaleString()}</span>}
         <Link to={toTenantPath(withEngineContext(processesPath, engine))}>Clear filters</Link>
       </div>}
-      {results.isLoading ? <SkeletonText paragraph lineCount={5} /> : results.isError ?
+      {results.isLoading || (focusFirst && groups?.items.length) ? <SkeletonText paragraph lineCount={5} /> : results.isError ?
         <p role="alert">Could not load these results. <Button kind="ghost" size="sm" onClick={() => void results.refetch()}>Retry</Button></p> :
       <>
         {groups && !groupId && <div className="eg-results-title"><h2>{total} incident {total === 1 ? 'group' : 'groups'}</h2>
           <span>{groups.affected} affected {groups.affected === 1 ? 'instance' : 'instances'}</span></div>}
-        {group && <div className="eg-results-title">
-          <h2>{group.activity || 'Unspecified activity'}</h2><span>{group.process} · v{group.version} · {total} affected</span>
-          <Link to={toTenantPath(withEngineContext(processesPath + '?' + diagram, engine))}>View diagram</Link>
-        </div>}
+        {group && engine && <>
+          <div className="eg-results-title">
+            <h2>{group.process} · v{group.version}</h2>
+            <span>{group.activity || 'Unspecified activity'} · With incidents</span>
+            {diagram && <Link to={toTenantPath(withEngineContext(processesPath + '?' + diagram, engine))}>Explore process</Link>}
+          </div>
+          {diagramAllowed && <IncidentModel key={JSON.stringify([engine, scope, group.id, group.definitionId])}
+            scope={scope} group={group} engine={engine} />}
+          <div className="eg-results-title"><h2>{total} affected {total === 1 ? 'instance' : 'instances'}</h2>
+            {group.oldest != null && <span>Oldest {elapsed(group.oldest, 'duration')}</span>}</div>
+        </>}
         {!total && <p role="status">{groupId ? 'This group is no longer available.' : 'No results match this selection.'}</p>}
         {groups && !groupId && groups.items.map(item =>
           <button type="button" className="eg-work-row" key={item.id} onClick={() =>
@@ -163,7 +184,7 @@ export function ProcessResults({ incidents }: { incidents: boolean }) {
             <Warning className="eg-work-warning" size={20} aria-hidden />
             <span>{item.activity || 'Unspecified activity'}<small>{item.process} · v{item.version}</small></span>
             <span>{item.affected} affected<small>{item.oldest == null ? 'Age unavailable' : 'Oldest ' + elapsed(item.oldest, 'duration')}</small></span>
-            <strong>Inspect <ArrowRight aria-hidden /></strong>
+            <strong>{diagramAllowed ? 'View model' : 'View instances'} <ArrowRight aria-hidden /></strong>
           </button>)}
         {rows.map((item, index) => {
           const instance = instances?.items[index]
@@ -173,7 +194,8 @@ export function ProcessResults({ incidents }: { incidents: boolean }) {
               <small>{item.id}</small></span>
             <span>{instance ? instance.state === 'SUSPENDED' ? 'Suspended' : instance.hasIncident ? 'Incident' : instance.state : age == null ? 'Age unavailable' : 'Oldest ' + elapsed(age, 'duration')}
               {instance?.startTime && <small>{new Date(instance.startTime).toLocaleString()}</small>}</span>
-            <strong>Open <ArrowRight aria-hidden /></strong>
+            <strong>{groupId && last?.groupId === groupId && last.engine === engine && last.ids[last.at] === item.id
+              ? 'Resume' : 'Open'} <ArrowRight aria-hidden /></strong>
           </button>
         })}
         {total > 0 && <nav aria-label="Results pages" className="eg-results-pages">

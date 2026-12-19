@@ -34,7 +34,7 @@ describe('authorized incident groups', () => {
     const page = await pageIncidentGroups('engine', { ...query, maxResults: 1 }, ['orders'], scopes)
     expect(camundaGet).toHaveBeenCalledTimes(4)
     expect(page).toEqual({ total: 3, affected: 157, items: [
-      { id: expect.any(String), process: 'orders', version: 2, activity: 'Pay', affected: 106, oldest: Date.parse(records[51].incidentTimestamp) },
+      { id: expect.any(String), definitionId: 'orders:2:live', process: 'orders', version: 2, activity: 'Pay', affected: 106, oldest: Date.parse(records[51].incidentTimestamp) },
     ] })
     const groupId = page.items[0].id
     const detail = await pageIncidentGroups('engine', { ...query, groupId, firstResult: 100, maxResults: 10 }, ['orders'], scopes)
@@ -59,9 +59,26 @@ describe('authorized incident groups', () => {
     expect((await pageIncidentGroups('engine', { ...query, minAgeMinutes: 60 })).total).toBe(0)
   })
 
+  it('retains the started window on a direct model link and keeps live results independent', async () => {
+    const live = ['early', 'current', 'unknown'].map(id => ({ id, definitionId: 'orders:2:live', tenantId: 'blue' }))
+    vi.mocked(camundaGet).mockImplementation(async (_engine, path) => {
+      if (path === '/process-instance') return live
+      if (path === '/history/process-instance') return live.slice(0, 2).map((row, index) => ({
+        ...row, startTime: index ? '2026-02-04T00:00:00Z' : '2026-01-31T23:59:59Z',
+      }))
+      expect(path).toBe('/incident')
+      return live.map(row => ({ id: 'incident-' + row.id, processInstanceId: row.id, activityId: 'pay' }))
+    })
+    const { items: [group] } = await pageIncidentGroups('engine', query, ['orders'], scopes)
+    expect(group.affected).toBe(3)
+    const filtered = await pageIncidentGroups('engine', { ...query, groupId: group.id,
+      startedAfter: '2026-02-01T00:00:00Z', startedBefore: '2026-02-08T00:00:00Z' }, ['orders'], scopes)
+    expect(filtered).toMatchObject({ total: 1, affected: 1, items: [{ ...group, affected: 1 }], members: [{ id: 'current' }] })
+  })
+
   it('rejects invalid page, filter, and scope overrides', () => {
     for (const invalid of [{ firstResult: -1 }, { maxResults: 51 }, { version: 0 }, { groupId: 'foo' },
-      { order: 'random' }, { tenantIdIn: ['foreign'] }]) {
+      { startedAfter: 'bad' }, { order: 'random' }, { tenantIdIn: ['foreign'] }]) {
       expect(IncidentGroupQuerySchema.safeParse({ ...query, ...invalid }).success).toBe(false)
     }
   })

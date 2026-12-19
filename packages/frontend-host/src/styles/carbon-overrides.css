@@ -2388,70 +2388,122 @@
   margin-block-end: .125rem;
 }
 .eg-work-status strong.eg-metrics-alert { color: var(--cds-text-error); }
-.eg-metrics-toggle, .eg-metrics-period button {
-  display: inline-flex;
-  align-items: center;
-  gap: .375rem;
-  min-block-size: 2rem;
-  background: transparent;
-  border: 0;
-  font: inherit;
-  color: var(--cds-link-primary);
-  cursor: pointer;
-}
-.eg-metrics-toggle { padding: .375rem 0; margin-inline-start: auto; }
-.eg-metrics-toggle:hover { text-decoration: underline; }
-.eg-metrics-toggle:focus-visible, .eg-metrics-period button:focus-visible {
-  outline: 2px solid var(--cds-focus);
-  outline-offset: 2px;
-}
-.eg-process-metrics[hidden] { display: none; }
 .eg-process-metrics {
-  flex: 1 0 100%;
-  min-inline-size: 0;
-  margin-block-start: .5rem;
-  padding-block-start: .875rem;
-  border-block-start: 1px solid var(--cds-border-subtle-01);
+  container-type: inline-size;
+  margin-block-start: 1rem;
+  background: var(--cds-layer-01);
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--cds-border-subtle-01);
+  color: var(--cds-text-primary);
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
 }
-.eg-metrics-period, .eg-metrics-period > div, .eg-process-states dt, .eg-process-strip {
+.eg-metrics-period, .eg-metrics-period > div, .eg-process-metrics h2, .eg-process-metrics h3 {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
 }
-.eg-metrics-period { justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-block-end: 1rem; }
-.eg-metrics-period button { padding-inline: .625rem; color: var(--cds-text-secondary); }
-.eg-metrics-period button:hover { background: var(--cds-layer-hover); }
+.eg-metrics-period { justify-content: space-between; gap: .5rem; margin-block-end: .75rem; }
+.eg-process-metrics h2, .eg-process-metrics h3 {
+  gap: .375rem .875rem;
+  font: 500 1.125rem/1.4 'IBM Plex Sans Medium', var(--font-ibm-plex-sans);
+  overflow-wrap: anywhere;
+}
+.eg-process-metrics h3 { font-size: .9375rem; justify-content: space-between; margin-block-end: .5rem; }
+.eg-process-metrics small, .eg-process-metrics p {
+  color: var(--cds-text-secondary);
+  font: 400 .8125rem/1.4 var(--font-ibm-plex-sans);
+}
+.eg-process-metrics p { padding-block-start: .75rem; border-block-start: 1px solid var(--cds-border-subtle-01); }
+.eg-metrics-period button, .eg-process-states button, .eg-starts-chart button {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.eg-metrics-period button { padding-inline: .75rem; color: var(--cds-text-secondary); min-block-size: 2rem; }
+.eg-process-metrics button:hover { background: var(--cds-layer-hover); }
+.eg-process-metrics button:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 .eg-metrics-period button[aria-pressed="true"] {
   color: var(--cds-link-primary);
   background: var(--cds-layer-selected);
   box-shadow: inset 0 -2px var(--cds-link-primary);
 }
-.eg-process-rates, .eg-process-states {
+.eg-process-rates {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  border-block: 1px solid var(--cds-border-subtle-01);
+  padding-block: .875rem;
+  color: var(--cds-text-secondary);
+}
+.eg-process-rates > div + div { padding-inline-start: 1.125rem; border-inline-start: 1px solid var(--cds-border-subtle-01); }
+.eg-process-rates dd { margin: .125rem 0 0; font-size: 1.5rem; overflow-wrap: anywhere; }
+.eg-process-charts {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 1.25rem 2rem;
+  padding-block: 1rem;
+}
+.eg-starts-chart { display: flex; gap: 2px; block-size: 8.75rem; }
+.eg-starts-chart button {
   display: flex;
-  flex-wrap: wrap;
-  gap: .75rem 1rem;
-  margin-block: 0 1rem;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  min-inline-size: 0;
+  padding: 0;
+  font-size: .8125rem;
 }
-.eg-process-rates > div { flex: 1 0 6rem; }
-.eg-process-rates dd { margin: .25rem 0 0; font-size: 1.25rem; }
-.eg-process-total, .eg-process-states dd {
-  font: 500 .875rem/1.4 'IBM Plex Sans Medium', var(--font-ibm-plex-sans);
-  color: var(--cds-text-primary);
+.eg-starts-chart button span { overflow-wrap: anywhere; max-inline-size: 100%; }
+.eg-starts-chart i { background: var(--cds-interactive); inline-size: min(62%, 2.5rem); margin-block-start: .25rem; }
+.eg-starts-chart small {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 1.625rem;
+  border-block-start: 1px solid var(--cds-border-strong-01);
+  padding-block-start: .375rem;
+  font-size: .75rem;
 }
-.eg-process-strip { block-size: .5rem; margin-block: .5rem .75rem; }
-.eg-process-strip span { block-size: 100%; }
-.eg-process-states { font-size: .8125rem; justify-content: space-between; }
-.eg-process-states dt { gap: .375rem; }
-.eg-process-states dt span { inline-size: .5rem; block-size: .5rem; }
-.eg-process-states dd { margin: .125rem 0 0 .875rem; }
-.eg-process-metrics p { color: var(--cds-text-secondary); font-size: .8125rem; line-height: 1.4; }
+.eg-process-states button {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(1rem, 1fr) minmax(3rem, auto);
+  align-items: center;
+  gap: .5rem;
+  min-block-size: 1.75rem;
+  inline-size: 100%;
+  padding-inline: 0;
+  text-align: start;
+}
+.eg-process-states strong { font-weight: 500; color: var(--cds-link-primary); text-align: end; }
+.eg-process-states span { background: var(--cds-background); block-size: .5625rem; }
+.eg-process-states i { display: block; height: 100%; }
+.eg-incident-model { height: clamp(13rem, 32vh, 24rem); position: relative; border-block: 1px solid var(--cds-border-subtle-01); }
+.eg-incident-model .highlight-selected .djs-visual > :first-child { stroke: var(--cds-support-error) !important; }
+@container (max-width: 52rem) {
+  .eg-process-charts { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 38rem) {
+  .eg-process-rates { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: .75rem; }
+  .eg-process-rates > div:nth-child(3) { padding-inline-start: 0; border: 0; }
+  .eg-process-rates dd { font-size: 1.25rem; }
+  .eg-starts-chart small { min-block-size: 2.625rem; }
+}
+@container (max-width: 24rem) {
+  .eg-starts-chart button { font-size: .6875rem; }
+  .eg-starts-chart small { font-size: .6875rem; }
+  .eg-metrics-period button { padding-inline: .5rem; }
+}
 @media (max-width: 42rem) {
   .eg-engine-overview { gap: .375rem .5rem; font-size: .8125rem; }
   .eg-work-status { gap: .5rem 1rem; }
   .eg-work-status strong { font-size: 1.375rem; }
-  .eg-process-rates { gap: .5rem; }
-  .eg-process-rates > div { flex-basis: 5rem; }
-  .eg-process-rates dt { min-block-size: 2.5em; }
-  .eg-process-states { display: grid; grid-template-columns: repeat(3, auto); gap: .625rem; }
+  .eg-process-metrics { padding-inline: .875rem; }
+}
+@media (pointer: coarse) {
+  .eg-process-states button, .eg-metrics-period button { min-block-size: 2.75rem; }
 }
 .eg-work-row, .eg-work-change {
   display: flex;

@@ -28,8 +28,12 @@ vi.mock('@src/shared/hooks/useAuth', () => ({
 }));
 
 vi.mock('@src/components/EngineSelector', () => ({
+  engineDisplayName: (engine: { name: string }) => engine.name,
   EngineSelector: () => <div data-testid="engine-selector" />,
-  useEngineSelection: () => ({ engines: [], selectedEngineId: engineSelectorMocks.selectedEngineId, scope: 'dashboard-test', isResolving: engineSelectorMocks.isResolving }),
+  useEngineSelection: () => ({
+    engines: engineSelectorMocks.selectedEngineId ? [{ id: engineSelectorMocks.selectedEngineId, name: 'Central' }] : [],
+    selectedEngineId: engineSelectorMocks.selectedEngineId, scope: 'dashboard-test', isResolving: engineSelectorMocks.isResolving,
+  }),
 }));
 
 vi.mock('@src/shared/api/client', () => ({
@@ -267,15 +271,17 @@ describe('Dashboard', () => {
       });
       if (url === '/api/dashboard/stats') return Promise.resolve({ totalProjects: 1, totalFiles: 0, fileTypes: { bpmn: 0, dmn: 0, form: 0 } });
       if (url === '/engines-api/engines') return Promise.resolve([{ id: 'engine-central' }]);
+      if (url === '/mission-control-api/process-overview') {
+        expect(query?.engineId).toBe('engine-central');
+        const days = Number(query?.days);
+        return Promise.resolve({
+          startedAfter: new Date(Date.UTC(2026, 0, 1)).toISOString(), startedBefore: new Date(Date.UTC(2026, 0, days + 1)).toISOString(),
+          starts: [3, ...Array(days === 7 ? 6 : 8).fill(0)], active: 0, incidents: 0, completed: 1, canceled: 1, suspended: 1,
+          measured: 1, averageMs: 240000,
+        });
+      }
       if (url === '/mission-control-api/process-instances') {
         expect(query).toMatchObject({ engineId: 'engine-central', withIncidents: true, includeTotal: true });
-        if (query?.startedAfter) {
-          expect(query).toMatchObject({ completed: true, canceled: true, suspended: true, maxResults: 100 });
-          return Promise.resolve({ items: [
-            { id: 'done', state: 'COMPLETED', startTime: '2026-01-01T00:00:00Z', endTime: '2026-01-01T00:04:00Z' },
-            { id: 'cancel', state: 'CANCELED' }, { id: 'pending', state: 'SUSPENDED' },
-          ], total: 3 });
-        }
         expect(query).not.toHaveProperty('startedAfter');
         return Promise.resolve(query?.active ? { items: [{ id: 'one' }], total: 8 } : {
           items: [{ id: 'past-week', processDefinitionKey: 'Orders', version: 3, hasIncident: true }], total: 1,
@@ -287,25 +293,24 @@ describe('Dashboard', () => {
     });
     renderDashboard();
     expect(await screen.findByText('Running now')).toHaveTextContent('8 Running now');
-    expect(screen.getByText('With incidents')).toHaveTextContent('1 With incidents');
-    expect(screen.getByRole('button', { name: /Take payment.*Orders v3.*Inspect/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: '1 With incidents' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /Take payment.*Orders v3.*View model/ })).toBeVisible();
     expect(screen.getByText('Showing the processes you can access')).toBeVisible();
     expect(screen.queryByText('Failure Rate')).not.toBeInTheDocument();
     expect(screen.queryByText('Summary')).not.toBeInTheDocument();
     expect(vi.mocked(apiClient.get).mock.calls.some(([, p]) => p?.startedAfter)).toBe(false);
-    const metrics = screen.getByRole('button', { name: 'Process metrics' });
-    fireEvent.click(metrics);
+    expect(screen.getByRole('region', { name: 'Engine overview' })).toBeVisible();
     expect(await screen.findByText('4 min')).toBeVisible();
-    expect(screen.getAllByText('50%')).toHaveLength(2);
-    expect(screen.getByText('3 instances started')).toBeVisible();
+    expect(screen.getByText('50%')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Canceled 1' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'View all 3 instances started' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '90 days' }));
     expect(await screen.findByText('4 min')).toBeVisible();
-    const windows = vi.mocked(apiClient.get).mock.calls.filter(([, params]) => params?.startedAfter)
-      .map(([, params]) => (Date.parse(params!.startedBefore) - Date.parse(params!.startedAfter)) / 86_400_000);
+    const windows = vi.mocked(apiClient.get).mock.calls.filter(([url]) => url.endsWith('/process-overview'))
+      .map(([, params]) => params?.days);
     expect(windows).toEqual([7, 90]);
     expect(screen.getByText('Running now')).toHaveTextContent('8 Running now');
-    fireEvent.click(metrics);
-    expect(screen.queryByText('Avg. duration')).not.toBeInTheDocument();
+    expect(screen.getByText('Avg. duration')).toBeVisible();
   });
 
   it.each([false, true])('distinguishes unavailable activity from an empty engine (failure=%s)', async failed => {
@@ -322,7 +327,7 @@ describe('Dashboard', () => {
       expect(screen.getByText('Running now')).toHaveTextContent('0 Running now');
       expect(screen.getByText('With incidents')).toHaveTextContent('0 With incidents');
     }
-    expect(screen.queryByRole('button', { name: 'Process metrics' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Engine overview' })).not.toBeInTheDocument();
     expect(screen.queryByText('Inspect')).not.toBeInTheDocument();
     expect(screen.queryByText('Success Rate')).not.toBeInTheDocument();
   });

@@ -165,6 +165,7 @@ const {
   ProcessInstanceVariablesModifyRequestSchema,
   ProcessInstanceCollectionQueryParamsSchema,
   ProcessInstancePageSchema, IncidentGroupQuerySchema, IncidentGroupPageSchema,
+  ProcessOverviewQuerySchema, ProcessOverviewSchema,
   ProcessInstanceRetryRequestSchema,
   ProcessInstanceDetailSchema: MissionControlProcessInstanceDetailSchema,
   ProcessInstanceIncidentListSchema,
@@ -1183,6 +1184,16 @@ function registerProcessInstanceRead(config: Parameters<typeof registry.register
     });
   }
 }
+
+registerProcessInstanceRead({
+  method: 'get',
+  path: '/mission-control-api/process-overview',
+  ...authzExtension('engine.runtime.process-instances.read', 'GET', '/mission-control-api/process-overview'),
+  request: { query: ProcessOverviewQuerySchema },
+  responses: {
+    200: { description: 'Authorized starts in consecutive 1, 5 or 10-day buckets, current states and duration from the latest 100 completed starts.', content: { 'application/json': { schema: ProcessOverviewSchema } } },
+  },
+});
 
 registerProcessInstanceRead({
   method: 'get',

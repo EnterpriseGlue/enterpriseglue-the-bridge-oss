@@ -353,6 +353,9 @@ test.describe('Cloud organization selection @organization-selection @identity-li
       await releaseStats.promise
       await json(route, { totalProjects: 3, totalFiles: 4, fileTypes: { bpmn: 4, dmn: 0, form: 0 } })
     })
+    await page.route(url => url.pathname.endsWith('/mission-control-api/process-overview'),
+      route => json(route, { startedAfter: '2026-01-01T00:00:00.000Z', startedBefore: '2026-01-08T00:00:00.000Z',
+        starts: [0, 0, 0, 0, 0, 0, 1], active: 1, completed: 0, canceled: 0, suspended: 0, incidents: 0, measured: 0, averageMs: null }))
     await page.route(url => url.pathname.endsWith('/mission-control-api/incident-groups'),
       route => json(route, { items: [], total: 0, affected: 0 }))
     await page.route(url => url.pathname.endsWith('/mission-control-api/process-instances'), async route => {
@@ -390,7 +393,7 @@ test.describe('Cloud organization selection @organization-selection @identity-li
 
       releaseInstances.resolve()
       await expect(page.getByRole('button', { name: '1 Running now' })).toBeVisible()
-      const engineHeading = page.getByRole('heading', { name: 'Workspace engine' })
+      const engineHeading = page.getByRole('heading', { name: 'Workspace engine', exact: true })
       await expect(engineHeading).toBeVisible()
       expect(dashboardReads.filter(path => path.endsWith('/api/dashboard/stats'))).toHaveLength(1)
       expect(dashboardReads.filter(path => path.endsWith('/engines-api/engines'))).toHaveLength(1)

@@ -1,10 +1,8 @@
 import { createHash } from 'node:crypto'
 import type { IncidentGroupPage, IncidentGroupQuery } from '@enterpriseglue/shared/schemas/mission-control/process.js'
-import { engineBatches, listProcessInstancesDetailed } from './mission-control-service.js'
-import {
-  filterRuntimeItemsByProcessDefinitionKeys, withAuthorizedRuntimeTenantQuery,
-  type AuthorizedRuntimeResourceScope,
-} from './runtime-resource-filter.js'
+import { engineBatches } from './mission-control-service.js'
+import { scanAuthorizedInstances } from './process-overview.js'
+import type { AuthorizedRuntimeResourceScope } from './runtime-resource-filter.js'
 
 type Member = NonNullable<IncidentGroupPage['members']>[number]
 type Group = IncidentGroupPage['items'][number] & { members: Map<string, Member> }
@@ -20,30 +18,21 @@ export async function pageIncidentGroups(engineId: string, query: IncidentGroupQ
   keys?: string[] | null, scopes?: AuthorizedRuntimeResourceScope[]): Promise<IncidentGroupPage> {
   const definitions = new Map<string, Definition>()
   const matches = (value: string, filter?: string) => !filter || value.toLowerCase().includes(filter.trim().toLowerCase())
-  async function collect(key?: string, scope?: AuthorizedRuntimeResourceScope[]) {
-    const filters = { withIncidents: 'true', processDefinitionKey: key }
-    const params = key ? withAuthorizedRuntimeTenantQuery(filters, scope, key) : filters
-    await listProcessInstancesDetailed(engineId, params, async rows => {
-      const visible = await filterRuntimeItemsByProcessDefinitionKeys(engineId, rows, key ? [key] : undefined, scope)
-      for (const row of visible) {
-        if (row.state !== 'ACTIVE') continue
-        const { processDefinitionId: id, processDefinitionKey: process, version } = row
-        const tenant = typeof row.tenantId === 'string' ? row.tenantId : null
-        if (typeof id !== 'string' || !process || !version) throw new Error('Missing incident lineage')
-        if (!matches(process, query.process) || (query.version && version !== query.version)) continue
-        const def = definitions.get(id) ?? { process, version, tenant, ids: new Set<string>() }
-        if (def.tenant !== tenant || def.process !== process || def.version !== version) throw new Error('Inconsistent incident lineage')
-        def.ids.add(row.id)
-        definitions.set(id, def)
-      }
-    }, { incidentInventory: true })
-  }
-  if (!keys) await collect()
-  else for (const key of new Set(keys)) {
-    const tenants = new Set(scopes?.filter(s => s.resourceKey === key).map(s => s.runtimeTenantId))
-    if (!tenants.size) await collect(key, scopes)
-    for (const runtimeTenantId of tenants) await collect(key, [{ resourceKey: key, runtimeTenantId }])
-  }
+  await scanAuthorizedInstances(engineId, {
+    withIncidents: 'true', startedAfter: query.startedAfter, startedBefore: query.startedBefore,
+  }, keys, scopes, visible => {
+    for (const row of visible) {
+      if (row.state !== 'ACTIVE') continue
+      const { processDefinitionId: id, processDefinitionKey: process, version } = row
+      const tenant = typeof row.tenantId === 'string' ? row.tenantId : null
+      if (typeof id !== 'string' || !process || !version) throw new Error('Missing incident lineage')
+      if (!matches(process, query.process) || (query.version && version !== query.version)) continue
+      const def = definitions.get(id) ?? { process, version, tenant, ids: new Set<string>() }
+      if (def.tenant !== tenant || def.process !== process || def.version !== version) throw new Error('Inconsistent incident lineage')
+      def.ids.add(row.id)
+      definitions.set(id, def)
+    }
+  }, true)
 
   const groups = new Map<string, Group>()
   for (const [processDefinitionId, def] of definitions) {
@@ -53,7 +42,8 @@ export async function pageIncidentGroups(engineId: string, query: IncidentGroupQ
       if (!matches(activity ?? '', query.activity)) return
       const id = createHash('sha256').update(JSON.stringify([engineId, tenant, process, version, activity])).digest('hex')
       if (query.groupId && id !== query.groupId) return
-      const group: Group = groups.get(id) ?? { id, process, version, activity, affected: 0, members: new Map() }
+      const group: Group = groups.get(id) ?? { id, definitionId: processDefinitionId, process, version, activity, affected: 0, members: new Map() }
+      if (group.definitionId !== processDefinitionId) throw new Error('Ambiguous deployment for incident group')
       const member: Member = group.members.get(instance) ?? { id: instance }
       const time = Date.parse(timestamp ?? '')
       if (Number.isFinite(time)) {

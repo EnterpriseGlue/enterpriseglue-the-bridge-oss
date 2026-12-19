@@ -5,13 +5,19 @@ describe('process-instance incident contracts', () => {
   it('declares the paginated incident collection on both routes', () => {
     const document = generateOpenApi();
     for (const prefix of ['', '/t/{tenantSlug}']) {
+      const overview = document.paths[prefix + '/mission-control-api/process-overview'].get;
+      expect(overview.security.length).toBeGreaterThan(0);
+      expect(JSON.stringify(overview)).toContain('engine.runtime.process-instances.read');
+      expect(overview.responses['200'].content['application/json'].schema).toBeDefined();
+      expect(overview.parameters.map((p: { name: string }) => p.name))
+        .toEqual(expect.arrayContaining(['engineId', 'days', ...(prefix ? ['tenantSlug'] : [])]));
       const get = document.paths[prefix + '/mission-control-api/incident-groups'].get;
       expect(get.security.length).toBeGreaterThan(0);
       expect(JSON.stringify(get)).toContain('engine.runtime.process-instances.incidents.read');
       expect(get.responses['200'].content['application/json'].schema).toBeDefined();
       const names = get.parameters.map((p: { name: string }) => p.name);
       expect(names).toEqual(expect.arrayContaining(['engineId', 'firstResult', 'maxResults', 'groupId',
-        'activity', 'version', 'minAgeMinutes', 'process', 'order', ...(prefix ? ['tenantSlug'] : [])]));
+        'startedAfter', 'startedBefore', 'activity', 'version', 'minAgeMinutes', 'process', 'order', ...(prefix ? ['tenantSlug'] : [])]));
     }
   });
 

@@ -87,7 +87,27 @@ export const ProcessInstancePageSchema = z.object({
 });
 export type ProcessInstancePage = z.infer<typeof ProcessInstancePageSchema>;
 
+export const ProcessOverviewQuerySchema = z.object({
+  engineId: z.string().min(1),
+  days: z.enum(['7', '30', '90']),
+}).strict();
+export const ProcessOverviewSchema = z.object({
+  startedAfter: z.string().datetime(),
+  startedBefore: z.string().datetime(),
+  starts: z.array(z.number().int().nonnegative()).min(6).max(9),
+  active: z.number().int().nonnegative(),
+  incidents: z.number().int().nonnegative(),
+  suspended: z.number().int().nonnegative(),
+  completed: z.number().int().nonnegative(),
+  canceled: z.number().int().nonnegative(),
+  measured: z.number().int().nonnegative().max(100),
+  averageMs: z.number().nonnegative().nullable(),
+});
+export type ProcessOverview = z.infer<typeof ProcessOverviewSchema>;
+
 export const IncidentGroupQuerySchema = z.object({
+  startedAfter: z.string().datetime().optional(),
+  startedBefore: z.string().datetime().optional(),
   engineId: z.string().min(1),
   process: z.string().max(255).optional(),
   version: z.coerce.number().int().positive().optional(),
@@ -101,6 +121,7 @@ export const IncidentGroupQuerySchema = z.object({
 export type IncidentGroupQuery = z.infer<typeof IncidentGroupQuerySchema>;
 
 const IncidentGroupSchema = z.object({
+  definitionId: z.string().min(1),
   id: z.string(),
   process: z.string(),
   version: z.number().int(),

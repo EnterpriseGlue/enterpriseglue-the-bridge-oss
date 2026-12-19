@@ -23,11 +23,18 @@ export function instancesPath(engine: string, state: MetricState, range?: { star
   return withEngineContext(processesPath + '?' + params, engine)
 }
 
-export function incidentsPath(engine: string, group?: string) {
-  return withEngineContext(processesPath + '?view=incidents' + (group ? '&group=' + encodeURIComponent(group) : ''), engine)
+export function incidentsPath(engine: string, group?: string, range?: { startedAfter: string; startedBefore: string }) {
+  const params = new URLSearchParams({ view: 'incidents' })
+  if (group) params.set('group', group)
+  if (range) {
+    params.set('from', range.startedAfter)
+    params.set('to', range.startedBefore)
+    params.set('focus', 'first')
+  }
+  return withEngineContext(processesPath + '?' + params, engine)
 }
 
-// Live counts are independent of the optional period breakdown. The group
+// Live counts are independent of the period breakdown. The group
 // endpoint ranks across the full authorized inventory before slicing the page.
 export async function engineActivity(engineId: string, canReadIncidents: boolean) {
   async function count(filters: Record<string, boolean>) {
