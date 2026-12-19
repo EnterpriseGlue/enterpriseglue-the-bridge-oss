@@ -1,5 +1,6 @@
 const sansFamily = 'IBM Plex Sans'
-const bundledFamilies = new Set([sansFamily, 'IBM Plex Sans Arabic', 'IBM Plex Mono'])
+const dashboardFamily = 'IBM Plex Sans Medium'
+const bundledFamilies = new Set([sansFamily, dashboardFamily, 'IBM Plex Sans Arabic', 'IBM Plex Mono'])
 const systemFontSessionKey = 'enterpriseglue:system-font-for-visit'
 
 function fontFamily(value: string): string {
@@ -52,7 +53,11 @@ export function prepareInitialTypography(): () => void {
     const retained = new Set<string>()
     if (ready) {
       for (const face of bundled) {
-        if (face.status === 'loaded') retained.add(fontKey(face.family, face.weight, face.style, face.unicodeRange))
+        // Dashboard headings can fetch Medium on first use. Keep sign-in free
+        // of that request and honor a system-font visit on every route.
+        if (face.status === 'loaded' || fontFamily(face.family) === dashboardFamily) {
+          retained.add(fontKey(face.family, face.weight, face.style, face.unicodeRange))
+        }
       }
     } else {
       try { sessionStorage.setItem(systemFontSessionKey, '1') } catch { /* This document still uses the system font. */ }

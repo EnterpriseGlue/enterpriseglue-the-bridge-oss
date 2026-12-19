@@ -188,7 +188,7 @@ test.describe('Cloud organization selection @organization-selection @identity-li
 
     const heading = page.getByRole('heading', { name: 'Continue to EnterpriseGlue' })
     const loadedPlexWeights = () => page.evaluate(() => Array.from(document.fonts)
-      .filter((face) => face.family.replace(/["']/g, '') === 'IBM Plex Sans' && face.status === 'loaded')
+      .filter((face) => /^IBM Plex Sans( Medium)?$/.test(face.family.replace(/["']/g, '')) && face.status === 'loaded')
       .map((face) => face.weight).sort())
     const textWidth = () => heading.evaluate((node) => {
       const range = document.createRange()
@@ -240,8 +240,9 @@ test.describe('Cloud organization selection @organization-selection @identity-li
         .filter((face) => /^IBM Plex/.test(face.family.replace(/["']/g, '')))
         .map(({ weight, status }) => ({ weight, status }))
         .sort((left, right) => left.weight.localeCompare(right.weight)))
-      expect(readyFaces.map((face) => face.weight)).toEqual(['300', '400', '600'])
-      expect(readyFaces.filter((face) => face.weight !== '300').every((face) => face.status === 'loaded')).toBe(true)
+      expect(readyFaces.map((face) => face.weight)).toEqual(['300', '400', '500', '600'])
+      expect(readyFaces.find((face) => face.weight === '500')?.status).toBe('unloaded')
+      expect(readyFaces.filter((face) => ['400', '600'].includes(face.weight)).every((face) => face.status === 'loaded')).toBe(true)
     } finally {
       releaseTenancy()
     }
@@ -368,6 +369,8 @@ test.describe('Cloud organization selection @organization-selection @identity-li
       // Both requests can start while the router and both responses are pending.
       await Promise.all([statsRequest.promise, engineRequest.promise])
       expect(dashboardReads).toHaveLength(2)
+      await page.waitForFunction(() => Array.from(document.fonts).filter((face) =>
+        face.family.replace(/["']/g, '') === 'IBM Plex Sans' && face.status === 'loaded').length >= 3)
       releaseCapabilities.resolve()
       await pluginRequest.promise
       await expect(dashboard(page)).toBeVisible()
@@ -387,7 +390,13 @@ test.describe('Cloud organization selection @organization-selection @identity-li
 
       releaseInstances.resolve()
       await expect(page.getByText('1 running')).toBeVisible()
-      await expect(page.getByRole('heading', { name: 'Workspace engine' })).toBeVisible()
+      const engineHeading = page.getByRole('heading', { name: 'Workspace engine' })
+      await expect(engineHeading).toBeVisible()
+      await expect(engineHeading).toHaveCSS('font-weight', '500')
+      await expect(engineHeading).toHaveCSS('font-family', /IBM Plex Sans Medium/)
+      await page.evaluate(async () => { await document.fonts.ready })
+      expect(await page.evaluate(() => Array.from(document.fonts).some((face) =>
+        face.family.replace(/["']/g, '') === 'IBM Plex Sans Medium' && face.status === 'loaded'))).toBe(true)
       expect(dashboardReads.filter(path => path.endsWith('/api/dashboard/stats'))).toHaveLength(1)
       expect(dashboardReads.filter(path => path.endsWith('/engines-api/engines'))).toHaveLength(1)
       expect(dashboardReads.every(path => path.startsWith('/t/northwind/'))).toBe(true)
