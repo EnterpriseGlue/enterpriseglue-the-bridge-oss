@@ -10,6 +10,17 @@ import {
 } from '@enterpriseglue/shared/schemas/platform-admin/platform-settings.js';
 
 describe('platform settings runtime authorization contracts', () => {
+  it.each([
+    { connectionModes: [], authTypes: ['basic'] },
+    { connectionModes: ['direct'], authTypes: [] },
+    { connectionModes: ['direct', 'direct'], authTypes: ['basic'] },
+    { connectionModes: ['customer_sidecar'], authTypes: ['basic', 'basic'] },
+    { connectionModes: ['direct'], authTypes: ['none'] },
+    { connectionModes: ['direct'], authTypes: ['unsupported'] },
+  ])('rejects unusable engine choices %o', engineConnectionPolicy => {
+    expect(UpdatePlatformSettingsRequest.safeParse({ engineConnectionPolicy }).success).toBe(false);
+  });
+
   it('accepts EnterpriseGlue-authoritative and explicitly synchronized mirrored-backstop modes', () => {
     expect(EngineRuntimeAuthorizationModeSchema.parse('enterpriseglue_authoritative'))
       .toBe('enterpriseglue_authoritative');
@@ -119,7 +130,7 @@ describe('platform settings runtime authorization contracts', () => {
 
     expect(schemas?.AccessAuthorityMode?.enum).toEqual(['manual', 'transition_to_sso', 'sso_managed']);
     expect(schemas?.AccessGovernanceOwnershipMode?.enum).toEqual(['manual', 'config_locked', 'config_warn']);
-    expect(schemas?.EngineOnboardingMode?.enum).toEqual(['manual_allowed', 'external_only', 'hybrid']);
+    expect(schemas?.EngineOnboardingMode?.enum).toEqual(['manual_allowed', 'external_only', 'hybrid', 'self_service', 'hybrid_self_service']);
     expect(schemas?.ProjectEngineTargetPolicyMode?.enum).toEqual(['manual_allowed', 'external_only', 'hybrid']);
     expect(schemas?.PlatformSettings?.properties?.localPasswordLoginMode?.enum).toEqual(['auto', 'enabled', 'disabled']);
     expect(schemas?.PlatformSettings?.properties?.ssoProviderSelectionMode?.enum).toEqual(['auto_redirect_single', 'chooser', 'progressive']);

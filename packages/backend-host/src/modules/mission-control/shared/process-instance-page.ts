@@ -5,7 +5,7 @@ import {
   type ProcessInstanceCollectionQueryParams,
   type ProcessInstancePage,
 } from '@enterpriseglue/shared/schemas/mission-control/process.js'
-import { compareInstanceIds, isHistoryReadForbidden, listProcessInstancesDetailed } from './mission-control-service.js'
+import { compareInstanceIds, engineStartBounds, isHistoryReadForbidden, listProcessInstancesDetailed } from './mission-control-service.js'
 import {
   filterRuntimeItemsByProcessDefinitionKeys,
   MAX_RUNTIME_RESOURCE_PAGE_SIZE,
@@ -164,7 +164,7 @@ export async function pageProcessInstances(engineId: string, query: ProcessInsta
       finished: true,
       processDefinitionKey: query.processDefinitionKey, processDefinitionId: query.processDefinitionId,
       superProcessInstanceId: query.superProcessInstanceId,
-      startedAfter: engineDate(query.startedAfter), startedBefore: engineDate(query.startedBefore),
+      ...engineStartBounds(query),
     }
     const historicQuery = { ...query, active: undefined, suspended: undefined, withIncidents: undefined }
     const native = completed ? await nativeFinishedHistory(engineId, filters, canceled) : null
@@ -182,9 +182,4 @@ export async function pageProcessInstances(engineId: string, query: ProcessInsta
   }
   const offset = firstResult - skippedHistory
   return { items: await redact(candidates.slice(offset, offset + maxResults)), total }
-}
-
-function engineDate(value: string | undefined) {
-  const timestamp = Date.parse(value ?? '')
-  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString().replace(/Z$/, '+0000') : undefined
 }

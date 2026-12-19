@@ -40,6 +40,8 @@ import {
   type PermissionContext,
 } from '../services/platform-admin/permissions.js';
 import { policyService, type EvaluationContext } from '../services/platform-admin/PolicyService.js';
+import { allowsOwnEngineRegistration } from '../schemas/platform-admin/platform-settings.js';
+import { platformSettingsService } from '../services/platform-admin/PlatformSettingsService.js';
 import { Errors } from './errorHandler.js';
 import { updateBpmnEngineRequestContext } from '../services/bpmn-engine-request-context.js';
 
@@ -178,6 +180,16 @@ export interface ResolvedAuthzActionResource {
   id?: string | null;
 }
 
+// Keep this fallback action-specific. The full permission also authorizes
+// registry-wide operations. Both grants remain subject to the create policy.
+async function canRegisterOwnEngine(context: EvaluationContext): Promise<boolean> {
+  const permission = PlatformPermissions.ENGINE_CREATE_OWN;
+  if (!await permissionService.hasPermission(permission, context)) return false;
+  const settings = await platformSettingsService.get();
+  return allowsOwnEngineRegistration(settings.engineOnboardingMode, settings.engineConnectionPolicy)
+    && (await policyService.evaluateGate(permission, context)).decision !== 'deny';
+}
+
 /**
  * Evaluates a static FGA action after a trusted host has already resolved the
  * resource. It is intentionally independent of Express request parsing so
@@ -189,13 +201,19 @@ export async function evaluateResolvedAuthzAction(input: {
   userId: string;
   tenantId?: string | null;
   resource: ResolvedAuthzActionResource;
+  request?: Request;
 }): Promise<{ allowed: boolean; reason?: string }> {
   try {
     const action = assertKnownAuthzAction(input.actionId);
     if (action.resourceType !== input.resource.type) {
       return { allowed: false, reason: 'Action resource type is not allowed' };
     }
-    const context: PermissionContext = {
+    const context: EvaluationContext = {
+      ...(input.request && {
+        ipAddress: input.request.ip,
+        userAgent: input.request.headers?.['user-agent'],
+        mfaVerified: input.request.user?.mfaVerified === true,
+      }),
       userId: input.userId,
       tenantId:
         input.resource.type === 'project'
@@ -204,7 +222,8 @@ export async function evaluateResolvedAuthzAction(input: {
       resourceType: input.resource.type,
       resourceId: input.resource.id || undefined,
     };
-    if (!(await permissionService.hasPermission(action.permissionId, context))) {
+    if (!(await permissionService.hasPermission(action.permissionId, context))
+        && !(action.actionId === 'engine.inventory.create' && await canRegisterOwnEngine(context))) {
       return { allowed: false, reason: `Missing permission ${action.permissionId}` };
     }
     const policy = await policyService.evaluateGate(action.permissionId, context);
@@ -250,6 +269,7 @@ declare global {
   namespace Express {
     interface Request {
       authzAction?: AuthzActionDefinition;
+      ownEngineRegistrationOnly?: boolean;
       authzResource?: ResolvedAuthzActionResource;
       authzComposite?: ResolvedCompositeActionResource;
       authzCollection?: ResolvedAuthzCollectionResource;
@@ -923,6 +943,10 @@ export function requireAction(actionId: string, options: RequireActionOptions = 
         userAgent: req.headers?.['user-agent'],
         mfaVerified: req.user.mfaVerified === true,
       };
+      if (!allowed && action.actionId === 'engine.inventory.create' && await canRegisterOwnEngine(policyContext)) {
+        req.ownEngineRegistrationOnly = true;
+        allowed = true;
+      }
       const unownedMigrationId = (req as Request & { unownedEngineMigrationId?: string })
         .unownedEngineMigrationId;
       if (

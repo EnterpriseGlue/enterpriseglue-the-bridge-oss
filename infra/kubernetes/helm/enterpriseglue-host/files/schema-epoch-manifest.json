@@ -1,6 +1,6 @@
 {
-  "schemaVersion": "enterpriseglue-schema-epoch/v6",
-  "id": "postgres-domain-membership-v6",
+  "schemaVersion": "enterpriseglue-schema-epoch/v7",
+  "id": "postgres-engine-connection-policy-v7",
   "target": {
     "databaseType": "postgres",
     "tenancyMode": "pooled"
@@ -28,7 +28,7 @@
         "name": "EnforceExplicitPostgresContext1700000000132",
         "timestamp": 1700000000132
       },
-      "through": 1700000000136,
+      "through": 1700000000138,
       "runtimeGrant": "configured-role-release-effect-cohorts-cloud-passkeys-and-domain-membership/v1"
     }
   },
@@ -44,15 +44,15 @@
     "emptyMigrationLedger": "requires-separate-signed-recovery"
   },
   "executableMigrationInventory": {
-    "through": 1700000000136,
-    "count": 138,
-    "sha256": "96a9a64fe867eea788134b30539fe1171c119a78938e2f7d5cb2d909fdbbfd90"
+    "through": 1700000000138,
+    "count": 139,
+    "sha256": "e886ccae4abadc09333c681208044b49ea6473fb9ab3c841e038504d1481cfb5"
   },
   "executableImplementationInventory": {
     "algorithm": "sha256-source-v1",
-    "purpose": "owner-transition-1700000000131-to-1700000000136-domain-membership/v1",
-    "count": 30,
-    "sha256": "03b3948c2786ac0a8abe39f8ed8c8f86e0d8b8229c761048b2c72a53aac29b98"
+    "purpose": "owner-transition-1700000000131-to-1700000000138-engine-connection-policy/v1",
+    "count": 31,
+    "sha256": "4479bc88aefb4b5b14a295804f11a8b3908e576c8ca919508d2184f99016f6e1"
   },
   "releaseEffectInventory": {
     "version": "release-effect-inventory.enterpriseglue.io/v1",
@@ -99,6 +99,13 @@
       "through": 1700000000136,
       "count": 138,
       "sha256": "96a9a64fe867eea788134b30539fe1171c119a78938e2f7d5cb2d909fdbbfd90",
+      "postgresPolicyProfile": "explicit-context/v1"
+    },
+    {
+      "id": "engine-connection-policy",
+      "through": 1700000000138,
+      "count": 139,
+      "sha256": "e886ccae4abadc09333c681208044b49ea6473fb9ab3c841e038504d1481cfb5",
       "postgresPolicyProfile": "explicit-context/v1"
     }
   ],

@@ -40,11 +40,13 @@ import EnginesPage, {
 import type { EngineMutationForm } from '@src/features/mission-control/engines/EnginesPage';
 import { apiClient } from '@src/shared/api/client';
 import { EnginePermission } from '@src/shared/auth/permissions';
+import { engineSelectionScope } from '@src/components/EngineSelector';
+import { getManageableEngines } from '@src/features/mission-control/engines/api/engines';
 
 const authState = vi.hoisted(() => ({
   permissions: {
     userId: 'user-1',
-    platform: ['platform:engine:create'],
+    platform: ['platform:engine:create', 'platform:engine-registration:manage'],
     projects: [],
     engines: [],
     generatedAt: 1,
@@ -105,7 +107,7 @@ describe('EnginesPage', () => {
     vi.clearAllMocks();
     authState.permissions = {
       userId: 'user-1',
-      platform: ['platform:engine:create'],
+      platform: ['platform:engine:create', 'platform:engine-registration:manage'],
       projects: [],
       engines: [],
       generatedAt: 1,
@@ -143,9 +145,17 @@ describe('EnginesPage', () => {
       }];
       return [];
     });
-    renderPage();
+    // Load the scoped inventory before rendering so the details assertions
+    // don't race React Query's asynchronous notification and table rendering.
+    const path = '/t/default/engines';
+    const queryClient = createQueryClient();
+    await queryClient.fetchQuery({
+      queryKey: ['engines', 'manageable', engineSelectionScope(path)],
+      queryFn: getManageableEngines,
+    });
+    renderPage(path, queryClient);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Operaton' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Operaton' }));
     await screen.findByText('Engine details');
 
     const tenancyLabels = [
@@ -179,13 +189,15 @@ describe('EnginesPage', () => {
     expect(matchesEngineMetadataFilter({ labels: { country: 'NL' } }, options[0].id)).toBe(false);
   });
 
-  function renderPage(path = '/t/default/engines') {
-    const queryClient = new QueryClient({
+  function createQueryClient() {
+    return new QueryClient({
       defaultOptions: {
         queries: { retry: false },
       },
     });
+  }
 
+  function renderPage(path = '/t/default/engines', queryClient = createQueryClient()) {
     return render(
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={[path]}>
@@ -220,6 +232,16 @@ describe('EnginesPage', () => {
     );
   });
 
+  it('opens dedicated registration for a new user without shared topology controls', async () => {
+    authState.permissions.platform = ['platform:engine:create-own'];
+    authState.permissions.platformActionAvailability = { allowedActions: ['engine.inventory.create'], restrictions: {} };
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /add your first engine/i }));
+    expect(await screen.findByText(/You will own this engine in the current workspace/)).toBeVisible();
+    expect(screen.queryByText('Who will use this engine?')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Endpoint URL (required)')).toBeEnabled();
+  });
+
   it('explains required, optional, and conditional engine settings in plain language', async () => {
     renderPage();
 
@@ -240,6 +262,45 @@ describe('EnginesPage', () => {
     expect(screen.getByLabelText('Password (conditional)')).toBeInTheDocument();
     expect(screen.getAllByText('Required').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Optional').length).toBeGreaterThan(0);
+  });
+
+  it('presents a single route and authentication method as fixed values and submits them', async () => {
+    vi.mocked(apiClient.get).mockImplementation(async (url: string) =>
+      url === '/api/auth/platform-settings'
+        ? { engineConnectionPolicy: { connectionModes: ['customer_sidecar'], authTypes: ['bearer'] }, defaultGatewayBaseUrl: 'https://gateway.example.test' }
+        : []);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /add your first engine/i }));
+    expect(await screen.findByLabelText('Engine path (required)')).toBeVisible();
+    expect(screen.getByText('Connect through a customer gateway or sidecar').tagName).toBe('DD');
+    expect(screen.getByText('Bearer token').tagName).toBe('DD');
+    expect(screen.queryByRole('button', { name: 'Enter full URL' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Username (conditional)')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Engine name (required)'), { target: { value: 'Orders' } });
+    fireEvent.change(screen.getByLabelText('Engine path (required)'), { target: { value: '/orders' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/engines-api/engines', expect.objectContaining({
+      connectionMode: 'customer_sidecar', authType: 'bearer', gatewayPath: '/orders',
+    }), expect.anything()));
+  });
+
+  it('filters authentication independently and shows only choices valid for the selected route', async () => {
+    vi.mocked(apiClient.get).mockImplementation(async (url: string) => url === '/api/auth/platform-settings'
+      ? { engineConnectionPolicy: { connectionModes: ['direct', 'customer_sidecar'], authTypes: ['bearer', 'none'] },
+          credentiallessCustomerSidecarsEnabled: true }
+      : []);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /add your first engine/i }));
+    expect(screen.getByText('Bearer token').tagName).toBe('DD');
+    fireEvent.click(screen.getByText('Connect directly to the engine').closest('button')!);
+    fireEvent.click(await screen.findByText('Connect through a customer gateway or sidecar'));
+    fireEvent.click(screen.getByText('Bearer token').closest('button')!);
+    expect(screen.queryByText('Username and password')).not.toBeInTheDocument();
+    expect(screen.queryByText('OAuth 2.0 client credentials')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByText('No EnterpriseGlue-managed credentials'));
+    fireEvent.click(screen.getByText('Connect through a customer gateway or sidecar').closest('button')!);
+    fireEvent.click(await screen.findByText('Connect directly to the engine'));
+    expect(screen.getByText('Bearer token').tagName).toBe('DD');
   });
 
   it('shows the configured example as a hint and previews the actual gateway path', async () => {
@@ -345,7 +406,7 @@ describe('EnginesPage', () => {
     expect(screen.queryByRole('button', { name: /add your first engine/i })).not.toBeInTheDocument();
   });
 
-  it('disables manual engine creation when the platform create action is denied', async () => {
+  it('hides manual engine creation when the platform create action is denied', async () => {
     authState.permissions = {
       userId: 'user-1',
       platform: [],
@@ -361,7 +422,8 @@ describe('EnginesPage', () => {
 
     renderPage();
 
-    expect(await screen.findByRole('button', { name: /add your first engine/i })).toBeDisabled();
+    expect(await screen.findByText('There are no engines available to you.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /add your first engine/i })).not.toBeInTheDocument();
   });
 
   it('opens read-only registration details for visible engines without edit permission', async () => {

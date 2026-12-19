@@ -569,7 +569,7 @@ async function verifySchemaEpochPolicy(
   }
 }
 
-/** Execute the signed 0131 through 0135 transition without bootstrap or baseline
+/** Execute the signed 0131 through 0138 transition without bootstrap or baseline
  * paths. Only the 0135 data repair leases owner access to the two group tables;
  * every stage's exact ledger and policy are verified before the next stage. */
 async function runBoundedSchemaEpochOwnerMigration(
@@ -646,8 +646,8 @@ async function runBoundedSchemaEpochOwnerMigration(
   const verifiedRunner = dataSource.createQueryRunner();
   try {
     const accepted = await verifyExecutedSchemaEpoch(dataSource, verifiedRunner, manifest);
-    if (accepted.id !== 'domain-membership') {
-      throw new Error('Signed owner transition did not reach the exact 0136 domain membership ledger');
+    if (accepted.id !== 'engine-connection-policy') {
+      throw new Error('Signed owner transition did not reach the exact 0138 engine connection policy ledger');
     }
     const cohortMetadata = dataSource.getMetadata('ReleaseEffectCohort');
     await assertReleaseEffectCohortTableShape(
@@ -803,6 +803,9 @@ async function runMigrationsForInvocation(
             // entity model. Historical migrations are already represented in
             // that schema and must be recorded without replaying legacy-only
             // transformations against it.
+            // Only an empty schema is proof of a new installation. Repair, recovery
+            // and ordinary seeding must retain the legacy permission gate.
+            await insertInitialSettings(dataSource, 'self_service', Date.now());
             await recordFreshMigrationBaseline(dataSource, queryRunner, dbType);
             initializedFreshSchema = true;
             console.log('  ✅ Fresh current schema recorded at the latest migration baseline');
@@ -939,6 +942,23 @@ export async function runSchemaEpochPreflight() {
  * Seed initial data required for the application
  * Uses TypeORM upsert for database-agnostic seeding
  */
+// Spanner does not apply DDL defaults. Its INSERT builder also inlines missing
+// string defaults as SQL expressions. Bind the entity defaults as values.
+async function insertInitialSettings(dataSource: DataSource, mode: 'self_service' | 'manual_allowed', now: number) {
+  const defaults: Record<string, string | number | boolean> = {};
+  if (adapter.getDatabaseType() === 'spanner') {
+    for (const column of dataSource.getMetadata(PlatformSettings).columns) {
+      const value = column.default;
+      if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+        defaults[column.propertyName] = value;
+      }
+    }
+  }
+  await dataSource.getRepository(PlatformSettings).insert({
+    ...defaults, id: 'default', engineOnboardingMode: mode, updatedAt: now,
+  });
+}
+
 export async function seedInitialData() {
   console.log('🌱 Seeding initial data...');
   const { authzGroupService } = await import('../services/platform-admin/AuthzGroupService.js');
@@ -965,7 +985,7 @@ export async function seedInitialData() {
     const platformSettingsRepo = dataSource.getRepository(PlatformSettings);
     const existing = await platformSettingsRepo.findOne({ where: { id: 'default' } });
     if (!existing) {
-      await platformSettingsRepo.insert({ id: 'default', updatedAt: now });
+      await insertInitialSettings(dataSource, 'manual_allowed', now);
     }
     console.log('  ✅ platform_settings seeded');
   } catch (error: any) {

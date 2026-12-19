@@ -12,6 +12,7 @@ import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities
 import { PlatformSettings } from '@enterpriseglue/shared/infrastructure/persistence/entities/PlatformSettings.js';
 import {
   derivePlatformGovernanceBehavior,
+  ALL_ENGINE_CONNECTIONS,
   PublicPlatformBrandingSchema,
   PublicPlatformSettingsSchema,
 } from '@enterpriseglue/shared/schemas/platform-admin/platform-settings.js';
@@ -227,6 +228,7 @@ router.get('/api/auth/platform-settings', apiLimiter, requireAuth, async (req, r
           projectAccessAuthority: 'manual',
           accessGovernanceOwnershipMode: 'manual',
         }),
+        engineConnectionPolicy: ALL_ENGINE_CONNECTIONS,
         credentiallessCustomerSidecarsEnabled: false,
         ssoAllEnginesAssignmentMappingsEnabled: true,
         ssoEngineOwnerAssignmentMappingsEnabled: false,
@@ -258,7 +260,7 @@ router.get('/api/auth/platform-settings', apiLimiter, requireAuth, async (req, r
 
     const canReadGateway = config.tenancyMode !== 'pooled' && engineOnboardingMode !== 'external_only'
       && (await evaluateResolvedAuthzAction({
-        actionId: 'engine.inventory.create',
+        actionId: 'platform.external-engine-systems.manage', request: req,
         userId: req.user!.userId,
         tenantId: req.tenant?.tenantId,
         resource: { type: 'platform', id: null },
@@ -284,6 +286,7 @@ router.get('/api/auth/platform-settings', apiLimiter, requireAuth, async (req, r
         projectAccessAuthority,
         accessGovernanceOwnershipMode,
       }),
+      engineConnectionPolicy: settings.engineConnectionPolicy ?? ALL_ENGINE_CONNECTIONS,
       credentiallessCustomerSidecarsEnabled: settings.credentiallessCustomerSidecarsEnabled ?? false,
       ssoAllEnginesAssignmentMappingsEnabled: settings.ssoAllEnginesAssignmentMappingsEnabled ?? true,
       ssoEngineOwnerAssignmentMappingsEnabled: settings.ssoEngineOwnerAssignmentMappingsEnabled ?? false,

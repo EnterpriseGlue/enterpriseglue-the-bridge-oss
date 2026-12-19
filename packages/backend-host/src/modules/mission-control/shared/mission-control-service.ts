@@ -31,6 +31,15 @@ function getProcessStartTimeRange({ startedAfter, startedBefore }: ProcessStartT
   return { after: isNaN(after) ? -Infinity : after, before: isNaN(before) ? Infinity : before }
 }
 
+// Engine history uses strict bounds. Both native counts and scanned pages
+// must include the two instants displayed in the overview and its drill-downs.
+export function engineStartBounds(filter: ProcessStartTimeFilter) {
+  const range = getProcessStartTimeRange(filter)
+  const format = (ms: number) => Number.isFinite(ms) && Math.abs(ms) <= 8.64e15
+    ? new Date(ms).toISOString().replace(/Z$/, '+0000') : undefined
+  return range ? { startedAfter: format(range.after - 1), startedBefore: format(range.before + 1) } : {}
+}
+
 function startsWithinRange(startTime: string | null | undefined, { after, before }: ProcessStartTimeRange) {
   const timestamp = Date.parse(startTime ?? '')
   return timestamp >= after && timestamp <= before
@@ -389,7 +398,7 @@ type InstanceBatch = (rows: ProcessInstance[]) => Promise<void>
 
 // The legacy array response uses the caller's single engine request. For a merged
 // page, advance each source by its raw row count, even if every row is filtered out.
-async function* engineBatches(engineId: string, path: string, params: EngineQuery, scan: boolean, sortBy = 'instanceId') {
+export async function* engineBatches(engineId: string, path: string, params: EngineQuery, scan: boolean, sortBy = 'instanceId') {
   if (!scan) {
     const rows = await camundaGet<any[]>(engineId, path, params)
     for (let i = 0; i < rows.length; i += MAX_RUNTIME_RESOURCE_PAGE_SIZE) {
@@ -422,7 +431,7 @@ export function isHistoryReadForbidden(error: unknown) {
 }
 
 export async function listProcessInstancesDetailed(engineId: string, query: any, onBatch?: InstanceBatch,
-  sources: { finishedHistory?: AsyncIterable<any[]>; liveHistory?: any[] } = {}) {
+  sources: { finishedHistory?: AsyncIterable<any[]>; liveHistory?: any[]; incidentInventory?: boolean } = {}) {
   const {
     processDefinitionKey,
     processDefinitionId,
@@ -534,6 +543,7 @@ export async function listProcessInstancesDetailed(engineId: string, query: any,
         const definition = await definitionIdentity(r.definitionId, processDefinitionKey, r.tenantId)
         rows.push({
           id: r.id, processDefinitionKey: definition.key, version: definition.version,
+          ...(sources.incidentInventory && { processDefinitionId: r.definitionId }),
           ...(definition.name ? { processDefinitionName: definition.name } : {}),
           businessKey: r.businessKey, superProcessInstanceId: r.superProcessInstanceId || null,
           rootProcessInstanceId: r.rootProcessInstanceId || null, startTime: null, endTime: null,
@@ -541,12 +551,17 @@ export async function listProcessInstancesDetailed(engineId: string, query: any,
         })
       }
       if (!rows.length) continue
+      // A withIncident inventory already establishes membership and doesn't need history.
+      if (sources.incidentInventory && params.withIncident && !range) {
+        await emit(rows)
+        continue
+      }
       const ids = rows.map(row => row.id).join(',')
       // Both Camunda collection endpoints accept processInstanceIds. Querying
       // instances withIncident also bounds the result to one record per instance.
       const lookup = { processInstanceIds: ids, tenantIdIn, withoutTenantId, maxResults: rows.length }
       const [incidents, history] = await Promise.all([
-        camundaGet<any[]>(engineId, '/process-instance', { ...lookup, withIncident: true }),
+        params.withIncident ? Promise.resolve(rows) : camundaGet<any[]>(engineId, '/process-instance', { ...lookup, withIncident: true }),
         sources.liveHistory ? Promise.resolve(sources.liveHistory) : camundaGet<any[]>(engineId, '/history/process-instance', lookup).catch(error => {
           if (isHistoryReadForbidden(error)) return []
           throw error
@@ -567,7 +582,7 @@ export async function listProcessInstancesDetailed(engineId: string, query: any,
           if (row.hasIncident) return incidentNodeIds.has(row.id)
           return row.state === 'SUSPENDED' ? wantSuspended : wantActive
         }
-        return wantIncidents || !row.hasIncident
+        return wantIncidents || (!distinct && params.suspended) || !row.hasIncident
       }))
     }
   }
@@ -595,6 +610,7 @@ export async function listProcessInstancesDetailed(engineId: string, query: any,
       withoutTenantId,
       maxResults,
     }
+    Object.assign(histParams, engineStartBounds({ startedAfter, startedBefore }))
     if (processDefinitionKey) histParams.processDefinitionKey = processDefinitionKey
     if (processDefinitionId) histParams.processDefinitionId = processDefinitionId
     if (superProcessInstanceId) histParams.superProcessInstanceId = superProcessInstanceId

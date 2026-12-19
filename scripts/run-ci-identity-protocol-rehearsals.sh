@@ -315,17 +315,18 @@ fi
 
 # Onboard both users before enabling SSO, while password invitations are
 # available. Each provider configuration must reuse the original account ID.
-prepare_password_user() {
-  NODE_EXTRA_CA_CERTS="$tls_dir/ca.crt" node test/fixtures/identity/prepare-password-user.mjs "$env_file" "$1"
-}
-oidc_user_id="$(prepare_password_user oidc-operator)"
-entra_user_id="$(prepare_password_user entra-operator)"
+fixture_ids="$(NODE_EXTRA_CA_CERTS="$tls_dir/ca.crt" node test/fixtures/identity/prepare-password-user.mjs "$env_file")"
+read -r oidc_user_id entra_user_id manual_engine_id manual_assignment_id <<< "$fixture_ids"
+: "${oidc_user_id:?}" "${entra_user_id:?}" "${manual_engine_id:?}" "${manual_assignment_id:?}"
+echo '[identity-protocol-rehearsal] Verified local password login and manual engine access before enabling SSO.'
 
 echo '[identity-protocol-rehearsal] Running OIDC provider, configuration, mapping, and browser authorization rehearsal.'
 env "${common_env[@]}" LOCAL_OIDC_PASSWORD_USER_ID="$oidc_user_id" pnpm run test:oidc:local-rehearsal 2>&1 | tee "$artifact_dir/oidc-rehearsal.log"
 
 echo '[identity-protocol-rehearsal] Running Entra-compatible OIDC provider/mapping/browser authorization rehearsal.'
-env "${common_env[@]}" LOCAL_OIDC_PASSWORD_USER_ID="$entra_user_id" pnpm run test:entra:local-rehearsal 2>&1 | tee "$artifact_dir/entra-oidc-rehearsal.log"
+env "${common_env[@]}" LOCAL_OIDC_PASSWORD_USER_ID="$entra_user_id" \
+  LOCAL_OIDC_MANUAL_ENGINE_ID="$manual_engine_id" LOCAL_OIDC_MANUAL_ASSIGNMENT_ID="$manual_assignment_id" \
+  pnpm run test:entra:local-rehearsal 2>&1 | tee "$artifact_dir/entra-oidc-rehearsal.log"
 
 run_compose exec -T backend node --input-type=module -e 'const r=await fetch("http://127.0.0.1:28090/stats");const s=await r.json();if(s.connects<6)throw new Error("OIDC browser journeys did not use CONNECT");console.log("Verified OIDC browser traffic through CONNECT:",s.connects);'
 

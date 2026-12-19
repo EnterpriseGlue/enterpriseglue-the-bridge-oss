@@ -14,6 +14,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BreadcrumbBar } from '../../shared/components/BreadcrumbBar'
 import { TableSearchBar } from '../../../shared/components/ui/TableSearchBar'
 import { SplitPane, Pane } from 'react-split-pane'
+import { useLinkedProcessFilters } from '../shared/processFilterLink'
 import { useProcessesFilterStore, useProcessStatusSummary } from '../shared/stores/processesFilterStore'
 import { DiagramStatus, type StatusCounts } from '../../shared/components/viewer/DiagramStatus'
 import { processStatuses, statusAppearance } from '../../shared/components/viewer/ProcessStatus'
@@ -224,6 +225,7 @@ export default function ProcessesOverviewPage() {
   const queryClient = useQueryClient()
   const { alertState, showAlert, closeAlert } = useAlert()
   const selectedEngineId = useSelectedEngine()
+  const filterLinkPending = useLinkedProcessFilters(selectedEngineId)
 
   const withSelectedEngine = React.useCallback(
     (path: string) => withEngineContext(path, selectedEngineId),
@@ -270,6 +272,7 @@ export default function ProcessesOverviewPage() {
     dateTo,
     timeFrom,
     timeTo,
+    startWindow,
   } = useProcessesFilterStore()
 
   // Derived boolean flags from selectedStates
@@ -381,6 +384,7 @@ export default function ProcessesOverviewPage() {
     dateTo,
     timeFrom,
     timeTo,
+    startWindow,
     varName,
     varType,
     varOp,
@@ -392,7 +396,7 @@ export default function ProcessesOverviewPage() {
     // Navigation snapshots intentionally omit that lineage.
     processDefinitionsEnabled: true,
     processInstancesEnabled: true,
-    definitionLinkPending,
+    definitionLinkPending: definitionLinkPending || filterLinkPending,
   })
 
   const { page, setPage, total } = processesData
@@ -495,6 +499,21 @@ export default function ProcessesOverviewPage() {
   // Viewer API for managing BPMN diagram
   const [viewerApi, setViewerApi] = React.useState<any>(null)
 
+  // The viewer caches its canvas width. Keep a linked node on screen if
+  // the sidebar collapses or the device rotates after the model has loaded.
+  React.useEffect(() => {
+    const container = viewerApi?.getContainerRef?.().current
+    if (!container || !flowNode || typeof ResizeObserver === 'undefined') return
+    let width = container.clientWidth
+    const resize = new ResizeObserver(() => {
+      if (!container.clientWidth || width === container.clientWidth) return
+      width = container.clientWidth
+      viewerApi.fitViewport()
+    })
+    resize.observe(container)
+    return () => resize.disconnect()
+  }, [viewerApi, flowNode])
+
   // Flow nodes extracted from the diagram for the filter dropdown
   const [diagramFlowNodes, setDiagramFlowNodes] = React.useState<Array<{ id: string; name: string; type: string; x: number }>>([])
 
@@ -554,9 +573,19 @@ export default function ProcessesOverviewPage() {
 
   const [revision, imported] = React.useReducer(n => n + 1, 0)
   const handleDiagramReset = React.useCallback(() => {
+    // At phone widths leave room for the original viewer controls. The canvas
+    // uses screen coordinates for zoom and diagram coordinates for its viewbox.
+    const container = viewerApi?.getContainerRef?.().current
+    if (flowNode && container?.clientWidth && container.clientWidth < 480) {
+      const { canvas } = viewerApi.getInternals()
+      canvas.zoom('fit-viewport', 'auto')
+      canvas.zoom(canvas.zoom() * 0.78)
+    }
+    // Import replaces the SVG even when the linked activity hasn't changed.
+    if (flowNode) viewerApi?.selectElement(flowNode)
     imported()
     extractFlowNodes()
-  }, [extractFlowNodes])
+  }, [extractFlowNodes, viewerApi, flowNode])
 
   const counts = countsByStateQ.isPlaceholderData || countsByStateQ.isError ? undefined : countsByStateQ.data
   const badges = React.useMemo(() => {

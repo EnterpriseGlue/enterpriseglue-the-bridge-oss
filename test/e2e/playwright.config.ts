@@ -10,6 +10,9 @@ if (requestedBrowsers.some((name) => !supportedBrowsers.has(name))) {
 
 export default defineConfig({
   testDir: './',
+  // Browser fixtures and the native adapter suites both import the compiled
+  // shared package during discovery. Let Node load its ESM exports directly.
+  build: { external: ['**/packages/shared/dist/**'] },
   // Keep Playwright's automatic cleanup inside its own directory so retained
   // release evidence from earlier lanes is never removed at test startup.
   outputDir: process.env.PLAYWRIGHT_OUTPUT_DIR || '../results/playwright',

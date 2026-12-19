@@ -69,6 +69,7 @@ describe('PlatformSettingsService', () => {
       manualProjectEngineTargetMutationsAllowed: true,
       governanceSettingsMutations: 'allowed',
     });
+    expect(settings.engineConnectionPolicy).toEqual({ connectionModes: ['direct', 'customer_sidecar'], authTypes: ['basic', 'bearer', 'oauth2-client-credentials', 'none'] });
     expect(settings.credentiallessCustomerSidecarsEnabled).toBe(false);
     expect(settings.localPasswordLoginMode).toBe('auto');
     expect(settings.ssoProviderSelectionMode).toBe('auto_redirect_single');

@@ -78,6 +78,23 @@ describe('frontend permission helpers', () => {
     expect(hasEnginesUiAccess(baseSnapshot, baseUser)).toBe(false);
   });
 
+  it('uses the server decision for own-engine creation without requiring broader registry access', () => {
+    const own = { ...baseSnapshot, platform: ['platform:engine:create-own'] };
+    expect(hasEnginesUiAccess(own)).toBe(false);
+    expect(hasEnginesUiAccess({ ...own, platformActionAvailability: {
+      allowedActions: ['engine.inventory.create'], restrictions: {},
+    } })).toBe(true);
+    const restricted = { ...own, platformActionAvailability: {
+      allowedActions: [], restrictions: {
+        'engine.inventory.create': { reasonCode: 'engine_create_permission_required', reason: 'Ask your administrator', managementSource: 'platform_policy' as const },
+      },
+    } };
+    expect(hasEnginesUiAccess(restricted)).toBe(false);
+    expect(hasEnginesUiAccess({ ...restricted, engines: [
+      { resourceId: 'mine', permissions: [EnginePermission.ENGINE_EDIT], runtimePermissions: [] },
+    ] })).toBe(true);
+  });
+
   it('maps Mission Control UI and section access to runtime engine permissions', () => {
     const processViewer = {
       ...baseSnapshot,

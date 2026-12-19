@@ -161,7 +161,8 @@ const {
   ProcessInstanceSchema: MissionControlProcessInstanceSchema,
   ProcessInstanceVariablesModifyRequestSchema,
   ProcessInstanceCollectionQueryParamsSchema,
-  ProcessInstancePageSchema,
+  ProcessInstancePageSchema, IncidentGroupQuerySchema, IncidentGroupPageSchema,
+  ProcessOverviewQuerySchema, ProcessOverviewSchema,
   ProcessInstanceRetryRequestSchema,
   ProcessInstanceDetailSchema: MissionControlProcessInstanceDetailSchema,
   ProcessInstanceIncidentListSchema,
@@ -1181,6 +1182,26 @@ function registerProcessInstanceRead(config: Parameters<typeof registry.register
   }
 }
 
+registerProcessInstanceRead({
+  method: 'get',
+  path: '/mission-control-api/process-overview',
+  ...authzExtension('engine.runtime.process-instances.read', 'GET', '/mission-control-api/process-overview'),
+  request: { query: ProcessOverviewQuerySchema },
+  responses: {
+    200: { description: 'Authorized starts in consecutive 1, 5 or 10-day buckets, current states and duration from the latest 100 completed starts.', content: { 'application/json': { schema: ProcessOverviewSchema } } },
+  },
+});
+
+registerProcessInstanceRead({
+  method: 'get',
+  path: '/mission-control-api/incident-groups',
+  ...authzExtension('engine.runtime.process-instances.incidents.read', 'GET', '/mission-control-api/incident-groups'),
+  request: { query: IncidentGroupQuerySchema },
+  responses: {
+    200: { description: 'Active incidents grouped by runtime tenant, process, version and activity. With groupId, pages the affected instances within that group.', content: { 'application/json': { schema: IncidentGroupPageSchema } } },
+  },
+});
+
 // GET /mission-control-api/process-instances and its mounted tenant alias.
 registerProcessInstanceRead({
   method: 'get',
@@ -1880,6 +1901,7 @@ const ExternalProjectEngineTargetDecommissionRequestSchema = z.object({
 
 const customerSidecarRegistrationDescription = [
   'Register an engine directly or through a customer-owned sidecar.',
+  'The platform engineConnectionPolicy lists allowed connectionModes and authTypes. Omitted values default to direct and basic. A prohibited route or authentication method returns 403.',
   'When `connectionMode` is `customer_sidecar`, `baseUrl` is the sidecar endpoint and the configured authentication applies only to the EnterpriseGlue-to-sidecar hop.',
   'The sidecar owns the downstream engine credential or peer token. Do not send that material to EnterpriseGlue. Credentialless sidecars require the platform policy to allow them.',
   'See the Customer Sidecar Backstop Adapter API for the bounded native-authorization contract.',
@@ -1917,7 +1939,7 @@ registry.registerPath({
   method: 'post',
   path: '/engines-api/engines',
   summary: 'Register an engine or customer sidecar',
-  description: `${customerSidecarRegistrationDescription} This is the manual inventory channel and is disabled when engineOnboardingMode is external_only. It does not grant engine membership or change engineAccessAuthority.`,
+  description: `${customerSidecarRegistrationDescription} This is the manual inventory channel and is disabled when engineOnboardingMode is external_only. The authenticated caller becomes the owner. Registration does not grant engine membership to anyone else or change engineAccessAuthority. In self_service and hybrid_self_service modes, platform:engine:create-own permits dedicated direct registration in the request workspace without external IDs, labels or secret references. manual_allowed and hybrid require platform:engine:create. Manual gateway targets also require platform:engine-registration:manage approval.`,
   ...authzExtension('engine.inventory.create', 'POST', '/engines-api/engines'),
   request: {
     body: {
@@ -2773,6 +2795,7 @@ const {
   PlatformBrandingSchema,
   PublicPlatformBrandingSchema,
   UpdatePlatformBrandingRequestSchema,
+  EngineConnectionPolicySchema,
   EngineOnboardingModeSchema,
   EngineRuntimeAuthorizationModeSchema,
   UnsupportedEngineRuntimeAuthorizationModeErrorSchema,
@@ -2972,6 +2995,7 @@ registry.register('AccessAuthorityMode', AccessAuthorityModeSchema);
 registry.register('AccessGovernanceOwnershipMode', AccessGovernanceOwnershipModeSchema);
 registry.register('PlatformGovernanceBehavior', PlatformGovernanceBehaviorSchema);
 registry.register('EngineRuntimeAuthorizationMode', EngineRuntimeAuthorizationModeSchema);
+registry.register('EngineConnectionPolicy', EngineConnectionPolicySchema);
 registry.register('EngineOnboardingMode', EngineOnboardingModeSchema);
 registry.register('ProjectEngineTargetPolicyMode', ProjectEngineTargetPolicyModeSchema);
 registry.register('UnsupportedEngineRuntimeAuthorizationModeError', UnsupportedEngineRuntimeAuthorizationModeErrorSchema);

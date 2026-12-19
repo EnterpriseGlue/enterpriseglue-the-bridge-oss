@@ -1,12 +1,13 @@
 import { z } from 'zod';
+import { ENGINE_AUTH_TYPES, ENGINE_CONNECTION_MODES } from './engine-connection-policy.js';
 import { GatewayBaseUrlSchema, GatewayEnginePathSchema } from './engine-gateway.js';
 import { toTimestamp, nullToUndefined } from '@enterpriseglue/shared/utils/schema-helpers.js';
 
 export const EngineTypeSchema = z.enum(['ion', 'operaton', 'camunda7']);
 export type EngineType = z.infer<typeof EngineTypeSchema>;
-export const EngineAuthTypeSchema = z.enum(['none', 'basic', 'bearer', 'oauth2-client-credentials']);
+export const EngineAuthTypeSchema = z.enum(ENGINE_AUTH_TYPES);
 export type EngineAuthType = z.infer<typeof EngineAuthTypeSchema>;
-export const EngineConnectionModeSchema = z.enum(['direct', 'customer_sidecar']);
+export const EngineConnectionModeSchema = z.enum(ENGINE_CONNECTION_MODES);
 export type EngineConnectionMode = z.infer<typeof EngineConnectionModeSchema>;
 export const EngineCapabilityStatusSchema = z.enum(['unknown', 'in_sync', 'mismatch']);
 export type EngineCapabilityStatus = z.infer<typeof EngineCapabilityStatusSchema>;

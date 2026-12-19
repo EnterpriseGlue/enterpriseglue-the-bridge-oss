@@ -1,4 +1,5 @@
 import { normalizeEngineGatewaySettings, readEngineGatewaySettings } from './EngineGatewaySettingsService.js';
+import { ALL_ENGINE_CONNECTIONS, engineConnectionAllowed, needsCredentiallessSidecar } from '../../schemas/platform-admin/platform-settings.js';
 import { config } from '../../config/index.js';
 import { bundleProviderConfiguration, providerConfigurationChanged, resolveProviderConfiguration } from './identity-provider-policy.js';
 import { ssoConnectionService } from './SsoConnectionService.js';
@@ -35,7 +36,7 @@ import { ExternalEngineSystem } from '@enterpriseglue/shared/infrastructure/pers
 import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
 import { AuthzGroupMembership } from '@enterpriseglue/shared/infrastructure/persistence/entities/AuthzGroupMembership.js';
 import { canonicalRoleAssignmentKey } from '@enterpriseglue/shared/authz/role-assignment-identity.js';
-import { configBundlePreviewService, type ConfigBundlePolicyContext, type ConfigBundlePreviewInput } from './ConfigBundlePreviewService.js';
+import { configBundlePreviewService, hasExplicitEngineRegistrationPolicy, type ConfigBundlePolicyContext, type ConfigBundlePreviewInput } from './ConfigBundlePreviewService.js';
 import { matchRuntimeResourceSetSelector, type RuntimeResourceSetSelector } from './RuntimeResourceInventoryService.js';
 import { EnginePermissions, SystemRoleDefinitions } from './permissions.js';
 import { identityEntitlementMappingService } from './IdentityEntitlementMappingService.js';
@@ -380,7 +381,7 @@ class ConfigBundleDiffService {
       dataSource.getRepository(RuntimeResource).find(),
       dataSource.getRepository(Project).find(),
       dataSource.getRepository(AuthzGroupMembership).find(),
-      explicitGovernanceSettings || explicitLoginPolicy || explicitPlatformSettings
+      explicitGovernanceSettings || explicitLoginPolicy || explicitPlatformSettings || compilation.files['./engines.json']
         ? dataSource.getRepository(PlatformSettings).findOneBy({ id: 'default' })
         : Promise.resolve(null),
       explicitPlatformSettings
@@ -502,7 +503,7 @@ class ConfigBundleDiffService {
       && !platformSettings!.accessGovernanceSourceRef
       && platformSettings!.engineAccessAuthority === 'manual'
       && platformSettings!.projectAccessAuthority === 'manual'
-      && platformSettings!.engineOnboardingMode === 'manual_allowed'
+      && ['manual_allowed', 'self_service'].includes(platformSettings!.engineOnboardingMode)
       && platformSettings!.projectEngineTargetMode === 'manual_allowed'
       && platformSettings!.engineRuntimeAuthorizationMode === 'enterpriseglue_authoritative';
     if (explicitGovernanceSettings && !platformSettings) {
@@ -523,7 +524,7 @@ class ConfigBundleDiffService {
     } else if (explicitGovernanceSettings && (
       platformSettings!.engineAccessAuthority !== desiredSettings.engineAccessAuthority
       || platformSettings!.projectAccessAuthority !== desiredSettings.projectAccessAuthority
-      || platformSettings!.engineOnboardingMode !== desiredSettings.engineOnboardingMode
+      || (hasExplicitEngineRegistrationPolicy(input.bundle) && platformSettings!.engineOnboardingMode !== desiredSettings.engineOnboardingMode)
       || platformSettings!.projectEngineTargetMode !== desiredSettings.projectEngineTargetMode
       || platformSettings!.engineRuntimeAuthorizationMode !== desiredSettings.engineRuntimeAuthorizationMode
       || platformSettings!.accessGovernanceSourceRef !== sourceRef
@@ -675,6 +676,7 @@ class ConfigBundleDiffService {
           desired: { ...deployment, ...gateway },
           current: {
             defaultDeployRoles: (() => { try { return JSON.parse(platformSettings?.defaultDeployRoles || '[]'); } catch { return []; } })(),
+            ...(deployment.engineConnectionPolicy !== undefined ? { engineConnectionPolicy: platformSettings?.engineConnectionPolicy ?? ALL_ENGINE_CONNECTIONS } : {}),
             credentiallessCustomerSidecarsEnabled: platformSettings?.credentiallessCustomerSidecarsEnabled ?? false,
             ...(gateway.defaultGatewayBaseUrl !== undefined ? { defaultGatewayBaseUrl: currentGateway?.defaultGatewayBaseUrl ?? null } : {}),
             ...(gateway.exampleGatewayEnginePath !== undefined ? { exampleGatewayEnginePath: currentGateway?.exampleGatewayEnginePath ?? null } : {}),
@@ -744,6 +746,7 @@ class ConfigBundleDiffService {
           git_sync: { pushEnabled: true, pullEnabled: false, bothEnabled: false, projectTokenSharingEnabled: false },
           deployment: {
             defaultDeployRoles: ['owner', 'delegate', 'operator'],
+            ...(section.section === 'deployment' && 'engineConnectionPolicy' in (section.current as object) ? { engineConnectionPolicy: ALL_ENGINE_CONNECTIONS } : {}),
             credentiallessCustomerSidecarsEnabled: false,
             ...(section.section === 'deployment' && 'defaultGatewayBaseUrl' in (section.current as object) ? { defaultGatewayBaseUrl: null } : {}),
             ...(section.section === 'deployment' && 'exampleGatewayEnginePath' in (section.current as object) ? { exampleGatewayEnginePath: null } : {}),
@@ -791,6 +794,12 @@ class ConfigBundleDiffService {
       }
     }
 
+    const connectionPolicy = desiredPlatformSettings?.deployment?.engineConnectionPolicy ?? platformSettings?.engineConnectionPolicy;
+    if (desiredPlatformSettings?.deployment && needsCredentiallessSidecar(connectionPolicy)
+        && !desiredPlatformSettings.deployment.credentiallessCustomerSidecarsEnabled) {
+      changes.push({ objectType: 'platform_settings', key: 'deployment', operation: 'conflict',
+        reason: 'No credentials as the only authentication method requires peer-authenticated customer sidecars' });
+    }
     const machinePrincipals = values(compilation.files, './machine-principals.json', 'machinePrincipals');
     const catalogFamilies: Array<{
       path: string;
@@ -985,6 +994,13 @@ class ConfigBundleDiffService {
       const desiredTenancyMode = engine.tenancy?.mode || 'dedicated';
       const desiredTenantId = desiredDedicatedTenantId(engine, normalizedTenantId);
       const desiredCredentials = desiredEngineCredentialFields(engine.auth);
+      const connectionChanged = !existing || existing.connectionMode !== engine.connectionMode
+        || existing.baseUrl !== engine.baseUrl || (existing.authType || 'none') !== desiredCredentials.authType;
+      if (connectionChanged && !engineConnectionAllowed(connectionPolicy, engine.connectionMode, desiredCredentials.authType)) {
+        changes.push({ objectType: 'engine', key: engine.key, operation: 'conflict', currentId: existing?.id,
+          reason: 'Engine connection or authentication method is prohibited by the platform connection policy' });
+        continue;
+      }
       if (!existing) {
         changes.push({ objectType: 'engine', key: engine.key, operation: 'create', reason: 'No persisted engine uses this config key or external id' });
       } else if (existing.registrationSource !== CONFIG_SOURCE || existing.sourceRef !== sourceRef) {

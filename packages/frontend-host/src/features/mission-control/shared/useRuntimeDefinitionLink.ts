@@ -54,6 +54,9 @@ export function useRuntimeDefinitionLink(options: { kind: 'process' | 'decision'
   const consume = () => {
     const next = new URLSearchParams(search);
     for (const key of ['process', 'decision', 'version', 'node']) next.delete(key);
+    if (options.kind === 'process' && next.has('state')) {
+      for (const key of ['state', 'startedAfter', 'startedBefore']) next.delete(key);
+    }
     if (options.engineId) next.set('engineId', options.engineId);
     setParams(next, { replace: true });
   };

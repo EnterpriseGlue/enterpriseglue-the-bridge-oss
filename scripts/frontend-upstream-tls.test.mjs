@@ -65,6 +65,7 @@ function certificates(directory, frontendSecrets) {
 }
 
 const gateway = String.raw`
+import { once } from 'node:events'
 import { createServer as http } from 'node:http'
 import { createServer as https } from 'node:https'
 import { readFileSync } from 'node:fs'
@@ -91,9 +92,12 @@ const tls = {
   key: readFileSync('/fixture/server.key'),
   ca: readFileSync('/fixture/ca.crt'),
 }
-http(respond).listen(8787)
-https(tls, respond).listen(8443)
-https({ ...tls, requestCert: true, rejectUnauthorized: true }, respond).listen(9443)
+await Promise.all([
+  once(http(respond).listen(8787), 'listening'),
+  once(https(tls, respond).listen(8443), 'listening'),
+  once(https({ ...tls, requestCert: true, rejectUnauthorized: true }, respond).listen(9443), 'listening'),
+])
+console.log('Gateway ready')
 `
 
 test('production NGINX validates upstream TLS and mTLS across the frontend API boundary', { timeout: 180_000 }, async (t) => {
@@ -114,6 +118,13 @@ test('production NGINX validates upstream TLS and mTLS across the frontend API b
     '--network-alias', 'backend', '--network-alias', tlsName,
     '--mount', 'type=bind,src=' + directory + ',dst=/fixture,readonly', nodeImage,
     'node', '--input-type=module', '-e', gateway)
+
+  // Frontend liveness is independent of the upstream. Make the first proxy
+  // request only after the fixture has bound all three listeners.
+  // waitFor retries a thrown assertion. A false return value still resolves.
+  await t.waitFor(() => {
+    assert.match(run('docker', 'logs', gatewayName), /^Gateway ready$/m)
+  }, { timeout: 10_000 })
 
   const frontendArgs = (env) => [
     '--network', network, '--mount', 'type=bind,src=' + secretDirectory + ',dst=' + mount + ',readonly',

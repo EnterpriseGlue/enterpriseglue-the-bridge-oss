@@ -222,7 +222,7 @@ const json = (route: Route, body: unknown, status = 200) => route.fulfill({
   body: JSON.stringify(body),
 });
 
-async function installGalleryStack(page: Page): Promise<void> {
+async function installGalleryStack(page: Page, projectIds: string[] = []): Promise<void> {
   const stack = new MockBrowserIdentityStack();
   await stack.install(page, process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:5173');
   await page.route('**/api/authz/me/permissions', (route) => json(route, {
@@ -262,7 +262,7 @@ async function installGalleryStack(page: Page): Promise<void> {
       'platform:sso-assignments:view',
       'platform:sso-assignments:manage',
     ],
-    projects: [],
+    projects: projectIds.map(resourceId => ({ resourceId, permissions: ['project:files:view'] })),
     engines: [{
       resourceId: engine.id,
       permissions: ['engine:instance:view'],
@@ -374,7 +374,7 @@ test.describe('Carbon UX screenshot gallery', () => {
     accessibleInventoryRequests = 0;
     await page.reload({ waitUntil: 'domcontentloaded' });
     try {
-      await expect(page.locator('[aria-label="Platform key performance indicators"]')).toBeVisible({ timeout: 2_000 });
+      await expect(page.locator('.eg-work-links')).toBeVisible({ timeout: 2_000 });
       const usableMs = await page.evaluate(() => performance.now());
       expect(usableMs).toBeLessThan(2_000);
       await testInfo.attach('warm dashboard fixture', { body: JSON.stringify({ usableMs }), contentType: 'application/json' });
@@ -455,9 +455,9 @@ test.describe('Carbon UX screenshot gallery', () => {
     await page.route('**/api/authz/me/permissions', (route) => json(route, {
       userId: 'browser-admin-user',
       tenantId: null,
-      platform: ['platform:dashboard:view'],
+      platform: ['platform:dashboard:view', 'project:create'],
       projects: [],
-      engines: [],
+      engines: availableEngines.map(e => ({ resourceId: e.id, permissions: ['engine:instance:view'] })),
       generatedAt: now,
       authorizationVersion: 'dashboard-empty-state-v1',
     }));
@@ -477,16 +477,14 @@ test.describe('Carbon UX screenshot gallery', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     const controls = page.locator('.eg-dashboard-controls');
-    await expect(controls.locator(':scope > *')).toHaveCount(1);
-    const emptyRightGap = await controls.evaluate((element) =>
-      element.getBoundingClientRect().right - element.lastElementChild!.getBoundingClientRect().right);
-    expect(Math.abs(emptyRightGap)).toBeLessThan(2);
+    await expect(page.getByRole('button', { name: 'Create project' })).toBeVisible();
+    await expect(controls).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText(/engine|mission control/i);
     await captureManualScreenshot(page, '204-dashboard-empty-filters-desktop.jpg');
 
     await page.setViewportSize({ width: 3600, height: 900 });
-    const wideRightGap = await controls.evaluate((element) =>
-      element.getBoundingClientRect().right - element.lastElementChild!.getBoundingClientRect().right);
-    expect(Math.abs(wideRightGap)).toBeLessThan(2);
+    await expect(controls).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Create project' })).toBeVisible();
     await captureManualScreenshot(page, '205-dashboard-empty-filters-wide.jpg', { stabilize: false });
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -498,8 +496,9 @@ test.describe('Carbon UX screenshot gallery', () => {
     availableEngines = [engine];
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.reload();
-    await expect(controls.locator(':scope > *')).toHaveCount(2);
-    const populatedRightGap = await controls.evaluate((element) =>
+    await expect(controls.getByText(engine.name)).toBeVisible();
+    await expect(controls.getByText('0 with incidents')).toBeVisible();
+    const populatedRightGap = await controls.locator('header').evaluate((element) =>
       element.getBoundingClientRect().right - element.lastElementChild!.getBoundingClientRect().right);
     expect(Math.abs(populatedRightGap)).toBeLessThan(2);
     await captureManualScreenshot(page, '206-dashboard-populated-filters-desktop.jpg');
@@ -520,7 +519,18 @@ test.describe('Carbon UX screenshot gallery', () => {
   });
 
   test('captures the final Carbon administration redesign surfaces @carbon-admin-redesign', async ({ page }) => {
-    await installGalleryStack(page);
+    const projects = ['Order fulfillment', 'Customer onboarding', 'Service requests', 'Returns',
+      'Billing', 'Shipping', 'Renewals', 'Approvals'].map((name, index) => ({
+      id: 'gallery-project-' + index, name, filesCount: index < 4 ? 4 : 3, createdAt: now - index * 86_400_000,
+    }));
+    await installGalleryStack(page, projects.map(project => project.id));
+    await page.route('**/starbase-api/projects', route => json(route, projects));
+    await page.route('**/mission-control-api/incident-groups?*', route => json(route, { items: [], affected: 0 }));
+    await page.route('**/mission-control-api/process-overview?*', route => json(route, {
+      startedAfter: new Date(now - 7 * 86_400_000).toISOString(), startedBefore: new Date(now).toISOString(),
+      starts: [0, 0, 0, 0, 0, 0, 1], active: 1, incidents: 0, suspended: 0, completed: 0, canceled: 0,
+      measured: 0, averageMs: null,
+    }));
 
     const dashboardUsers = Array.from({ length: 14 }, (_, index) => ({
       id: `gallery-user-${index + 1}`,
@@ -558,30 +568,33 @@ test.describe('Carbon UX screenshot gallery', () => {
       })), total: dashboardUsers.length, limit: 200, offset: 0,
     })));
     await page.route('**/api/dashboard/stats', (route) => json(route, {
-      totalProjects: 8,
+      totalProjects: projects.length,
       totalFiles: 28,
       fileTypes: { bpmn: 16, dmn: 7, form: 5 },
     }));
     await page.route('**/api/users', (route) => json(route, dashboardUsers));
-    await page.route('**/mission-control-api/process-instances**', (route) => json(route, [
-      { id: 'instance-running', state: 'ACTIVE', startTime: new Date(now - 480_000).toISOString(), hasIncident: false },
-      { id: 'instance-incident', state: 'INCIDENT', startTime: new Date(now - 600_000).toISOString(), hasIncident: true },
-      { id: 'instance-completed', state: 'COMPLETED', startTime: new Date(now - 360_000).toISOString(), endTime: new Date(now).toISOString(), hasIncident: false },
-      { id: 'instance-canceled', state: 'CANCELED', startTime: new Date(now - 720_000).toISOString(), endTime: new Date(now - 120_000).toISOString(), hasIncident: false },
-    ]));
+    await page.route('**/mission-control-api/process-instances**', (route) => json(route,
+      new URL(route.request().url()).searchParams.has('active') ? { items: [{ id: 'instance-running', state: 'ACTIVE' }], total: 1 } : { items: [], total: 0 }));
 
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'File Structure', exact: true })).toBeVisible();
+    const projectsPanel = page.locator('.eg-project-panel');
+    await expect(projectsPanel.getByRole('heading', { name: 'My projects' })).toBeVisible();
+    await expect(projectsPanel.getByRole('button', { name: 'View all projects (8)' })).toBeVisible();
+    await expect(projectsPanel.locator('.eg-project-row')).toHaveCount(3);
+    await expect(page.getByText(/File types ·|File Structure/)).toHaveCount(0);
     await captureManualScreenshot(page, '200-dashboard-carbon-grid-desktop.jpg');
-    await page.getByText('View data table', { exact: true }).first().click();
-    await page.getByRole('table', { name: 'File Structure data table', exact: true }).scrollIntoViewIfNeeded();
-    await captureManualScreenshot(page, '201-dashboard-accessible-data-desktop.jpg');
+    const firstProject = projectsPanel.getByRole('button', { name: 'Order fulfillment 4 files' });
+    await projectsPanel.getByRole('button', { name: 'View all projects (8)' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(firstProject).toBeFocused();
+    await captureManualScreenshot(page, '201-dashboard-keyboard-project-desktop.jpg');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(firstProject).toBeInViewport();
     await captureManualScreenshot(page, '202-dashboard-carbon-grid-mobile.jpg', { stabilize: false });
-    await page.getByRole('heading', { name: 'File Structure', exact: true }).scrollIntoViewIfNeeded();
-    await captureManualScreenshot(page, '203-dashboard-chart-mobile.jpg', { stabilize: false });
+    await page.getByRole('region', { name: 'Engine overview' }).scrollIntoViewIfNeeded();
+    await captureManualScreenshot(page, '203-dashboard-engine-overview-mobile.jpg', { stabilize: false });
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.route('**/api/admin/settings**', (route) => json(route, {
@@ -869,7 +882,7 @@ test.describe('Carbon UX screenshot gallery', () => {
     }));
 
     await page.goto('/admin/settings/engines');
-    await expect(page.getByText('Changes save automatically.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Registration changes take effect after you select Save registration.', { exact: true })).toBeVisible();
     await expect(page.getByRole('radio', { name: /Hybrid ownership/ })).toBeChecked();
     await captureManualScreenshot(page, '29-engine-onboarding-and-authorization-modes.jpg');
 

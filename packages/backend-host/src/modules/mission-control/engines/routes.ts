@@ -24,7 +24,7 @@ import { normalizeBigIntToSafeNumber } from '@enterpriseglue/shared/infrastructu
 import { In, Not, IsNull, type DataSource, type EntityManager } from 'typeorm'
 import { requireAuth } from '@enterpriseglue/shared/middleware/auth.js'
 import { requireApiClientAction } from '@enterpriseglue/shared/middleware/apiClientAuth.js'
-import { requireAction } from '@enterpriseglue/shared/middleware/requireAction.js'
+import { evaluateResolvedAuthzAction, requireAction } from '@enterpriseglue/shared/middleware/requireAction.js'
 import { asyncHandler, Errors } from '@enterpriseglue/shared/middleware/errorHandler.js'
 import { validateBody, validateParams, validateQuery } from '@enterpriseglue/shared/middleware/validate.js'
 import { apiLimiter, engineLimiter, engineRegistrationLimiter, reconciliationLimiter } from '@enterpriseglue/shared/middleware/rateLimiter.js'
@@ -48,6 +48,7 @@ import { configBundleApplyService } from '@enterpriseglue/shared/services/platfo
 import { configBundleDiffService } from '@enterpriseglue/shared/services/platform-admin/ConfigBundleDiffService.js'
 import { configBundlePreviewService } from '@enterpriseglue/shared/services/platform-admin/ConfigBundlePreviewService.js'
 import { config } from '@enterpriseglue/shared/config/index.js'
+import { allowsOwnEngineRegistration, engineConnectionAllowed, type EngineConnectionPolicy } from '@enterpriseglue/shared/schemas/platform-admin/platform-settings.js'
 import { isEngineVisibleInTenancyContext } from '@enterpriseglue/shared/engine-tenancy/visibility.js'
 import { normalizeTenantIdForPersistence, OSS_DEFAULT_TENANT_ID } from '@enterpriseglue/shared/authz/tenant-scope.js'
 import { logAudit } from '@enterpriseglue/shared/services/audit.js'
@@ -496,8 +497,43 @@ function requestContainsAnyField(req: Request, fields: readonly string[]): boole
   return fields.some((field) => req.body[field] !== undefined)
 }
 
-async function getEngineOnboardingMode(): Promise<'manual_allowed' | 'external_only' | 'hybrid'> {
+async function getEngineOnboardingMode() {
   return (await platformSettingsService.get()).engineOnboardingMode
+}
+
+function requiresRegistryTopology(tenancy: CreateEngineRequest['tenancy']): boolean {
+  return tenancy?.mode === 'shared' || Boolean(tenancy?.tenantRef && tenancy.tenantRef.type !== 'request_context')
+}
+
+async function requireRegistryAccess(req: Request) {
+  const context = { userId: req.user!.userId, tenantId: req.tenant?.tenantId || null, resourceType: 'platform' as const }
+  if (await permissionService.hasPermission(PlatformPermissions.ENGINE_CREATE, context)) return
+  if (await permissionService.hasPermission(PlatformPermissions.ENGINE_REGISTRATION_MANAGE, context)) return
+  throw Errors.forbidden('Registry permission is required for this change')
+}
+
+function assertConnectionPolicy(policy: EngineConnectionPolicy | undefined, mode: string, authType: string) {
+  if (!engineConnectionAllowed(policy, mode, authType)) {
+    throw Errors.forbidden('This connection route or authentication method is disabled by the platform administrator')
+  }
+}
+
+// A gateway authenticates the host. Only a registry administrator can approve
+// a manual target. A different display name or a direct URL cannot confer that authority.
+async function assertManualGatewayAccess(req: Request, mode: string, baseUrl: string, policy?: EngineConnectionPolicy) {
+  const { defaultGatewayBaseUrl } = await readEngineGatewaySettings(await getDataSource())
+  const configuredGateway = defaultGatewayBaseUrl && new URL(baseUrl).origin === defaultGatewayBaseUrl
+  if (mode !== 'customer_sidecar') {
+    if (configuredGateway) throw Errors.forbidden('This endpoint requires gateway registration')
+    return
+  }
+  if (req.ownEngineRegistrationOnly || !(await evaluateResolvedAuthzAction({
+    actionId: 'platform.external-engine-systems.manage', request: req, userId: req.user!.userId,
+    tenantId: req.tenant?.tenantId, resource: { type: 'platform' },
+  })).allowed) throw Errors.forbidden('Gateway registration requires registry administrator approval')
+  if (defaultGatewayBaseUrl && !configuredGateway && policy && !policy.connectionModes.includes('direct')) {
+    throw Errors.forbidden('Use the gateway configured by your platform administrator')
+  }
 }
 
 function assertEndpointAuthenticationPolicy(
@@ -1156,15 +1192,29 @@ r.get('/engines-api/engines', engineLimiter, requireAuth, validateQuery(EngineIn
 }))
 
 r.post('/engines-api/engines', engineLimiter, requireAuth, engineRegistrationLimiter, requireAction('engine.inventory.create', { resourceResolver: 'platform.self' }), engineRegistrationJsonPayloadLimit, validateEngineCreateBody, asyncHandler(async (req: Request, res: Response) => {
-  if ((await getEngineOnboardingMode()) === 'external_only') {
+  const settings = await platformSettingsService.get()
+  if (settings.engineOnboardingMode === 'external_only') {
     throw Errors.forbidden('Manual engine registration is disabled by the current onboarding policy')
+  }
+  const connectionMode = req.body.connectionMode
+  assertConnectionPolicy(settings.engineConnectionPolicy, connectionMode, req.body.authType || 'basic')
+  const body = req.body as CreateEngineRequest
+  const requestTenantId = normalizeTenantIdForPersistence(req.tenant?.tenantId)
+  if (config.tenancyMode === 'pooled' && !requestTenantId) {
+    throw Errors.forbidden('Choose an organization before adding an engine')
+  }
+  if (req.ownEngineRegistrationOnly && (
+    !allowsOwnEngineRegistration(settings.engineOnboardingMode, settings.engineConnectionPolicy)
+    || connectionMode !== 'direct' || 'gatewayPath' in body
+    || requiresRegistryTopology(body.tenancy)
+    || body.externalId || body.labels || body.passwordEnc?.startsWith('ref:')
+  )) {
+    throw Errors.forbidden('User registration is limited to a dedicated engine in the current workspace with your own credentials')
   }
   const dataSource = await getDataSource()
   const engineRepo = dataSource.getRepository(Engine)
-  const settings = await platformSettingsService.get()
   const authType = req.body.authType || 'basic'
-  assertEndpointAuthenticationPolicy(req.body.connectionMode, authType, settings.credentiallessCustomerSidecarsEnabled ?? false)
-  const body = req.body as CreateEngineRequest
+  assertEndpointAuthenticationPolicy(connectionMode, authType, settings.credentiallessCustomerSidecarsEnabled ?? false)
   let baseUrl: string
   if ('gatewayPath' in body) {
     const gateway = await readEngineGatewaySettings(dataSource)
@@ -1179,6 +1229,7 @@ r.post('/engines-api/engines', engineLimiter, requireAuth, engineRegistrationLim
     baseUrl = body.baseUrl
   }
   assertEngineEndpointPolicy(baseUrl, req.body.oauthTokenUrl)
+  await assertManualGatewayAccess(req, connectionMode, baseUrl, settings.engineConnectionPolicy)
   const now = Date.now()
   const id = generateId()
   const dockerLoopbackError = getDockerLoopbackEngineError(baseUrl)
@@ -1194,6 +1245,9 @@ r.post('/engines-api/engines', engineLimiter, requireAuth, engineRegistrationLim
     resolver: engineTenantReferenceResolver(req),
   })
   const tenantId = resolvedTenancy.tenantId
+  if (req.ownEngineRegistrationOnly && tenantId !== (requestTenantId || OSS_DEFAULT_TENANT_ID)) {
+    throw Errors.forbidden('Engine registration must stay in the current workspace')
+  }
   const externalId = req.body.externalId?.trim() || null
   if (externalId) {
     const existingExternal = await engineRepo.findOne({ where: { externalId }, select: ['id'] })
@@ -1219,7 +1273,7 @@ r.post('/engines-api/engines', engineLimiter, requireAuth, engineRegistrationLim
     capabilityStatus: null,
     externalUpdatedAt: null,
     authType,
-    connectionMode: req.body.connectionMode,
+    connectionMode,
     username: req.body.username ?? null,
     passwordEnc: secretResolver.normalizeForStorage(req.body.passwordEnc),
     oauthTokenUrl: req.body.oauthTokenUrl ?? null,
@@ -1290,6 +1344,7 @@ r.post('/engines-api/external/engines', engineLimiter, requireApiClientAction(Ap
   const dataSource = await getDataSource()
   const settings = await platformSettingsService.get()
   const authType = req.body.authType || 'basic'
+  assertConnectionPolicy(settings.engineConnectionPolicy, req.body.connectionMode, authType)
   assertEndpointAuthenticationPolicy(req.body.connectionMode, authType, settings.credentiallessCustomerSidecarsEnabled ?? false)
   assertEngineEndpointPolicy(req.body.baseUrl, req.body.oauthTokenUrl)
   const now = Date.now()
@@ -2219,6 +2274,7 @@ r.post('/engines-api/engines/:id/tenancy/preview', engineLimiter, requireAuth, e
   if (configLocked.length > 0) {
     throw Errors.forbidden('Configuration-managed engine topology can only be changed by its owning bundle')
   }
+  if (engine.tenancyMode === 'dedicated' && requiresRegistryTopology(req.body.tenancy)) await requireRegistryAccess(req)
   const result = await engineTenancyTransitionService.preview(engineId, req.body, {
     requestTenantId: req.tenant?.tenantId || null,
     principalType: 'user',
@@ -2256,6 +2312,7 @@ r.post('/engines-api/engines/:id/tenancy/apply', engineLimiter, requireAuth, eng
   if (configLocked.length > 0) {
     throw Errors.forbidden('Configuration-managed engine topology can only be changed by its owning bundle')
   }
+  if (engine.tenancyMode === 'dedicated' && requiresRegistryTopology(req.body.tenancy)) await requireRegistryAccess(req)
   const result = await engineTenancyTransitionService.apply(engineId, req.body, {
     requestTenantId: req.tenant?.tenantId || null,
     principalType: 'user',
@@ -2356,6 +2413,10 @@ r.put('/engines-api/engines/:id', engineLimiter, requireAuth, engineRegistration
   if (configLockedUpdateFields.length > 0) {
     throw Errors.forbidden(`Configuration-managed engine fields are read-only: ${configLockedUpdateFields.join(', ')}`)
   }
+  if (req.body.passwordEnc?.startsWith('ref:') || req.body.externalId !== undefined || req.body.labels !== undefined
+    || (existing.tenancyMode === 'dedicated' && requiresRegistryTopology(req.body.tenancy))) {
+    await requireRegistryAccess(req)
+  }
   if (req.body.runtimeAccessScope === 'engine_wide' && existing.runtimeAccessScope === 'resource_aware') {
     await assertEngineCanUseEngineWideAccess(dataSource, engineId)
   }
@@ -2370,6 +2431,13 @@ r.put('/engines-api/engines/:id', engineLimiter, requireAuth, engineRegistration
   const nextConnectionMode = req.body.connectionMode || existing.connectionMode || 'direct'
   const nextAuthType = req.body.authType || existing.authType || 'basic'
   const settings = await platformSettingsService.get()
+  if (nextAuthType !== (existing.authType || 'basic') || nextConnectionMode !== (existing.connectionMode || 'direct') ||
+      (req.body.baseUrl !== undefined && req.body.baseUrl !== existing.baseUrl)) {
+    assertConnectionPolicy(settings.engineConnectionPolicy, nextConnectionMode, nextAuthType)
+    if (nextConnectionMode !== (existing.connectionMode || 'direct') || (req.body.baseUrl !== undefined && req.body.baseUrl !== existing.baseUrl)) {
+      await assertManualGatewayAccess(req, nextConnectionMode, req.body.baseUrl ?? existing.baseUrl, settings.engineConnectionPolicy)
+    }
+  }
   assertEndpointAuthenticationPolicy(nextConnectionMode, nextAuthType, settings.credentiallessCustomerSidecarsEnabled ?? false)
   if (req.body.baseUrl !== undefined) {
     assertEngineEndpointPolicy(req.body.baseUrl)

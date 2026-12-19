@@ -163,15 +163,16 @@ export const ENGINE_AUTHZ_ACTIONS = [
       audit: true,
       category: 'Engine Inventory',
       description: 'Create a manually managed engine record.',
-      ui: [{ surfaceId: 'engines.create', behavior: 'disable' }],
+      ui: [{ surfaceId: 'engines.create', behavior: 'hide' }],
       routes: [
         {
           method: 'POST',
           route: '/engines-api/engines',
           resourceResolver: 'platform.self',
           additionalChecks: [
-            'platform:engine:create is required and the permitted caller becomes the engine owner',
-            'default platform users do not receive engine-registration permission; an administrator can grant it explicitly',
+            'platform:engine:create-own permits dedicated direct registration in the current workspace in self_service and hybrid_self_service modes',
+            'manual_allowed and hybrid require platform:engine:create and external_only blocks manual registration',
+            'the authenticated caller becomes the engine owner',
             'externalId and label changes refresh Engine Set materializations',
           ],
         },
@@ -983,6 +984,18 @@ export const ENGINE_AUTHZ_ACTIONS = [
       routes: [
         {
           method: 'GET',
+          route: '/mission-control-api/process-overview',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['engineId is resolved from query string by action middleware'],
+        },
+        {
+          method: 'GET',
+          route: '/t/{tenantSlug}/mission-control-api/process-overview',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['engineId is resolved from query string by action middleware'],
+        },
+        {
+          method: 'GET',
           route: '/mission-control-api/process-instances',
           resourceResolver: 'engine.byId',
           additionalChecks: ['engineId is resolved from query string by action middleware'],
@@ -1164,9 +1177,27 @@ export const ENGINE_AUTHZ_ACTIONS = [
       risk: 'high',
       audit: false,
       category: 'Mission Control Process Instances',
-      description: 'Read incidents for a process instance.',
+      description: 'Read authorized incident groups and process instance incidents.',
       ui: [{ surfaceId: 'mission-control.process-instances.incidents', behavior: 'redact', coverage: 'runtime-enforced' }],
       routes: [
+        {
+          method: 'GET',
+          route: '/mission-control-api/incident-groups',
+          resourceResolver: 'engine.byId',
+          additionalChecks: [
+            'engineId is resolved from query string by action middleware',
+            'response payload is passed through the PII redaction service',
+          ],
+        },
+        {
+          method: 'GET',
+          route: '/t/{tenantSlug}/mission-control-api/incident-groups',
+          resourceResolver: 'engine.byId',
+          additionalChecks: [
+            'engineId is resolved from query string by action middleware',
+            'response payload is passed through the PII redaction service',
+          ],
+        },
         {
           method: 'GET',
           route: '/mission-control-api/process-instances/{id}/incidents',

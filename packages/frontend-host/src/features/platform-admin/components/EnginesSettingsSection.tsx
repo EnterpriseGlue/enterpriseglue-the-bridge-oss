@@ -1,4 +1,5 @@
 import React from 'react'
+import { ALL_ENGINE_CONNECTIONS, EngineConnectionPolicySchema, needsCredentiallessSidecar, type EngineConnectionPolicy } from '@enterpriseglue/shared/schemas/platform-admin/platform-settings.js'
 import { Button, ComboBox, Checkbox, InlineNotification, RadioButton, RadioButtonGroup, SkeletonText, Tile, Tag } from '@carbon/react'
 import { EngineGatewaySettingsCard } from './EngineGatewaySettingsCard'
 import { Chip, UserAvatar, Add, Edit, TrashCan, Draggable } from '@carbon/icons-react'
@@ -13,6 +14,49 @@ import type {
   ProjectEngineTargetPolicyMode,
 } from '../../../api/platform-admin'
 import { configurationOwnershipDescription, configurationOwnershipLabel } from '../identityAccessCopy'
+
+const connectionLabels = {
+  direct: 'Direct to engine',
+  customer_sidecar: 'Customer gateway or sidecar',
+  basic: 'Username and password',
+  bearer: 'Bearer token',
+  'oauth2-client-credentials': 'OAuth 2.0 client credentials',
+  none: 'No EnterpriseGlue-managed credentials',
+}
+
+function ConnectionOptions({ policy, group, title, disabled, allowCredentialless, onChange }: {
+  policy: EngineConnectionPolicy
+  group: keyof EngineConnectionPolicy
+  title: string
+  disabled: boolean
+  allowCredentialless: boolean
+  onChange: (policy: EngineConnectionPolicy) => void
+}) {
+  const selected = new Set<string>(policy[group])
+  return (
+    <fieldset style={{ minWidth: 0 }}>
+      <legend style={{ fontWeight: 600, marginBottom: 'var(--spacing-3)' }}>{title}</legend>
+      {ALL_ENGINE_CONNECTIONS[group].map(value => {
+        const checked = selected.has(value)
+        const next = EngineConnectionPolicySchema.safeParse({
+          ...policy,
+          [group]: ALL_ENGINE_CONNECTIONS[group].filter(item => item === value ? !checked : selected.has(item)),
+        })
+        const valid = next.success && (allowCredentialless || !needsCredentiallessSidecar(next.data))
+        return (
+          <Checkbox
+            key={value}
+            id={`engine-option-${value}`}
+            labelText={connectionLabels[value]}
+            checked={checked}
+            disabled={disabled || !valid}
+            onChange={() => { if (next.success && valid) onChange(next.data) }}
+          />
+        )
+      })}
+    </fieldset>
+  )
+}
 
 interface EnginesSettingsSectionProps {
   settings: PlatformSettings | undefined
@@ -29,6 +73,7 @@ interface EnginesSettingsSectionProps {
   onEngineAccessAuthorityChange: (mode: AccessAuthorityMode) => void
   onProjectAccessAuthorityChange: (mode: AccessAuthorityMode) => void
   onEngineRuntimeAuthorizationModeChange: (mode: EngineRuntimeAuthorizationMode) => void
+  onEngineConnectionPolicyChange: (policy: NonNullable<PlatformSettings['engineConnectionPolicy']>) => void
   onCredentiallessCustomerSidecarsEnabledChange: (enabled: boolean) => void
   onSaveGatewaySettings?: (settings: { defaultGatewayBaseUrl: string | null; exampleGatewayEnginePath: string | null }) => void
   gatewaySettingsSaving?: boolean
@@ -64,7 +109,7 @@ const ENGINE_ONBOARDING_MODE_ITEMS: Array<{ id: EngineOnboardingMode; label: str
   {
     id: 'manual_allowed',
     label: 'Manual and API registration',
-    description: 'Admins can add engines in the UI and external systems can register engines through the API.',
+    description: 'Register engines here or through the external API.',
   },
   {
     id: 'external_only',
@@ -74,9 +119,16 @@ const ENGINE_ONBOARDING_MODE_ITEMS: Array<{ id: EngineOnboardingMode; label: str
   {
     id: 'hybrid',
     label: 'Hybrid ownership',
-    description: 'Manual and externally registered engines can coexist. Fields managed by an external system cannot be changed here.',
+    description: 'Keep manual registrations alongside external records. Externally managed fields stay read-only.',
   },
 ]
+
+function registrationSummary(mode: EngineOnboardingMode) {
+  if (mode === 'external_only') return 'External registration only'
+  const channel = mode === 'hybrid_self_service' || mode === 'hybrid' ? 'Hybrid ownership' : 'Manual and API registration'
+  const access = mode === 'self_service' || mode === 'hybrid_self_service' ? 'All workspace members' : 'Explicit permission required'
+  return channel + ' · ' + access
+}
 
 const PROJECT_ENGINE_TARGET_MODE_ITEMS: Array<{ id: ProjectEngineTargetPolicyMode; label: string; description: string }> = [
   {
@@ -151,6 +203,7 @@ export function EnginesSettingsSection({
   onEngineAccessAuthorityChange,
   onProjectAccessAuthorityChange,
   onEngineRuntimeAuthorizationModeChange,
+  onEngineConnectionPolicyChange,
   onCredentiallessCustomerSidecarsEnabledChange,
   onSaveGatewaySettings,
   gatewaySettingsSaving = false,
@@ -179,8 +232,26 @@ export function EnginesSettingsSection({
   governanceManageUnavailableReason,
   settingsSaveState = 'idle',
 }: EnginesSettingsSectionProps) {
+  const connectionPolicy = settings?.engineConnectionPolicy ?? ALL_ENGINE_CONNECTIONS
+  const connectionProps = {
+    policy: connectionPolicy,
+    disabled: !settings || !canManageDeploymentSettings || settingsSaveState === 'saving',
+    allowCredentialless: settings?.credentiallessCustomerSidecarsEnabled === true,
+    onChange: onEngineConnectionPolicyChange,
+  }
   const deployRoles = Array.isArray(settings?.defaultDeployRoles) ? settings.defaultDeployRoles : []
-  const selectedOnboardingMode = settings?.engineOnboardingMode || 'manual_allowed'
+  const savedMode = settings?.engineOnboardingMode ?? 'manual_allowed'
+  const [pendingMode, setPendingMode] = React.useState<EngineOnboardingMode>()
+  React.useEffect(() => setPendingMode(undefined), [savedMode, canManageGovernanceSettings])
+  const selectedMode = pendingMode ?? savedMode
+  const selfService = selectedMode === 'self_service' || selectedMode === 'hybrid_self_service'
+  const channel = selectedMode === 'hybrid_self_service' ? 'hybrid' : selectedMode === 'self_service' ? 'manual_allowed' : selectedMode
+  const registrationMode = (channel: EngineOnboardingMode, allowMembers: boolean): EngineOnboardingMode => {
+    if (!allowMembers || channel === 'external_only') return channel
+    return channel === 'hybrid' ? 'hybrid_self_service' : 'self_service'
+  }
+  const registrationPending = selectedMode !== savedMode
+  const registrationDisabled = !settings || !canManageGovernanceSettings || settingsSaveState === 'saving'
   const selectedProjectEngineTargetMode = settings?.projectEngineTargetMode || 'manual_allowed'
   const selectedEngineAccessAuthority = settings?.engineAccessAuthority || 'manual'
   const selectedProjectAccessAuthority = settings?.projectAccessAuthority || 'manual'
@@ -197,6 +268,30 @@ export function EnginesSettingsSection({
     <PlatformGrid style={{ paddingInline: 0, alignItems: 'stretch' }}>
       <PlatformRow>
         <PlatformCol sm={4} md={8} lg={16} style={{ marginInlineStart: 0, marginInlineEnd: 0 }}>
+          <Tile style={{ marginBottom: 'var(--spacing-5)' }}>
+            <h3 style={{ marginBottom: 'var(--spacing-2)', fontSize: '16px', fontWeight: 600 }}>Engine connections</h3>
+            <p style={{ marginBottom: 'var(--spacing-4)', color: 'var(--cds-text-secondary)', fontSize: '0.875rem' }}>
+              Choose the routes and authentication methods users can select. Keep at least one valid option in each group.
+              These settings apply to new connections and changes to existing endpoints, routes or authentication methods.
+              {canManageDeploymentSettings && ' Connection changes save automatically.'}
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 16rem), 1fr))', gap: 'var(--spacing-5)' }}>
+              <ConnectionOptions {...connectionProps} group="connectionModes" title="Connection routes" />
+              <ConnectionOptions {...connectionProps} group="authTypes" title="Authentication methods" />
+            </div>
+            <p style={{ marginTop: 'var(--spacing-4)', color: 'var(--cds-text-secondary)', fontSize: '0.875rem' }}>
+              Direct connections require credentials. To use a gateway or sidecar without credentials, also allow peer-authenticated customer sidecars below.
+            </p>
+            {!canManageDeploymentSettings
+              ? <p style={{ marginTop: 'var(--spacing-3)' }}>{deploymentSettingsDisabledReason}</p>
+              : !connectionPolicy.connectionModes.includes('direct') && (
+                <p style={{ marginTop: 'var(--spacing-3)' }}>
+                  {settings?.defaultGatewayBaseUrl
+                    ? 'Users must enter a path under the configured gateway. Full URL overrides are disabled for new engines.'
+                    : 'Users supply their gateway or sidecar URL. Use network controls to limit which endpoints EnterpriseGlue can reach.'}
+                </p>
+              )}
+          </Tile>
           {settings?.defaultGatewayBaseUrl !== undefined && onSaveGatewaySettings && (
             <EngineGatewaySettingsCard
               baseUrl={settings.defaultGatewayBaseUrl}
@@ -207,14 +302,13 @@ export function EnginesSettingsSection({
               onSave={onSaveGatewaySettings}
             />
           )}
-          {canManageGovernanceSettings && (
+          {(canManageGovernanceSettings || canManageDeploymentSettings) && settingsSaveState !== 'idle' && (
             <div
               aria-live="polite"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 'var(--spacing-3)', marginBottom: 'var(--spacing-4)' }}
             >
-              <span style={{ color: 'var(--cds-text-secondary)', fontSize: '0.875rem' }}>Changes save automatically.</span>
-              <Tag type={settingsSaveState === 'error' ? 'red' : settingsSaveState === 'saving' ? 'blue' : settingsSaveState === 'saved' ? 'green' : 'gray'}>
-                {settingsSaveState === 'error' ? 'Not saved' : settingsSaveState === 'saving' ? 'Saving' : settingsSaveState === 'saved' ? 'Saved' : 'No pending changes'}
+              <Tag type={settingsSaveState === 'error' ? 'red' : settingsSaveState === 'saving' ? 'blue' : 'green'}>
+                {settingsSaveState === 'error' ? 'Not saved' : settingsSaveState === 'saving' ? 'Saving' : 'Last update saved'}
               </Tag>
             </div>
           )}
@@ -235,24 +329,52 @@ export function EnginesSettingsSection({
                 <div>
                   <h3 style={{ margin: '0 0 var(--spacing-1) 0', fontSize: '16px', fontWeight: 600 }}>Registration ownership</h3>
                   <p style={{ margin: 0, fontSize: '13px', color: 'var(--color-text-secondary)' }}>
-                    Who may register engines and connect projects to them.
+                    {canManageGovernanceSettings ? 'Registration changes take effect after you select Save registration.' : 'Who may register engines and connect projects to them.'}
                   </p>
                 </div>
               </div>
               <div style={{ display: 'grid', gap: 'var(--spacing-6)' }}>
                 <RadioButtonGroup
                   name="engine-onboarding-mode"
-                  legendText="Engine registration"
-                  valueSelected={selectedOnboardingMode}
-                  onChange={(value) => onEngineOnboardingModeChange(value as EngineOnboardingMode)}
+                  legendText="Registration channel"
+                  valueSelected={channel}
+                  onChange={value => setPendingMode(registrationMode(value as EngineOnboardingMode, selfService))}
                   orientation="vertical"
-                  disabled={!canManageGovernanceSettings}
+                  disabled={registrationDisabled}
                 >
-                  {ENGINE_ONBOARDING_MODE_ITEMS.map((item) => <RadioButton key={item.id} id={`engine-onboarding-mode-${item.id}`} value={item.id} disabled={!canManageGovernanceSettings} labelText={<ModeOptionLabel label={item.label} description={item.description} />} />)}
+                  {ENGINE_ONBOARDING_MODE_ITEMS.map((item) => <RadioButton key={item.id} id={`engine-onboarding-mode-${item.id}`} value={item.id} disabled={registrationDisabled} labelText={<ModeOptionLabel label={item.label} description={item.description} />} />)}
                 </RadioButtonGroup>
+                {channel !== 'external_only' && (
+                  <RadioButtonGroup
+                    name="engine-registration-access"
+                    legendText="Who can add engines?"
+                    valueSelected={selfService ? 'members' : 'permission'}
+                    onChange={value => setPendingMode(registrationMode(channel, value === 'members'))}
+                    orientation="vertical"
+                    disabled={registrationDisabled}
+                  >
+                    <RadioButton id="engine-registration-members" value="members" labelText={<ModeOptionLabel label="All workspace members" description="Members can register and own a dedicated engine using their own direct connection." />} />
+                    <RadioButton id="engine-registration-permission" value="permission" labelText={<ModeOptionLabel label="Require explicit permission" description="Only people with engine creation permission can register engines. Assign it manually or through an SSO group." />} />
+                  </RadioButtonGroup>
+                )}
+                {registrationPending && (
+                  <div>
+                    <p style={{ marginBottom: 'var(--spacing-3)' }}>Current policy · {registrationSummary(savedMode)}</p>
+                    <p role="status" style={{ marginBottom: 'var(--spacing-4)' }}>
+                      <strong style={{ display: 'block' }}>Unsaved registration change</strong>
+                      {channel === 'external_only' ? 'Manual registration and deletion will be unavailable to everyone.'
+                        : !connectionPolicy.connectionModes.includes('direct') ? 'Only registry administrators can add gateway connections while direct connections are disabled.'
+                          : selfService ? 'Workspace members will be able to add dedicated engines. Gateway connections require registry approval.'
+                            : 'Members without explicit creation permission will lose the option to add engines.'}
+                      {' '}Existing owners and access grants will stay the same.
+                    </p>
+                    <Button size="sm" disabled={registrationDisabled} onClick={() => onEngineOnboardingModeChange(selectedMode)}>Save registration</Button>
+                    <Button size="sm" kind="ghost" disabled={registrationDisabled} onClick={() => setPendingMode(undefined)}>Cancel</Button>
+                  </div>
+                )}
                 <RadioButtonGroup
                   name="project-engine-target-mode"
-                  legendText="Project deployment targets"
+                  legendText={canManageGovernanceSettings ? 'Project deployment targets (auto-save)' : 'Project deployment targets'}
                   valueSelected={selectedProjectEngineTargetMode}
                   onChange={(value) => onProjectEngineTargetModeChange(value as ProjectEngineTargetPolicyMode)}
                   orientation="vertical"
@@ -269,7 +391,7 @@ export function EnginesSettingsSection({
                 <div>
                   <h3 style={{ margin: '0 0 var(--spacing-1) 0', fontSize: '16px', fontWeight: 600 }}>Access ownership</h3>
                   <p style={{ margin: 0, fontSize: '13px', color: 'var(--color-text-secondary)' }}>
-                    Where user and group access changes must originate.
+                    Where user and group access changes must originate.{canManageGovernanceSettings && ' Access changes save automatically.'}
                   </p>
                 </div>
               </div>
@@ -303,7 +425,7 @@ export function EnginesSettingsSection({
                 <div>
                   <h3 style={{ margin: '0 0 var(--spacing-1) 0', fontSize: '16px', fontWeight: 600 }}>Runtime enforcement</h3>
                   <p style={{ margin: 0, fontSize: '13px', color: 'var(--color-text-secondary)' }}>
-                    How approved runtime-resource grants are enforced at an engine boundary.
+                    How the engine enforces runtime access.{canManageGovernanceSettings && ' Mode changes save automatically.'}
                   </p>
                 </div>
               </div>
@@ -342,7 +464,7 @@ export function EnginesSettingsSection({
                   labelText="Allow peer-authenticated customer sidecars without engine credentials"
                   checked={settings?.credentiallessCustomerSidecarsEnabled === true}
                   onChange={(_event, { checked }) => onCredentiallessCustomerSidecarsEnabledChange(Boolean(checked))}
-                  disabled={!canManageDeploymentSettings}
+                  disabled={connectionProps.disabled || needsCredentiallessSidecar(connectionPolicy)}
                   title={!canManageDeploymentSettings ? deploymentSettingsDisabledReason : undefined}
                 />
                 <p style={{ margin: 'var(--spacing-2) 0 0 1.75rem', color: 'var(--color-text-secondary)', fontSize: '0.875rem' }}>

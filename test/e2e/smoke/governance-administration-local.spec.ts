@@ -338,18 +338,42 @@ test.describe.serial('Governance administration with the real local API', () => 
 
     await page.goto('/t/default');
     await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
-    const projectsKpi = page.locator('.eg-dashboard-kpi').filter({ hasText: 'Projects' });
+    const allProjects = page.getByRole('button', { name: /View all projects \([\d,]+\)/ });
     const enginesKpi = page.locator('.eg-dashboard-kpi').filter({ hasText: 'Engines' });
-    await expect(projectsKpi).toBeVisible();
-    await expect(enginesKpi).toBeVisible();
+    await expect(allProjects).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'My projects' })).toBeVisible();
+    const projectRow = page.getByRole('button', { name: project.name + ' 0 files' });
+    const expectDashboardReady = async () => {
+      await expect(projectRow).toBeVisible();
+      await expect(enginesKpi).toBeVisible();
+      await expect(page.getByRole('button', { name: /Running now/ })).toBeVisible();
+      const overview = page.getByRole('region', { name: 'Engine overview' });
+      await expect(overview.getByText(/Instances started|No processes started in this period/).first()).toBeVisible();
+    };
+    await expectDashboardReady();
     await captureManualScreenshot(page, '261-dashboard-real-populated-desktop.jpg');
 
-    await projectsKpi.click();
+    const contents = page.waitForResponse(response =>
+      new URL(response.url()).pathname.endsWith('/starbase-api/projects/' + project.id + '/contents'));
+    const connection = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname.endsWith('/git-api/project-connection') && url.searchParams.get('projectId') === project.id;
+    });
+    await projectRow.click();
+    await expect(page).toHaveURL(url => url.pathname === '/t/default/starbase/project/' + project.id);
+    expect((await contents).ok()).toBe(true);
+    expect((await connection).ok()).toBe(true);
+    await expect(page.getByText(project.name, { exact: true }).first()).toBeVisible();
+    await page.goBack();
+    await expectDashboardReady();
+
+    await allProjects.click();
     await expect(page).toHaveURL(/\/t\/default\/starbase/);
     await page.goBack();
     await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(() => window.scrollTo(0, 0));
+    await expectDashboardReady();
     const mobileControls = await page.locator('.eg-dashboard-controls').boundingBox();
     await expect(page.getByText('Showing the processes you can access', { exact: true })).toHaveCount(0);
     const mobileKpiTiles = page.locator('.eg-dashboard-tile');
@@ -399,12 +423,35 @@ test.describe.serial('Governance administration with the real local API', () => 
     expect(context.runtimeScopedEngineIds).toContain(fixture.runtimeScopedEngineId);
 
     const notice = page.locator('.cds--inline-notification').filter({ hasText: 'Showing the processes you can access' });
-    const controls = page.getByRole('group', { name: 'Process activity filters' });
+    const controls = page.locator('.eg-dashboard-controls');
+    await expect(controls.getByRole('group', { name: 'Process activity filters' })).toBeVisible();
     await expect(notice).toBeVisible();
     await expect(controls).toBeVisible();
     const [noticeBox, controlsBox] = await Promise.all([notice.boundingBox(), controls.boundingBox()]);
     expect(Math.abs(noticeBox!.x - controlsBox!.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(noticeBox!.width - controlsBox!.width)).toBeLessThanOrEqual(1);
+    const counter = controls.locator('.eg-work-status');
+    await expect(counter).toBeVisible();
     await captureManualScreenshot(page, 'dashboard-scoped-process-access-mobile.jpg', { stabilize: false });
+    const groups = await responseJson<{ items: { process: string }[] }>(
+      await page.request.get('/mission-control-api/incident-groups', {
+        params: { engineId: fixture.runtimeScopedEngineId, maxResults: 3 },
+      }), 'read scoped incident groups',
+    );
+    expect(groups.items.length).toBeLessThanOrEqual(3);
+    expect(groups.items.every(group => group.process === 'invoice-process')).toBe(true);
+    const history = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname.endsWith('/mission-control-api/process-overview') && url.searchParams.get('days') === '30';
+    });
+    const overview = page.getByRole('region', { name: 'Engine overview' });
+    await expect(overview.getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'true');
+    await overview.getByRole('button', { name: '30 days' }).click();
+    const response = await history;
+    expect(response.status()).toBe(200);
+    expect(new URL(response.url()).searchParams.get('engineId')).toBe(fixture.runtimeScopedEngineId);
+    await expect(overview.getByText(/Instances started|No processes started/).first()).toBeVisible();
+    await expect(counter).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
   });
 });

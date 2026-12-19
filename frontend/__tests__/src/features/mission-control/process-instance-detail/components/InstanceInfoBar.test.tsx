@@ -14,14 +14,14 @@ describe('InstanceInfoBar', () => {
     reason: `Missing permission ${permissionId}`,
   });
 
-  it('renders instance info when no history context', () => {
+  it.each([undefined, 'invalid', '2024-01-01T00:00:00Z'])('renders instance info for history start %s', startTime => {
     render(
       <InstanceInfoBar
         historyContext={null}
         defName="Order Process"
         instanceId="inst-1"
         processVersion={2}
-        histData={{ startTime: new Date('2024-01-01T00:00:00Z').toISOString() }}
+        histData={{ startTime }}
         parentId={null}
         status="ACTIVE"
         showModifyAction={true}
@@ -38,6 +38,8 @@ describe('InstanceInfoBar', () => {
     expect(screen.getByText('Order Process')).toBeInTheDocument();
     expect(screen.getByText('inst-1')).toBeInTheDocument();
     expect(screen.getByText('v2')).toBeInTheDocument();
+    expect(screen.queryByText(/NaN/)).toBeNull();
+    if (startTime !== '2024-01-01T00:00:00Z') expect(screen.queryByText('Elapsed')).toBeNull();
   });
 
   it('keeps completed activity timing separate from incidents elsewhere in the instance', () => {

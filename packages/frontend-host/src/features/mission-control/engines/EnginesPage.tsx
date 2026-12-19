@@ -49,6 +49,7 @@ import { evaluateActionSnapshot, GuardedOverflowMenu, GuardedOverflowMenuItem, u
 import { NativePluginSlotV1 } from '../../../plugins/nativePluginRuntime'
 import type { DeploymentHistoryView, DeploymentLineageView, DeploymentReceiptView } from '@enterpriseglue/shared/schemas/platform-admin/deployment-receipt.js'
 import { isEngineBackstopNativeAuthorizationEngineType } from '@enterpriseglue/shared/schemas/platform-admin/engine-backstop.js'
+import { ALL_ENGINE_CONNECTIONS, engineConnectionAllowed } from '@enterpriseglue/shared/schemas/platform-admin/platform-settings.js'
 import type {
   EngineOnboardingMode,
   PlatformSettings,
@@ -224,6 +225,34 @@ function SettingExplanation({
   )
 }
 
+function EngineConnectionField({ choices, ...props }: React.ComponentProps<typeof ExplainedDropdown> & {
+  choices: EngineChoice[]
+}) {
+  const { items, title, selectedId, onChange, disabled } = props
+  const current = choices.find(item => item.id === selectedId)
+  const allowed = items.some(item => item.id === selectedId)
+  if (items.length > 1 && allowed) return <ExplainedDropdown {...props} />
+
+  // Never silently replace a saved connection that predates the policy.
+  return (
+    <div style={{ display: 'grid', gap: 'var(--spacing-2)' }}>
+      <dl>
+        <dt style={{ fontSize: '0.75rem', color: 'var(--cds-text-secondary)' }}>{title}</dt>
+        <dd style={{ fontWeight: 600, marginTop: 'var(--spacing-2)' }}>{current?.label}</dd>
+      </dl>
+      <p style={{ fontSize: '0.8125rem', color: 'var(--cds-text-secondary)' }}>{current?.description}</p>
+      {!allowed && !disabled && (
+        <>
+          <p>This setting is unavailable for new connections. Choose an allowed option to change the connection.</p>
+          {items.length === 1
+            ? <Button kind="ghost" size="sm" type="button" onClick={() => onChange(items[0].id)}>Change to {items[0].label}</Button>
+            : <ExplainedDropdown {...props} title="Replacement" />}
+        </>
+      )}
+    </div>
+  )
+}
+
 function ExplainedDropdown({
   id,
   title,
@@ -336,7 +365,7 @@ export type EngineMutationForm = {
 
 type EngineMutationPayload = CreateEngineRequest | UpdateEngineRequest
 type EngineOnboardingSettings = Pick<PlatformSettings,
-  'engineOnboardingMode' | 'engineAccessAuthority' | 'credentiallessCustomerSidecarsEnabled' | 'governanceBehavior'
+  'engineOnboardingMode' | 'engineConnectionPolicy' | 'engineAccessAuthority' | 'credentiallessCustomerSidecarsEnabled' | 'governanceBehavior'
   | 'defaultGatewayBaseUrl' | 'exampleGatewayEnginePath'>
 
 export function isOAuth2ClientCredentialsFormIncomplete(
@@ -1600,15 +1629,25 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
   const engineAccessAuthority = platformSettingsQ.data?.engineAccessAuthority || 'manual'
   const legacyManualEngineOnboardingAllowed = platformSettingsQ.data?.governanceBehavior?.manualEngineRegistrationAllowed
     ?? isManualEngineOnboardingAllowed(engineOnboardingMode)
-  const hasServerPlatformActionAvailability = Boolean(permissions?.platformActionAvailability)
-  const manualEngineOnboardingAllowed = hasServerPlatformActionAvailability
-    ? createEngineDecision.allowed
-    : legacyManualEngineOnboardingAllowed
-  const canCreateEngine = createEngineDecision.allowed
-    && manualEngineOnboardingAllowed
-  const createEngineUnavailableReason = canCreateEngine || hasServerPlatformActionAvailability
-    ? createEngineDecision.reason
-    : 'Manual engine registration is disabled by the current onboarding policy.'
+  // Owners keep lifecycle permissions when registration of new engines is restricted.
+  const manualEngineOnboardingAllowed = legacyManualEngineOnboardingAllowed
+    && createEngineDecision.reasonCode !== 'engine_onboarding_external_only'
+  const connectionPolicy = platformSettingsQ.data?.engineConnectionPolicy ?? ALL_ENGINE_CONNECTIONS
+  const [editing, setEditing] = React.useState<EngineInventory | null>(null)
+  const canApproveGateway = permissions?.platform.includes('platform:engine-registration:manage') === true
+    && !permissions.platformActionAvailability?.restrictions['platform.external-engine-systems.manage']
+    && (Boolean(editing) || permissions.platform.includes('platform:engine:create'))
+  const connectionItems = CONNECTION_MODE_ITEMS.filter(item =>
+    connectionPolicy.connectionModes.includes(item.id as EngineConnectionMode)
+    && (item.id === 'direct' || canApproveGateway || editing?.connectionMode === 'customer_sidecar'))
+  const connectionRequired = connectionItems.length === 1
+  const defaultConnection = (connectionItems[0]?.id ?? 'direct') as EngineConnectionMode
+  const authenticationItems = (mode: EngineConnectionMode) => AUTH_ITEMS.filter(item =>
+    connectionPolicy.authTypes.includes(item.id as EngineAuthType)
+    && (item.id !== 'none' || (mode === 'customer_sidecar' && platformSettingsQ.data?.credentiallessCustomerSidecarsEnabled === true)))
+  const defaultAuth = (authenticationItems(defaultConnection)[0]?.id ?? 'basic') as EngineAuthType
+  const canCreateEngine = createEngineDecision.allowed && manualEngineOnboardingAllowed && platformSettingsQ.isSuccess
+    && (canApproveGateway || connectionPolicy.connectionModes.includes('direct'))
   const engineModal = useModal<EngineMutationForm>()
   const { notify } = useToast()
   async function copyEngineEndpoint(baseUrl?: string) {
@@ -1619,7 +1658,6 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
       notify({ kind: 'error', title: 'Unable to copy the engine URL' })
     }
   }
-  const [editing, setEditing] = React.useState<EngineInventory | null>(null)
   const [gatewayPath, setGatewayPath] = React.useState('')
   const [enteredGatewayOrigin, setEnteredGatewayOrigin] = React.useState<string | null>(null)
   const [useFullGatewayUrl, setUseFullGatewayUrl] = React.useState(false)
@@ -1652,7 +1690,7 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
 
   const gatewayOrigin = enteredGatewayOrigin ?? platformSettingsQ.data?.defaultGatewayBaseUrl
   const canUseGatewayPath = !editing && !isMultiTenantEnabled() && form.connectionMode === 'customer_sidecar' && Boolean(gatewayOrigin)
-  const useGatewayPath = canUseGatewayPath && !useFullGatewayUrl
+  const useGatewayPath = canUseGatewayPath && (connectionRequired || !useFullGatewayUrl)
   const parsedPath = GatewayEnginePathSchema.safeParse(gatewayPath)
   const previewEndpoint = useGatewayPath && parsedPath.success ? gatewayOrigin + parsedPath.data : undefined
   const dockerLoopbackSuggestion = getDockerLoopbackSuggestion(previewEndpoint ?? form.baseUrl.trim())
@@ -1738,8 +1776,8 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
       name: '',
       baseUrl: '',
       type: 'ion',
-      authType: 'basic',
-      connectionMode: 'direct',
+      authType: defaultAuth,
+      connectionMode: defaultConnection,
       username: '',
       passwordEnc: '',
       oauthTokenUrl: '',
@@ -1756,16 +1794,16 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
       pipelineReceiptEnabled: true,
     })
     engineModal.openModal()
-  }, [canCreateEngine, hasSingleTag, envTags, engineModal])
+  }, [canCreateEngine, defaultConnection, defaultAuth, hasSingleTag, envTags, engineModal])
 
   const didHandleOpenNewEngine = React.useRef(false)
   React.useEffect(() => {
     if (didHandleOpenNewEngine.current) return
-    if (!location?.state?.openNewEngine) return
+    if (!location?.state?.openNewEngine || !canCreateEngine) return
     didHandleOpenNewEngine.current = true
     openNew()
     navigate(safeRelativePath(`${location.pathname || ''}${location.search || ''}`), { replace: true, state: {} })
-  }, [location, navigate, openNew])
+  }, [location, navigate, openNew, canCreateEngine])
 
   const rows = React.useMemo(() => (listQ.data ?? []).filter((engine) =>
     !cloudWorkspace || engine.lifecycleStatus !== 'decommissioned',
@@ -1803,6 +1841,10 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
   const canSetEditingEnvironment = editing ? Boolean(editingActions?.canSetEnvironment || editingActions?.canEdit) : true
   const areAuthFieldsReadOnly = areSourceOwnedFieldsReadOnly || Boolean(editing && !canManageEditingSecrets)
   const isOAuth2ClientCredentialsIncomplete = isOAuth2ClientCredentialsFormIncomplete(form, editing)
+  const connectionChanged = !editing || form.baseUrl !== editing.baseUrl || form.connectionMode !== (editing.connectionMode || 'direct')
+    || form.authType !== (editing.authType || 'basic')
+  const prohibitedConnection = connectionChanged && !areSourceOwnedFieldsReadOnly
+    && !engineConnectionAllowed(connectionPolicy, form.connectionMode, form.authType)
   const isCredentiallessEndpointInvalid = form.authType === 'none'
     && (form.connectionMode !== 'customer_sidecar' || platformSettingsQ.data?.credentiallessCustomerSidecarsEnabled !== true)
   const deploymentTargetsQ = useQuery({
@@ -1955,6 +1997,8 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
   const hasPlatformEngineCreatePermission = Boolean(
     permissions?.platform?.includes('platform:engine:create'),
   )
+  const canManageTopology = editing?.tenancyMode === 'shared' || hasPlatformEngineCreatePermission
+    || permissions?.platform?.includes('platform:engine-registration:manage')
 
   if (view === 'access') {
     const engine = rows.find(row => row.id === engineId) || governanceEngines.find(row => row.id === engineId)
@@ -1993,6 +2037,13 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
           {governanceEngines.map(engine => <tr key={engine.id}><td>{engine.name}</td><td><button className="eg-access-link" onClick={()=>openMembersPanel(engine)}>Manage access</button></td></tr>)}
         </tbody></table>
       </section>}
+      {platformSettingsQ.isError && (
+        <ActionableNotification
+          lowContrast inline hideCloseButton kind="error" title="Could not load engine connection settings"
+          subtitle="Reload the settings before adding an engine." actionButtonLabel="Retry"
+          onActionButtonClick={() => { void platformSettingsQ.refetch() }}
+        />
+      )}
       {/* Access Error State */}
       {listQ.isError && (() => {
         const accessErr = isEngineAccessError(listQ.error)
@@ -2013,7 +2064,7 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
         )
       })()}
 
-      {!cloudWorkspace && !listQ.isLoading && rows.length > 0 && !hasPlatformEngineCreatePermission && (
+      {!cloudWorkspace && !listQ.isLoading && rows.length > 0 && !canCreateEngine && (
         <InlineNotification
           lowContrast
           kind="info"
@@ -2034,8 +2085,8 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
                 value={searchQuery}
                 placeholder="Search engines"
               />
-              {manualEngineOnboardingAllowed && (
-                <Button kind="primary" renderIcon={Add} onClick={openNew} disabled={!canCreateEngine} title={canCreateEngine ? undefined : createEngineUnavailableReason}>
+              {canCreateEngine && (
+                <Button kind="primary" renderIcon={Add} onClick={openNew}>
                   Add engine
                 </Button>
               )}
@@ -2071,13 +2122,13 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
             </h3>
             <p style={{ margin: '8px 0 0 0', fontSize: '14px', color: 'var(--color-text-secondary)', maxWidth: '400px' }}>
               {manualEngineOnboardingAllowed
-                ? 'Get started by adding your first workflow engine connection'
+                ? (canCreateEngine ? 'Get started by adding your first workflow engine connection' : 'There are no engines available to you.')
                 : cloudWorkspace
                   ? 'There are no engines available in this organization.'
                   : 'Engines are registered by external systems for this platform.'}
             </p>
           </div>
-          {manualEngineOnboardingAllowed && (
+          {canCreateEngine && (
             <Button
               kind="secondary"
               size="md"
@@ -2086,8 +2137,6 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
               onMouseLeave={() => setIsAddFirstEngineHover(false)}
               renderIcon={Add}
               onClick={openNew}
-              disabled={!canCreateEngine}
-              title={canCreateEngine ? undefined : createEngineUnavailableReason}
             >
               Add your first engine
             </Button>
@@ -2136,8 +2185,8 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
                       disabled={metadataFilterOptions.length === 1}
                       title={metadataFilterOptions.length === 1 ? 'No engine metadata labels are available' : undefined}
                     />
-                    {manualEngineOnboardingAllowed && (
-                      <Button kind="primary" renderIcon={Add} onClick={openNew} disabled={!canCreateEngine} title={canCreateEngine ? undefined : createEngineUnavailableReason}>
+                    {canCreateEngine && (
+                      <Button kind="primary" renderIcon={Add} onClick={openNew}>
                         Add engine
                       </Button>
                     )}
@@ -2370,7 +2419,7 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
       )}
 
       <FormModal
-        open={engineModal.isOpen}
+        open={engineModal.isOpen && Boolean(editing || canCreateEngine)}
         onClose={() => {
           engineModal.closeModal()
           setEditing(null)
@@ -2412,21 +2461,21 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
         title={editing ? (isEngineFormReadOnly ? 'Engine details' : isEngineEnvironmentOnlyEditable ? 'Edit engine environment' : 'Edit engine') : 'Add engine'}
         submitText={editing ? (isEngineFormReadOnly ? 'Close' : 'Save') : 'Create'}
         busy={createM.isPending || updateM.isPending || setEnvironmentM.isPending}
-        submitDisabled={isEngineFormReadOnly ? false : isEngineEnvironmentOnlyEditable ? setEnvironmentM.isPending : (!form.name || (!areSourceOwnedFieldsReadOnly && (useGatewayPath ? !previewEndpoint : !form.baseUrl)) || (!areAuthFieldsReadOnly && (isOAuth2ClientCredentialsIncomplete || isCredentiallessEndpointInvalid)) || (!editing && !canCreateEngine))}
+        submitDisabled={isEngineFormReadOnly ? false : isEngineEnvironmentOnlyEditable ? setEnvironmentM.isPending : (!form.name || prohibitedConnection || (!areSourceOwnedFieldsReadOnly && (useGatewayPath ? !previewEndpoint : !form.baseUrl)) || (!areAuthFieldsReadOnly && (isOAuth2ClientCredentialsIncomplete || isCredentiallessEndpointInvalid)) || (!editing && !canCreateEngine))}
         size="lg"
       >
         {editing && engineDetailSections.includes('registration') && <EngineRegistrationSection engine={editing} />}
         {editing && !isManagedCloudEngine && (
           <EngineTenancyPanel
             engine={editing}
-            canManage={Boolean(editingActions?.canEdit && !isConfigLocked && !isExternallyManagedEngine(editing))}
+            canManage={Boolean(editingActions?.canEdit && canManageTopology && !isConfigLocked && !isExternallyManagedEngine(editing))}
             managementReason={isConfigLocked
               ? 'This topology is managed by its configuration bundle.'
               : isExternallyManagedEngine(editing)
                 ? 'This topology is managed by its external registration source.'
-                : editingActions?.canEdit
-                  ? null
-                  : 'Engine edit permission is required to change topology or tenant mappings.'}
+                : !editingActions?.canEdit
+                  ? 'Engine edit permission is required to change topology or tenant mappings.'
+                  : canManageTopology ? null : 'Registry permission is required to change engine ownership across workspaces.'}
           />
         )}
         {editing?.type === 'camunda7' && <CamundaNativeGrantMigrationPanel engineId={editing.id} />}
@@ -2524,7 +2573,9 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
             lowContrast
             kind="info"
             title="Required settings and defaults"
-            subtitle="Enter the engine name and endpoint. Review the connection and authentication settings before creating the engine. Shared engines require tenant mappings after creation."
+            subtitle={hasPlatformEngineCreatePermission
+              ? 'Enter the engine name and endpoint. Review the connection and authentication settings before creating the engine. Shared engines require tenant mappings after creation.'
+              : 'You will own this engine in the current workspace. Other users need permission to access it.'}
             hideCloseButton
           />
         )}
@@ -2550,16 +2601,25 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
             onChange={(type) => setForm((current: EngineMutationForm) => ({ ...current, type: type as EngineType }))}
             disabled={createM.isPending || updateM.isPending || setEnvironmentM.isPending || areSourceOwnedFieldsReadOnly || isEngineFormReadOnly || isEngineEnvironmentOnlyEditable}
           />
-          <ExplainedDropdown
+          <EngineConnectionField
             id="eng-connection-mode"
             title="How EnterpriseGlue connects"
             placeholder="Choose a connection path"
-            items={CONNECTION_MODE_ITEMS}
+            choices={CONNECTION_MODE_ITEMS}
+            items={connectionItems}
             selectedId={form.connectionMode}
-            onChange={(connectionMode) => setForm((current: EngineMutationForm) => ({ ...current, connectionMode: connectionMode as EngineConnectionMode }))}
+            onChange={(value) => {
+              const connectionMode = value as EngineConnectionMode
+              const methods = authenticationItems(connectionMode)
+              setForm((current: EngineMutationForm) => ({
+                ...current, connectionMode,
+                authType: !editing && !methods.some(item => item.id === current.authType)
+                  ? methods[0].id as EngineAuthType : current.authType,
+              }))
+            }}
             disabled={createM.isPending || updateM.isPending || setEnvironmentM.isPending || areSourceOwnedFieldsReadOnly || isEngineFormReadOnly || isEngineEnvironmentOnlyEditable}
           />
-          {canUseGatewayPath && (
+          {canUseGatewayPath && !connectionRequired && (
             <Button kind="ghost" size="sm" type="button" onClick={() => setUseFullGatewayUrl(!useFullGatewayUrl)}>
               {useFullGatewayUrl ? 'Use gateway path' : 'Enter full URL'}
             </Button>
@@ -2645,11 +2705,12 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
           title="Endpoint authentication"
           description="Choose how EnterpriseGlue proves its identity to the endpoint URL above. This is separate from user access inside EnterpriseGlue."
         >
-          <ExplainedDropdown
+          <EngineConnectionField
             id="eng-auth"
             title="How EnterpriseGlue authenticates"
             placeholder="Choose an authentication method"
-            items={AUTH_ITEMS}
+            choices={AUTH_ITEMS}
+            items={authenticationItems(form.connectionMode)}
             selectedId={form.authType}
             onChange={(authType) => setForm((current: EngineMutationForm) => ({ ...current, authType: authType as EngineAuthType }))}
             disabled={createM.isPending || updateM.isPending || setEnvironmentM.isPending || areAuthFieldsReadOnly || isEngineFormReadOnly || isEngineEnvironmentOnlyEditable}
@@ -2755,12 +2816,12 @@ export default function Engines({ view = 'inventory' }: { view?: 'inventory' | '
 
         <EngineFormSection
           id="engine-access-settings"
-          title={isManagedCloudEngine ? 'Runtime access' : 'Tenant ownership and runtime access'}
-          description={isManagedCloudEngine
+          title={isManagedCloudEngine || !hasPlatformEngineCreatePermission ? 'Runtime access' : 'Tenant ownership and runtime access'}
+          description={isManagedCloudEngine || !hasPlatformEngineCreatePermission
             ? 'Choose whether access is granted for the whole engine or for selected resources.'
             : 'Tenant ownership decides which tenant owns runtime data. Runtime access decides whether access is granted for the whole engine or for selected resources. Neither setting creates user-group mappings.'}
         >
-          {!editing && (
+          {!editing && hasPlatformEngineCreatePermission && (
             <ExplainedDropdown
               id="eng-tenancy-mode"
               title="Who will use this engine?"

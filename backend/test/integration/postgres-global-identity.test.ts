@@ -51,6 +51,7 @@ import { authzGroupService } from '@enterpriseglue/shared/services/platform-admi
 import { permissionService } from '@enterpriseglue/shared/services/platform-admin/permissions.js';
 import { logger } from '@enterpriseglue/shared/utils/logger.js';
 import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
+import { PlatformSettings } from '@enterpriseglue/shared/infrastructure/persistence/entities/PlatformSettings.js';
 import { ExternalIdentity } from '@enterpriseglue/shared/infrastructure/persistence/entities/ExternalIdentity.js';
 import { RefreshToken } from '@enterpriseglue/shared/infrastructure/persistence/entities/RefreshToken.js';
 import { SsoSyncRun } from '@enterpriseglue/shared/infrastructure/persistence/entities/SsoSyncRun.js';
@@ -76,6 +77,7 @@ import { userService } from '@enterpriseglue/shared/services/platform-admin/User
 import { claimActivePlatformAdministratorMembership, PLATFORM_ADMINISTRATORS_GROUP_ID } from '@enterpriseglue/shared/services/platform-admin/PlatformAdministratorMembershipService.js';
 import loginRoutes from '@enterpriseglue/backend-host/modules/auth/routes/login.js';
 import meRoutes from '@enterpriseglue/backend-host/modules/auth/routes/me.js';
+import engineRoutes from '@enterpriseglue/backend-host/modules/mission-control/engines/routes.js';
 import { Tenant } from '@enterpriseglue/shared/infrastructure/persistence/entities/Tenant.js';
 import { GitProvider } from '@enterpriseglue/shared/infrastructure/persistence/entities/GitProvider.js';
 import { getTenantDatabaseContext, runWithTenantDatabaseContext } from '@enterpriseglue/shared/services/tenant-database-context.js';
@@ -139,6 +141,7 @@ describe('verified global OIDC callback and renewable sessions under forced Post
     installBrowserRequestProtection(app);
     app.use(identityRoutes);app.use(refreshRoutes);app.use(tenantRoutes);app.use(cloudEmailRoutes);app.use(loginRoutes);
     app.use(meRoutes);
+    app.use(engineRoutes);
     app.use(rateLimit({ windowMs: 60_000, limit: 50, standardHeaders: true, legacyHeaders: false }));
     app.get('/cloud-probe',requireCloudAccountOrTenantAuth,(req,res)=>res.json({userId:req.user!.userId,sessionClass:req.user!.sessionClass,
       tenantId:req.user!.tenantId, authenticationMethod:req.user!.authenticationMethod, mfaVerified:req.user!.mfaVerified}));
@@ -927,5 +930,50 @@ describe('verified global OIDC callback and renewable sessions under forced Post
     expect((await browser.get('/api/auth/my-tenants')).body).toEqual([]);
   });
 
+  it('lets a Cloud member register a dedicated engine only in their active organization', async () => {
+    const { browser, callback } = await signIn('engine-member', 'engine-member@example.test');
+    expect(callback.status).toBe(302);
+    const userId = (await browser.get('/cloud-probe').expect(200)).body.userId;
+    const path = '/engines-api/engines';
+    const payload = {
+      name: 'Member engine', type: 'operaton', baseUrl: 'https://engine.example.com/engine-rest',
+      metadataDiscoveryEnabled: false, deploymentDiscoveryEnabled: false,
+    };
+    expect((await browserPost(browser, path, payload)).status).toBe(401);
+    const first = { id: 'engine-org-a', slug: 'engine-org-a', name: 'Engine A', status: 'active' as const,
+      placementKey: 'fixture', placementEpoch: 1, createdByUserId: null, createdAt: 1, updatedAt: 1 };
+    const second = { ...first, id: 'engine-org-b', slug: 'engine-org-b', name: 'Engine B' };
+    for (const tenant of [first, second]) {
+      await runtime.getRepository(Tenant).insert(tenant);
+      await runWithTenantDatabaseContext({ tenantId: tenant.id, tenantSlug: tenant.slug },
+        () => tenantService.addMember(tenant.id, userId, 'member', 'fixture-operator'));
+    }
+    const switchTo = (tenantSlug: string) => browserPost(browser, '/api/auth/switch-tenant', { tenantSlug });
+    expect((await switchTo(first.slug)).status).toBe(200);
+    const platform = (await browser.get('/tenant-permissions-probe').expect(200)).body.platform;
+    expect(platform).toContain('platform:engine:create-own');
+    expect(platform).not.toContain('platform:engine:create');
+    // This fixture synchronizes entities directly. A missing or legacy setting
+    // must keep the gate until fresh bootstrap or an operator opts in.
+    expect((await browserPost(browser, path, payload)).status).toBe(403);
+    await owner.getRepository(PlatformSettings).save({ id: 'default', updatedAt: Date.now(), engineOnboardingMode: 'self_service' });
+    const created = await browserPost(browser, path, payload);
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    expect(created.body).toMatchObject({ ownerId: userId, tenantId: first.id, tenancyMode: 'dedicated' });
+    const detail = `${path}/${created.body.id}`;
+    await browser.get(detail).expect(200);
+    expect((await switchTo(second.slug)).status).toBe(200);
+    expect([403, 404]).toContain((await browser.get(detail)).status);
+    expect((await browser.get(path).expect(200)).body).not.toContainEqual(expect.objectContaining({ id: created.body.id }));
+    await owner.getRepository(PlatformSettings).save({ id: 'default', updatedAt: Date.now(), engineConnectionPolicy: { connectionModes: ['customer_sidecar'], authTypes: ['basic'] } });
+    const policy = (await browser.get('/api/auth/platform-settings').expect(200)).body;
+    expect(policy.engineConnectionPolicy).toEqual({ connectionModes: ['customer_sidecar'], authTypes: ['basic'] });
+    expect(policy).not.toHaveProperty('defaultGatewayBaseUrl');
+    expect((await browserPost(browser, path, { ...payload, connectionMode: 'direct' })).status).toBe(403);
+    expect((await browserPost(browser, path, { ...payload, connectionMode: 'customer_sidecar', authType: 'bearer' })).status).toBe(403);
+    const sidecar = await browserPost(browser, path, { ...payload, connectionMode: 'customer_sidecar' });
+    expect(sidecar.status, JSON.stringify(sidecar.body)).toBe(403);
+    expect((await browser.get(path).expect(200)).body).toHaveLength(0);
+  }, 60_000);
 
 });

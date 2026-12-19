@@ -591,6 +591,7 @@ class ConfigBundleExportService {
           } } : {}),
           ...(sectionNames.has('deployment') ? { deployment: {
             defaultDeployRoles: jsonArray(platformSettings.defaultDeployRoles),
+            engineConnectionPolicy: platformSettings.engineConnectionPolicy ?? ALL_ENGINE_CONNECTIONS,
             credentiallessCustomerSidecarsEnabled: platformSettings.credentiallessCustomerSidecarsEnabled,
             ...gateway,
           } } : {}),
@@ -666,3 +667,4 @@ class ConfigBundleExportService {
 }
 
 export const configBundleExportService = new ConfigBundleExportService();
+import { ALL_ENGINE_CONNECTIONS } from '../../schemas/platform-admin/platform-settings.js';

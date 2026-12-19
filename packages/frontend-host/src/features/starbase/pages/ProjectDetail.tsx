@@ -34,6 +34,7 @@ import ConfirmDeleteModal from '../../shared/components/ConfirmDeleteModal'
 import { useModal } from '../../../shared/hooks/useModal'
 import { ErrorState } from '../../shared/components'
 import { ProjectAccessError, isProjectAccessError } from '../components/ProjectAccessError'
+import { recordProject, workScope } from '../../dashboard/workHistory'
 import { useProjectActionFence } from '../hooks/useProjectActionFence'
 import { useProjectUpload } from '../hooks/useProjectUpload'
 import { UpdateFileMetadataResponseSchema } from '@enterpriseglue/shared/schemas/starbase/file.js'
@@ -49,7 +50,7 @@ import { getAccessibleEngines, requestEngineProjectAccess } from '../../mission-
 import { filesApi } from '../../../api/starbase/files'
 import { foldersApi } from '../../../api/starbase/folders'
 import { projectsApi } from '../../../api/starbase/projects'
-import { PlatformPermission, ProjectPermission } from '../../../shared/auth/permissions'
+import { PlatformPermission, hasAssignedEngineAccess, ProjectPermission } from '../../../shared/auth/permissions'
 import { evaluateActionSnapshot } from '../../../shared/auth/guards'
 import { useSelectedEngine } from '../../../components/EngineSelector'
 import { parseApiError } from '../../../shared/api/apiErrorUtils'
@@ -242,7 +243,7 @@ export function formatProjectInheritedRoleAssignmentSourceLineage(
 
 export default function ProjectDetail() {
   const { projectId } = useParams()
-  const location = useLocation() as { state?: { name?: string } }
+  const location = useLocation()
   const { tenantNavigate, toTenantPath, navigate } = useTenantNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const [query, setQuery] = React.useState('')
@@ -274,7 +275,8 @@ export default function ProjectDetail() {
   const [moveTarget, setMoveTarget] = React.useState<string | 'ROOT'>('ROOT')
   const [allFolders, setAllFolders] = React.useState<FolderSummary[] | null>(null)
   // deployModal hook defined above
-  const selectedEngineId = useSelectedEngine()
+  const hasEngineAccess = hasAssignedEngineAccess(permissions)
+  const selectedEngineId = useSelectedEngine(hasEngineAccess)
   const [deployEngineId, setDeployEngineId] = React.useState<string | undefined>(undefined)
   const [deployScope, setDeployScope] = React.useState<'project'|'folder'|'files'>('project')
   const [deployRecursive, setDeployRecursive] = React.useState(true)
@@ -376,7 +378,7 @@ export default function ProjectDetail() {
   const enginesQ = useQuery({
     queryKey: ['engines','list'],
     queryFn: getAccessibleEngines,
-    enabled: deployModal.isOpen || deploymentTargetsOpen,
+    enabled: hasEngineAccess && (deployModal.isOpen || deploymentTargetsOpen),
   })
   // Set default deploy engine when engines load or selected engine changes
   React.useEffect(() => {
@@ -401,6 +403,11 @@ export default function ProjectDetail() {
     queryFn: () => projectsApi.getContents(projectId!, folderId),
     enabled: !!projectId,
   })
+
+  const visitScope = workScope(user, permissions, location.pathname)
+  React.useEffect(() => {
+    if (projectId && contentsQ.isSuccess && !contentsQ.isFetching) recordProject(visitScope, projectId)
+  }, [visitScope, projectId, contentsQ.isSuccess, contentsQ.isFetching])
 
   // Fetch git repository info to check if project has git connection
   const gitRepoQ = useQuery({
@@ -717,7 +724,7 @@ export default function ProjectDetail() {
   const engineAccessQ = useQuery({
     queryKey: ['project-engine-access', projectId],
     queryFn: () => projectsApi.getEngineAccess(projectId!),
-    enabled: !!projectId,
+    enabled: hasEngineAccess && !!projectId,
   })
 
   // Engine access request mutation
@@ -798,8 +805,8 @@ export default function ProjectDetail() {
       'Ask a project owner to connect an engine.',
     )
   const canManageGitConnection = hasProjectPermissionForCurrentUser(ProjectPermission.GIT_CONNECT)
-  const hasDeployPermission = hasProjectPermissionOrAction(ProjectPermission.DEPLOY, 'project.deploy.create')
-  const canViewDeploymentOptions = canViewFiles
+  const hasDeployPermission = hasEngineAccess && hasProjectPermissionOrAction(ProjectPermission.DEPLOY, 'project.deploy.create')
+  const canViewDeploymentOptions = hasEngineAccess && canViewFiles
   const canReadPlatformProjectEngineTargets = hasPlatformPermission(PlatformPermission.PROJECT_ENGINE_TARGETS_VIEW) ||
     hasPlatformPermission(PlatformPermission.PROJECT_ENGINE_TARGETS_MANAGE)
   const canManagePlatformProjectEngineTargets = hasPlatformPermission(PlatformPermission.PROJECT_ENGINE_TARGETS_MANAGE)
@@ -820,7 +827,7 @@ export default function ProjectDetail() {
     'platform.project-engine-targets.manage',
     { type: 'platform', id: null },
   )
-  const canReadProjectEngineTargets = canReadScopedProjectEngineTargets || canReadPlatformProjectEngineTargets
+  const canReadProjectEngineTargets = hasEngineAccess && (canReadScopedProjectEngineTargets || canReadPlatformProjectEngineTargets)
   const deploymentTargetsApiScope = canManageScopedProjectEngineTargets || (canReadScopedProjectEngineTargets && !canReadPlatformProjectEngineTargets)
     ? 'project'
     : 'platform'
@@ -1653,9 +1660,7 @@ export default function ProjectDetail() {
           deploymentTargetsUnavailableReason={deploymentTargetsUnavailableReason}
           onDownloadProject={downloadProject}
           onOpenGitSettings={() => setGitSettingsOpen(true)}
-          onOpenDeploymentTargets={() => {
-            if (canReadProjectEngineTargets) setDeploymentTargetsOpen(true)
-          }}
+          onOpenDeploymentTargets={canReadProjectEngineTargets ? () => setDeploymentTargetsOpen(true) : undefined}
         />
 
         {/* Git token warning banner */}
@@ -2212,7 +2217,7 @@ export default function ProjectDetail() {
 
         {/* Engine Access Modal */}
         <EngineAccessModal
-          open={engineAccessOpen}
+          open={canViewDeploymentOptions && engineAccessOpen}
           onClose={() => setEngineAccessOpen(false)}
           engineAccessQ={engineAccessQ}
           canRequestEngineAccess={canRequestEngineAccess}
@@ -2227,7 +2232,7 @@ export default function ProjectDetail() {
           <DeployDialog
             projectId={projectId}
             fileIds={selectedAtOpen}
-            open={deployModal.isOpen}
+            open={canDeployProjectActions && deployModal.isOpen}
             onClose={() => {
               deployModal.closeModal()
               setSelectedAtOpen([])
@@ -2249,7 +2254,7 @@ export default function ProjectDetail() {
         {projectId && (
           <ProjectDeploymentTargetsModal
             projectId={projectId}
-            open={deploymentTargetsOpen}
+            open={canReadProjectEngineTargets && deploymentTargetsOpen}
             onClose={() => setDeploymentTargetsOpen(false)}
             apiScope={deploymentTargetsApiScope}
             projectEngineTargetMode={platformSettings?.projectEngineTargetMode}

@@ -289,6 +289,14 @@ describe('useOnlineProjectWizard', () => {
     })).toBe('No latest BPMN or DMN definitions found. The project-engine import target will be created.');
   });
 
+  it('skips engine inventory for project creators without an import grant', () => {
+    setAuthPermissions({ platform: ['project:create'], projects: [], engines: [{ resourceId: 'viewer', permissions: ['engine:instance:view'] }] });
+    const { result } = renderWizard();
+    expect(result.current.hasImportAccess).toBe(false);
+    expect(result.current.importableEnginesQuery.fetchStatus).toBe('idle');
+    expect(vi.mocked(apiClient.get).mock.calls.map(([url]) => url)).not.toContain('/engines-api/engines');
+  });
+
   it('does not fetch import preview when the selected engine import action is denied', async () => {
     setAuthPermissions({ platform: ['project:create'], projects: [], engines: [] });
     authState.hasEnginePermission.mockReturnValue(false);
