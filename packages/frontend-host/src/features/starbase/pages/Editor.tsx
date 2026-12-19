@@ -39,6 +39,7 @@ import { useSelectedEngine } from '../../../components/EngineSelector'
 import { useToast } from '../../../shared/notifications/ToastProvider'
 import { useDeployedSnapshotRestore } from '../hooks/useDeployedSnapshotRestore'
 import { useMissionControlEditorHandoff } from '../hooks/useMissionControlEditorHandoff'
+import { instancePath, readableEngine, recordFile, validId, workScope } from '../../dashboard/workHistory'
 import { useEditorMissionControlBridge } from '../hooks/useEditorMissionControlBridge'
 import { BridgeAccessNotice } from '../../../shared/auth/BridgeAccessNotice'
 import { matchesDeployedEditorBaseline } from '../utils/missionControlEditorSelection'
@@ -182,6 +183,15 @@ export default function Editor() {
     refetchOnWindowFocus: false, // Prevent refetch on tab switch which would reset canvas
   })
   const currentProjectId = fileQ.data?.projectId ?? null
+  const workspace = workScope(user, permissions, location.pathname)
+  const comparison = location.state?.comparison
+  const sourceInstance = phase2IsMissionControl && readableEngine(permissions, phase2EngineId)
+    && validId(location.state?.fromInstance) ? location.state.fromInstance : null
+  React.useEffect(() => {
+    if (workspace && fileId && currentProjectId && fileQ.data?.id === fileId && fileQ.isSuccess && !fileQ.isFetching) {
+      recordFile(workspace, fileId, currentProjectId)
+    }
+  }, [workspace, fileId, currentProjectId, fileQ.data?.id, fileQ.isSuccess, fileQ.isFetching])
   const currentFolderId = fileQ.data?.folderId ?? null
 
   const currentProjectResource = React.useMemo(
@@ -349,8 +359,8 @@ export default function Editor() {
   )
 
   const lastSelectionStorageKey = React.useMemo(
-    () => (fileId ? `starbase:lastSelection:${fileId}` : null),
-    [fileId]
+    () => (fileId && workspace ? `starbase:lastSelection:${workspace}:${fileId}` : null),
+    [fileId, workspace]
   )
 
   const clearPendingAutosave = React.useCallback(() => {
@@ -1872,6 +1882,29 @@ export default function Editor() {
   }, [modelerReady, lastSelectionStorageKey])
 
   React.useEffect(() => {
+    const modeler = modelerRef.current
+    if (!modelerReady || !modeler || !lastSelectionStorageKey || fileQ.data?.type !== 'bpmn') return
+    const canvas = modeler.get('canvas')
+    const key = lastSelectionStorageKey + ':view'
+    const saveView = () => {
+      try {
+        const { x, y, width, height } = canvas.viewbox()
+        sessionStorage.setItem(key, JSON.stringify({ x, y, width, height }))
+      } catch { /* unavailable storage */ }
+    }
+    if (location.state?.resumeWork && !location.state?.focusElementId) {
+      try {
+        const box = JSON.parse(sessionStorage.getItem(key) || 'null')
+        if (box && [box.x, box.y, box.width, box.height].every(Number.isFinite) && box.width > 0 && box.height > 0) {
+          canvas.viewbox(box)
+        }
+      } catch { /* fall back to fit viewport */ }
+    }
+    modeler.on?.('canvas.viewbox.changed', saveView)
+    return () => { modeler.off?.('canvas.viewbox.changed', saveView) }
+  }, [modelerReady, lastSelectionStorageKey, fileQ.data?.type, location.state])
+
+  React.useEffect(() => {
     const focusElementId = location.state?.focusElementId ? String(location.state.focusElementId) : null
     if (!modelerReady || !modelerRef.current || !focusElementId) return
     const focusKey = `${fileId}:${focusElementId}`
@@ -2299,6 +2332,19 @@ export default function Editor() {
             </Button>
           ) : undefined}
         >
+          {workspace && comparison?.scope === workspace && comparison.fileId === fileId &&
+            readableEngine(permissions, comparison.engineId) && <BreadcrumbItem>
+            <a href={toTenantPath('/')} onClick={e => {
+              e.preventDefault()
+              tenantNavigate('/', { state: { comparison } })
+            }}>Back to comparison</a>
+          </BreadcrumbItem>}
+          {sourceInstance && phase2EngineId && <BreadcrumbItem>
+            <a href={toTenantPath(instancePath(phase2EngineId, sourceInstance))}
+              onClick={e => { e.preventDefault(); tenantNavigate(instancePath(phase2EngineId, sourceInstance)) }}>
+              Back to instance
+            </a>
+          </BreadcrumbItem>}
           <BreadcrumbItem>
             <a href={toTenantPath('/starbase')} onClick={(e) => { e.preventDefault(); navigateFromBreadcrumb('/starbase'); }}>Starbase</a>
           </BreadcrumbItem>
@@ -2662,6 +2708,8 @@ export default function Editor() {
             <div style={{ height: '100%', background: 'var(--color-bg-primary)' }}>
               <DMNCanvas
                 key={f.id}
+                selectionKey={lastSelectionStorageKey}
+                focusCellId={location.state?.focusCellId}
                 xml={f.xml}
                 readOnly={collaborationReadOnly}
                 onModelerReady={(m) => { 

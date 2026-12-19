@@ -28,6 +28,7 @@ import { getUiErrorMessage } from '../../../shared/api/apiErrorUtils'
 import { apiClient } from '../../../shared/api/client'
 import { fetchList } from '../../../shared/api/fetchList';
 import { useStarbaseEditBridge } from '../shared/useStarbaseEditBridge'
+import { InvestigationNav } from '../../dashboard/InvestigationNav'
 import { BridgeAccessNotice } from '../../../shared/auth/BridgeAccessNotice'
 import { getProcessInstanceVariableHistory, modifyProcessInstanceVariables } from './api/processInstances'
 import type { DecisionIo, HistoricDecisionInstanceLite, VariableHistoryTarget } from './components/types'
@@ -875,6 +876,8 @@ export default function ProcessInstanceDetailPage() {
   )
 
   const starbaseBridge = useStarbaseEditBridge({ engineId: selectedEngineId, kind: 'process',
+    fromInstance: instanceId,
+    focusElementId: incidentsQ.data?.find(item => item.activityId)?.activityId || undefined,
     definitionKey: defKey, definitionId: defId, version: processVersion,
     editTarget: processEditTarget, isFetching: processEditTargetQ.isFetching, viewKey: instanceId || undefined });
 
@@ -1058,6 +1061,7 @@ export default function ProcessInstanceDetailPage() {
           {instanceId}
         </BreadcrumbItem>
       </BreadcrumbBar>
+      <InvestigationNav engine={selectedEngineId} id={instanceId} disabled={isModMode} />
       <BridgeAccessNotice title="Starbase edit unavailable" decision={starbaseBridge.decision} error={starbaseBridge.error} />
 
       {/* SplitPane wrapper - needed because react-split-pane uses absolute positioning */}

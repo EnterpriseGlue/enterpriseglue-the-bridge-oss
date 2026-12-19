@@ -15,7 +15,8 @@
   "summary": "Fresh installations allow workspace members to register dedicated direct engines. Upgrades retain existing registration permissions. Administrators can restrict registration, connection routes and authentication methods.",
   "userImpact": [
     "Creating an engine grants ownership of that engine. Access to other engines still requires a grant.",
-    "Users without engine access or registration permission see projects and files on the dashboard. Engine controls and deployment options appear only when applicable."
+    "Users without engine access or registration permission see projects and files on the dashboard. Engine controls and deployment options appear only when applicable.",
+    "Resume recent models and switch work with Ctrl or Command plus K. Operators can inspect groups of affected instances and compare a recent file with a verified deployment."
   ],
   "upgrade": {
     "required": true,
@@ -61,6 +62,7 @@
   },
   "knownLimitations": [
     "The registration policy applies across the platform.",
+    "Recent files are local to the browser tab. Incident groups cover up to 50 affected instances. Comparison previews cover named BPMN elements and DMN rows.",
     "For shared gateway ownership and upstream identity, use the external registry. Manual registration cannot identify arbitrary aliases of the same upstream."
   ],
   "rollback": [

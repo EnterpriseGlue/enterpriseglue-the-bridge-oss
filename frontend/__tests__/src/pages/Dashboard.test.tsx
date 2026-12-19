@@ -1,18 +1,17 @@
 import React from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Dashboard from '@src/pages/Dashboard';
 import { apiClient } from '@src/shared/api/client';
 import { PlatformPermission } from '@src/shared/auth/permissions';
-import { useDashboardFilterStore } from '@src/stores/dashboardFilterStore';
 
 const authMocks = vi.hoisted(() => ({
   hasPlatformPermission: vi.fn(),
   hasAnyEnginePermission: vi.fn(),
   permissions: {
-    platform: ['platform:dashboard:view'],
+    platform: ['platform:dashboard:view', 'project:create'],
     projects: [],
     engines: [],
   },
@@ -91,9 +90,9 @@ describe('Dashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
-    useDashboardFilterStore.setState({ timePeriod: 7 });
+    sessionStorage.clear();
     authMocks.permissions = {
-      platform: ['platform:dashboard:view'],
+      platform: ['platform:dashboard:view', 'project:create'],
       projects: [],
       engines: [],
     };
@@ -124,7 +123,8 @@ describe('Dashboard', () => {
   it('omits engine data and runtime controls until authorized and keeps a first-engine path', async () => {
     mockDashboardApi({ totalFiles: 0 });
     const denied = renderDashboard();
-    expect(await screen.findByText('Files')).toBeVisible();
+    expect(await screen.findByText('Projects')).toBeVisible();
+    expect(screen.queryByText('Saved for later')).not.toBeInTheDocument();
     expect(screen.queryByText('Engines')).not.toBeInTheDocument();
     expect(screen.queryByTestId('engine-selector')).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Time period' })).not.toBeInTheDocument();
@@ -225,9 +225,10 @@ describe('Dashboard', () => {
 
     renderDashboard();
 
-    await waitFor(() => {
-      expect(screen.getByText('File Structure')).toBeInTheDocument();
-    });
+    const details = await screen.findByText('File types · 3 files');
+    expect(details.closest('details')).not.toHaveAttribute('open');
+    details.click();
+    expect(screen.getByText('File Structure')).toBeVisible();
 
     expect(screen.getAllByText('BPMN')).toHaveLength(2);
     expect(screen.getAllByText('DMN')).toHaveLength(2);
@@ -267,51 +268,48 @@ describe('Dashboard', () => {
       if (url === '/api/dashboard/stats') return Promise.resolve({ totalProjects: 1, totalFiles: 0, fileTypes: { bpmn: 0, dmn: 0, form: 0 } });
       if (url === '/engines-api/engines') return Promise.resolve([{ id: 'engine-central' }]);
       if (url === '/mission-control-api/process-instances') {
-        expect(query).toMatchObject({ engineId: 'engine-central', active: true, completed: true, canceled: true });
-        return Promise.resolve([
-          { id: 'visible-active', state: 'ACTIVE' },
-          { id: 'visible-completed', state: 'COMPLETED', startTime: '2026-07-14T00:00:00.000Z', endTime: '2026-07-14T00:01:00.000Z' },
-        ]);
+        expect(query).toMatchObject({ engineId: 'engine-central', withIncidents: true, includeTotal: true });
+        expect(query).not.toHaveProperty('startedAfter');
+        return Promise.resolve(query?.active ? { items: [{ id: 'one' }], total: 8 } : {
+          items: [{ id: 'past-week', processDefinitionKey: 'Orders', version: 3, hasIncident: true }], total: 1,
+        });
       }
+      if (url.endsWith('/incidents')) return Promise.resolve([{ id: 'failed', activityId: 'Take payment' }]);
       return Promise.resolve([]);
     });
-
     renderDashboard();
-
-    await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith(
-      '/mission-control-api/process-instances',
-      expect.objectContaining({ engineId: 'engine-central' }),
-    ));
-    await waitFor(() => {
-      expect(screen.getByText('Showing the processes you can access')).toBeInTheDocument();
-      expect(screen.getByText('Process States')).toBeInTheDocument();
-      expect(screen.getByText('Summary')).toBeInTheDocument();
-    });
+    expect(await screen.findByText('8 running')).toBeVisible();
+    expect(screen.getByText('1 with incidents')).toBeVisible();
+    expect(screen.getByText('Orders v3 · Take payment')).toBeVisible();
+    expect(screen.getByText('Showing the processes you can access')).toBeVisible();
+    expect(screen.queryByText('Failure Rate')).not.toBeInTheDocument();
+    expect(screen.queryByText('Summary')).not.toBeInTheDocument();
   });
 
-  it.each([
-    [[], '—', 'gray', '—', 'gray'],
-    [[{ id: 'active', state: 'ACTIVE' }], '—', 'gray', '—', 'gray'],
-    [[{ id: 'canceled', state: 'CANCELED' }], '0%', 'red', '100.0%', 'red'],
-    [[{ id: 'done', state: 'COMPLETED' }], '100%', 'green', '0.0%', 'green'],
-  ])('distinguishes missing rates from measured rates for %j', async (instances, value, tone, failure, failureTone) => {
-    Object.assign(authMocks.permissions, { engines: [{ resourceId: 'engine-central', permissions: ['engine:instance:view'] }] });
+  it.each([false, true])('distinguishes unavailable activity from an empty engine (failure=%s)', async failed => {
+    Object.assign(authMocks.permissions, { engines: [{ resourceId: 'engine-central', permissions: [], runtimePermissions: ['engine:instance:view'] }] });
     engineSelectorMocks.selectedEngineId = 'engine-central';
-    authMocks.hasAnyEnginePermission.mockReturnValue(true);
     mockDashboardApi({ totalFiles: 0 });
     const original = vi.mocked(apiClient.get).getMockImplementation()!;
     vi.mocked(apiClient.get).mockImplementation((url: string) => url === '/mission-control-api/process-instances'
-      ? Promise.resolve(instances) : original(url));
+      ? failed ? Promise.reject(new Error('Unavailable')) : Promise.resolve({ items: [], total: 0 }) : original(url));
     renderDashboard();
-    const card = (await screen.findByText('Success Rate')).closest('.eg-dashboard-kpi') as HTMLElement;
-    await waitFor(() => expect(within(card).getByText(value as string)).toBeInTheDocument());
-    expect(card.querySelector('svg')).toHaveClass('eg-dashboard-kpi__icon--' + tone);
-    const failureCard = screen.getByText('Failure Rate').closest('.eg-dashboard-kpi') as HTMLElement;
-    expect(within(failureCard).getByText(failure as string)).toBeInTheDocument();
-    expect(failureCard.querySelector('svg')).toHaveClass('eg-dashboard-kpi__icon--' + failureTone);
-    expect(screen.queryByText(/Filters apply to process activity/)).not.toBeInTheDocument();
-    expect(screen.queryByText('No finished processes in this period.')).not.toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Time period' })).toBeInTheDocument();
+    expect(await screen.findByText(failed ? 'Engine activity is unavailable' : '0 running')).toBeVisible();
+    expect(screen.queryByText('0 with incidents') !== null).toBe(!failed);
+    expect(screen.queryByText('Inspect')).not.toBeInTheDocument();
+    expect(screen.queryByText('Success Rate')).not.toBeInTheDocument();
+  });
+
+  it('never loads runtime data for an inventory-only engine when another engine has runtime access', async () => {
+    Object.assign(authMocks.permissions, { engines: [
+      { resourceId: 'one', permissions: ['engine:instance:view'] },
+      { resourceId: 'two', permissions: ['engine:edit'] },
+    ] });
+    engineSelectorMocks.selectedEngineId = 'two';
+    mockDashboardApi({ totalFiles: 0 });
+    renderDashboard();
+    expect(await screen.findByText('Choose an engine with process access.')).toBeVisible();
+    expect(vi.mocked(apiClient.get).mock.calls.some(([url]) => url.includes('mission-control-api'))).toBe(false);
   });
 
   it('recovers project statistics without refetching the dashboard authorization context', async () => {

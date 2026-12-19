@@ -399,7 +399,8 @@ test.describe.serial('Governance administration with the real local API', () => 
     expect(context.runtimeScopedEngineIds).toContain(fixture.runtimeScopedEngineId);
 
     const notice = page.locator('.cds--inline-notification').filter({ hasText: 'Showing the processes you can access' });
-    const controls = page.getByRole('group', { name: 'Process activity filters' });
+    const controls = page.locator('.eg-dashboard-controls');
+    await expect(controls.getByRole('group', { name: 'Process activity filters' })).toBeVisible();
     await expect(notice).toBeVisible();
     await expect(controls).toBeVisible();
     const [noticeBox, controlsBox] = await Promise.all([notice.boundingBox(), controls.boundingBox()]);

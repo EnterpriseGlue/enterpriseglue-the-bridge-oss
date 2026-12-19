@@ -78,6 +78,25 @@
   filter: invert(1) brightness(2);
 }
 
+@media (max-width: 30rem) {
+  .eg-app-header .cds--header__name {
+    padding-inline: .5rem;
+    min-inline-size: 0;
+    flex: 0 1 auto;
+  }
+  .eg-app-header .cds--header__name > span {
+    min-inline-size: 0;
+    overflow: hidden;
+  }
+  .eg-app-header .eg-header-brand-title {
+    font-size: 1rem !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .eg-app-header .cds--header__global { flex-shrink: 0; }
+}
+
 /* The Carbon child SideNav is the compact replacement for header menus. At
    the large breakpoint the existing horizontal navigation remains the single
    navigation surface, so the responsive copy must not reserve or cover page
@@ -2235,20 +2254,9 @@
 
 .eg-dashboard-content {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--spacing-5);
   padding: var(--spacing-5) var(--spacing-6) var(--spacing-7);
-}
-
-.eg-dashboard-controls {
-  display: flex;
-  gap: var(--spacing-4);
-  justify-content: flex-end;
-  align-items: end;
-}
-
-.eg-dashboard-controls > * {
-  flex: 0 1 16rem;
-  min-inline-size: 12rem;
 }
 
 .eg-dashboard-get-started,
@@ -2287,80 +2295,66 @@
   color: var(--cds-text-secondary);
 }
 
-.eg-dashboard-page--projects :is(.eg-dashboard-kpi-grid, .eg-dashboard-chart-grid) {
+
+.eg-work-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
   gap: var(--spacing-5);
-  margin: 0;
-  inline-size: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  align-items: start;
 }
-
-.eg-dashboard-page--projects :is(.eg-dashboard-kpi-grid, .eg-dashboard-chart-grid) > .cds--css-grid-column {
-  grid-column: auto;
-  margin: 0;
+.eg-work-grid:empty, .eg-work-links:empty { display: none; }
+.eg-work-panel {
+  min-inline-size: 0;
+  border: 1px solid var(--cds-border-subtle-01);
+  padding: var(--spacing-5);
 }
-
-.eg-dashboard-projects h2 {
-  font-size: var(--cds-heading-03-font-size, 1.25rem);
+.eg-work-panel > header, .eg-work-status, .eg-work-links, .eg-investigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-3) var(--spacing-5);
+  align-items: center;
+}
+.eg-work-panel > header {
+  justify-content: space-between;
   margin-block-end: var(--spacing-4);
 }
-
-.eg-dashboard-projects > button:not(.cds--btn) {
+.eg-work-panel > header > div { max-inline-size: 100%; }
+.eg-work-panel h2 { font-size: 1.25rem; }
+.eg-work-status { margin-block: var(--spacing-4); }
+.eg-work-status small { margin-inline-start: auto; }
+.eg-work-row, .eg-work-change {
   display: flex;
   align-items: center;
   gap: var(--spacing-4);
-  padding: var(--spacing-5) 0;
+  padding: var(--spacing-5) var(--spacing-2);
   inline-size: 100%;
   background: transparent;
   border: 0;
-  border-block-start: 1px solid var(--cds-border-subtle);
-  color: var(--cds-link-primary);
+  border-block-start: 1px solid var(--cds-border-subtle-01);
+  color: var(--cds-text-primary);
   font: inherit;
   text-align: start;
-  cursor: pointer;
 }
-
-.eg-dashboard-projects button span {
-  overflow-wrap: anywhere;
-}
-
-.eg-dashboard-projects button:hover span {
-  text-decoration: underline;
-}
-
-.eg-dashboard-projects small {
-  margin-inline-start: auto;
+.eg-work-change { flex-wrap: wrap; }
+.eg-work-row { cursor: pointer; min-block-size: 4rem; }
+.eg-work-row:hover { background: var(--cds-layer-hover); }
+.eg-work-row:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+.eg-work-row > span, .eg-work-change > span { flex: 1; overflow-wrap: anywhere; min-inline-size: 0; }
+.eg-work-row svg, .eg-work-row strong { color: var(--cds-link-primary); flex-shrink: 0; }
+.eg-work-row svg.eg-work-warning { color: var(--cds-support-error); }
+.eg-work-row small, .eg-work-status small {
+  display: block;
   color: var(--cds-text-secondary);
-  white-space: nowrap;
+  font-size: .8125rem;
+  margin-block-start: var(--spacing-2);
 }
-
-.eg-dashboard-kpi-grid,
-.eg-dashboard-chart-grid {
-  inline-size: calc(100% + 2rem);
-  margin-inline: -1rem;
-}
-
-.eg-dashboard-kpi-grid > .cds--css-grid-column,
-.eg-dashboard-chart-grid > .cds--css-grid-column {
-  margin-block-end: var(--spacing-4);
-}
-
-.eg-dashboard-tile,
-.eg-dashboard-chart-tile {
-  block-size: 100%;
-  min-block-size: 10rem;
-  padding: var(--spacing-5);
-}
-
-.eg-dashboard-kpi {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-areas:
-    "icon label"
-    "value value";
-  gap: var(--spacing-3);
-  align-items: center;
-}
+.eg-work-files summary { cursor: pointer; color: var(--cds-link-primary); padding-block: .75rem; }
+.eg-work-files > section { max-inline-size: 32rem; padding: 1rem; background: var(--cds-layer); }
+.eg-investigation { padding-inline: var(--spacing-5); }
+.eg-work-links .eg-dashboard-tile { min-block-size: 2.75rem; padding: .65rem 1rem; }
+.eg-work-links .eg-dashboard-kpi { display: flex; align-items: center; gap: var(--spacing-3); }
+.eg-work-links .eg-dashboard-kpi__value { font-size: 1rem; font-weight: 500; }
+.eg-work-links .eg-dashboard-kpi__icon { inline-size: 1rem; block-size: 1rem; }
 
 .eg-dashboard-kpi__icon { grid-area: icon; }
 .eg-dashboard-kpi__label {
@@ -2632,15 +2626,26 @@
     padding-inline: var(--spacing-4);
   }
 
-  .eg-dashboard-controls,
+  .eg-dashboard-page .eg-page-header__actions {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: auto;
+  }
+
+  .eg-dashboard-page .eg-page-header__actions > .cds--btn {
+    min-block-size: 2.75rem;
+    align-items: center;
+  }
+
+  .eg-work-links,
   .eg-dashboard-get-started__content,
   .eg-dashboard-get-started__actions {
     display: grid;
     grid-template-columns: 1fr;
   }
 
-  .eg-dashboard-controls {
-    justify-content: stretch;
+  .eg-dashboard-controls > header > div,
+  .eg-work-links .eg-dashboard-tile {
+    inline-size: 100%;
   }
 
   .eg-dashboard-content > .cds--inline-notification {

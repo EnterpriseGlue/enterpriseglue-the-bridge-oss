@@ -17,6 +17,8 @@ export type StarbaseEditSelection = {
   editTarget: unknown;
   isFetching?: boolean;
   viewKey?: string;
+  fromInstance?: string;
+  focusElementId?: string;
 };
 const canonical = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value === value.trim();
 
@@ -65,7 +67,10 @@ export function useStarbaseEditBridge(selection: StarbaseEditSelection) {
         deploymentId: target.engineDeploymentId || '', mappingSource: target.mappingSource || '' });
       if (target.commitId) params.set('commitId', target.commitId);
       if (target.fileVersionNumber != null) params.set('fileVersion', String(target.fileVersionNumber));
-      tenantNavigate(`/starbase/editor/${encodeURIComponent(target.fileId)}?${params.toString()}`);
+      const path = `/starbase/editor/${encodeURIComponent(target.fileId)}?${params.toString()}`;
+      if (selection.fromInstance) {
+        tenantNavigate(path, { state: { fromInstance: selection.fromInstance, focusElementId: selection.focusElementId } });
+      } else tenantNavigate(path);
     } catch (failure) {
       try { operation.check(); setError(getUiErrorMessage(failure, 'Unable to evaluate Starbase edit access')); } catch {}
     } finally { operation.finish(); }

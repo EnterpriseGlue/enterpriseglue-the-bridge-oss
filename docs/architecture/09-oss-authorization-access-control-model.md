@@ -116,6 +116,30 @@ checks current permissions and policy on each request. A new manual gateway
 target also requires registry administration. A successful connection test
 does not authorize a registration or transfer an existing owner.
 
+### Dashboard and editor navigation
+
+The dashboard reads process activity through the Mission Control instance
+collection for the selected engine. Both counts use the authorized total.
+One query includes all active instances and one requests only active
+instances with incidents. Neither applies a start-date cutoff. The dashboard
+groups up to 50 affected instances by tenant, process and version. For up
+to five affected instances it also requests authorized incident details to
+group by activity and report incident age. A failed collection read shows
+an unavailable state. A failed detail read leaves the coarser groups intact.
+
+The browser keeps the three most recent file references in tab storage,
+scoped to the signed-in account, tenant, route and authorization revision.
+It resolves names and file content through the existing authorized file
+endpoint. Editor selections and viewports use the same scope. Investigation
+navigation holds instance IDs in memory and checks the current engine grant.
+The instance and file routes still authorize each read independently.
+
+The comparison preview requires an unambiguous deployment for the selected
+engine and a content hash. Before fetching definition XML, the client
+rechecks the deployment identity and the Starbase to Mission Control bridge
+decision. It compares named BPMN elements or decision rows by ID. A clean
+preview cannot establish semantic equivalence.
+
 ## Decision order
 
 The permission service combines applicable system roles, custom roles,

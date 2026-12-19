@@ -11,7 +11,7 @@ const bravo = {
 }
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body })
 
-async function installAccount(page: Page, memberships: Array<typeof alpha & { lastUsed?: boolean; verifiedDomain?: boolean }>, operator = false, current?: typeof alpha) {
+async function installAccount(page: Page, memberships: Array<typeof alpha & { lastUsed?: boolean; verifiedDomain?: boolean }>, operator = false, current?: typeof alpha, runtime = false) {
   await accountFixture(page)
   let authenticated = Boolean(current)
   let selected = current
@@ -92,7 +92,7 @@ async function installAccount(page: Page, memberships: Array<typeof alpha & { la
       platform: ['platform:dashboard:view', 'platform:tenants:self-create', 'project:create',
         ...(operator ? ['platform:tenants:view', 'platform:settings:manage'] : []),
         ...(operator && selected ? ['platform:tenants:manage'] : [])],
-      projects: [], engines: [], tenant: null, authorizationVersion: 'browser-workspace-fixture', generatedAt: Date.now(),
+      projects: [], engines: runtime ? [{ resourceId: 'engine-a', permissions: ['engine:instance:view'] }] : [], tenant: null, authorizationVersion: 'browser-workspace-fixture', generatedAt: Date.now(),
     })
     if (path === '/api/auth/my-tenants') return authenticated
       ? json(route, memberships)
@@ -263,7 +263,7 @@ test.describe('Cloud organization selection @organization-selection @identity-li
   })
 
   test('renders dashboard sections as each request finishes while plugins load', async ({ page }) => {
-    await installAccount(page, [alpha, bravo], false, alpha)
+    await installAccount(page, [alpha, bravo], false, alpha, true)
     const releasePermissions = Promise.withResolvers<void>()
     const releaseCapabilities = Promise.withResolvers<void>()
     const releasePlugins = Promise.withResolvers<void>()
@@ -355,7 +355,7 @@ test.describe('Cloud organization selection @organization-selection @identity-li
     await page.route(url => url.pathname.endsWith('/mission-control-api/process-instances'), async route => {
       instanceRequest.resolve()
       await releaseInstances.promise
-      await json(route, [{ id: 'instance-a', state: 'ACTIVE' }])
+      await json(route, new URL(route.request().url()).searchParams.has('active') ? { items: [{ id: 'instance-a', state: 'ACTIVE' }], total: 1 } : { items: [], total: 0 })
     })
 
     const card = (label: string) => page.locator('.eg-dashboard-kpi')
@@ -376,18 +376,18 @@ test.describe('Cloud organization selection @organization-selection @identity-li
 
       releaseStats.resolve()
       await expect(card('Projects').getByText('3', { exact: true })).toBeVisible()
-      await expect(page.getByRole('heading', { name: 'File Structure' })).toBeVisible()
+      await expect(page.getByText('File types · 4 files')).toBeVisible()
       await expect(card('Engines')).toHaveAttribute('aria-busy', 'true')
-      await expect(card('Instances')).toHaveAttribute('aria-busy', 'true')
+      await expect(page.getByLabel('Loading engine activity')).toHaveAttribute('aria-busy', 'true')
 
       releaseEngines.resolve()
       await instanceRequest.promise
       await expect(card('Engines').getByText('1', { exact: true })).toBeVisible()
-      await expect(card('Instances')).toHaveAttribute('aria-busy', 'true')
+      await expect(page.getByLabel('Loading engine activity')).toHaveAttribute('aria-busy', 'true')
 
       releaseInstances.resolve()
-      await expect(card('Instances').getByText('1', { exact: true })).toBeVisible()
-      await expect(page.getByRole('heading', { name: 'Process States' })).toBeVisible()
+      await expect(page.getByText('1 running')).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Engine activity' })).toBeVisible()
       expect(dashboardReads.filter(path => path.endsWith('/api/dashboard/stats'))).toHaveLength(1)
       expect(dashboardReads.filter(path => path.endsWith('/engines-api/engines'))).toHaveLength(1)
       expect(dashboardReads.every(path => path.startsWith('/t/northwind/'))).toBe(true)

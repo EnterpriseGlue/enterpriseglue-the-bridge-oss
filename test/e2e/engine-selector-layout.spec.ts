@@ -149,11 +149,68 @@ test.describe('Engine selector layout', () => {
       await page.route(/\/git-api\/(providers|credentials)(?:\?.*)?$/, route => route.fulfill({ json: [] }));
       await page.route('**/vcs-api/projects/uncommitted-status*', route => route.fulfill({ json: { statuses: {} } }));
       await page.route('**/starbase-api/projects', route => route.fulfill({ json: projects }));
+      const xml = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+        xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+        id="Definitions" targetNamespace="http://example.test">
+        <process id="orders"><userTask id="payment" name="Verify payment"/></process>
+        <bpmndi:BPMNDiagram id="diagram"><bpmndi:BPMNPlane bpmnElement="orders" id="plane">
+          <bpmndi:BPMNShape bpmnElement="payment" id="shape"><dc:Bounds x="200" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+        </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+      </definitions>`;
+      const file = { id: 'intake', projectId: projects[0].id, projectName: projects[0].name, type: 'bpmn',
+        name: 'Order intake', folderBreadcrumb: [], folderId: null, createdAt: Date.now(), updatedAt: Date.now(), xml };
+      await page.route('**/starbase-api/files/intake', route => route.fulfill({ json: file }));
+      await page.route('**/starbase-api/projects/project-0/files', route => route.fulfill({ json: [file] }));
+      await page.route('**/starbase-api/projects/project-0/files/intake/callers', route => route.fulfill({ json: [] }));
+      await page.route('**/starbase-api/projects/project-0/engine-access', route => route.fulfill({ json: {
+        accessedEngines: [], pendingRequests: [], availableEngines: [],
+      } }));
+      await page.route(/\/git-api\/(locks|repositories)(?:\?.*)?$/, route => route.fulfill({ json: [] }));
+      await page.route('**/git-api/locks/intake/events*', route => route.fulfill({ status: 204 }));
+      await page.route(/\/mission-control-api\/(?:history\/variable-instances|process-instances\/(?:one|two)\/(?:history\/activity-instances|jobs|failed-external-tasks))\?/, route =>
+        route.fulfill({ json: [] }));
+      await page.route('**/mission-control-api/process-instances/*/variables?*', route => route.fulfill({ json: {} }));
+      await page.route('**/mission-control-api/process-instances/*/activity-instances?*', route =>
+        route.fulfill({ json: { childActivityInstances: [], childTransitionInstances: [] } }));
+      await page.route('**/mission-control-api/process-definitions/edit-target?*', route =>
+        route.fulfill({ json: { canShowEditButton: false, canEdit: false } }));
+      await page.route('**/starbase-api/projects/project-0/engine-deployments/latest', route => route.fulfill({ json: [{
+        engineId: 'orders', engineName: 'Order processing', fileId: file.id, fileName: file.name, fileType: file.type,
+        engineDeploymentId: 'deployment', artifacts: [{ kind: 'process', id: 'definition', key: 'orders', version: 12 }],
+        deployedAt: file.updatedAt - 3600000, environmentTag: null, fileUpdatedAt: null, fileContentHash: 'a'.repeat(64),
+        fileGitCommitId: null, fileGitCommitMessage: null, resourceName: 'orders.bpmn', artifactVersions: { orders: 12 },
+        gitDeploymentId: null, gitCommitSha: null, gitCommitMessage: null, camundaDeploymentId: null,
+        camundaDeploymentName: null, camundaDeploymentTime: null,
+      }] }));
+      await page.route('**/api/starbase/bridge/mission-control/evaluate', route => route.fulfill({ json: {
+        allowed: true, reasonCode: 'allowed', reason: 'Allowed', missingActions: [], projectId: file.projectId,
+        fileId: file.id, engineId: 'orders', targetId: 'target',
+        lineage: { definitionId: 'definition', definitionKey: 'orders', kind: 'process' },
+      } }));
+      await page.route('**/mission-control-api/process-definitions/definition/xml*', route =>
+        route.fulfill({ json: { bpmn20Xml: xml.replace('Verify payment', 'Take payment') } }));
+      await page.route('**/mission-control-api/process-definitions?*', route => route.fulfill({ json: [
+        { id: 'definition', key: 'orders', name: 'Order intake', version: 12 },
+      ] }));
+      await page.route(/\/mission-control-api\/(?:history\/)?process-instances\/(one|two)\?/, route => {
+        const id = new URL(route.request().url()).pathname.split('/').pop();
+        return route.fulfill({ json: { id, definitionId: 'definition', processDefinitionId: 'definition',
+          processDefinitionKey: 'orders', processDefinitionName: 'Order intake', processDefinitionVersion: 12 } });
+      });
       await page.route('**/starbase-api/projects/*/members/me', route => route.fulfill({ json: { userId: id, role: 'owner' } }));
       await page.route('**/engines-api/engines*', route => route.fulfill({ json: member
         ? [{ id: 'orders', name: 'Order processing', type: 'operaton', baseUrl: 'https://orders.example.test/engine-rest', myRole: 'operator' }] : [] }));
-      await page.route('**/mission-control-api/process-instances*', route => route.fulfill({ json: [
-        { id: 'one', state: 'ACTIVE' }, { id: 'two', state: 'COMPLETED', startTime: '2026-12-18T09:00:00Z', endTime: '2026-12-18T09:00:04Z' },
+      await page.route('**/mission-control-api/process-instances?*', route => {
+        const query = new URL(route.request().url()).searchParams;
+        expect(query.get('engineId')).toBe('orders');
+        expect(query.get('includeTotal')).toBe('true');
+        expect(query.has('startedAfter')).toBe(false);
+        return route.fulfill({ json: query.has('active') ? { items: [{ id: 'one', state: 'ACTIVE' }], total: 37 } : {
+          items: ['one', 'two'].map(id => ({ id, state: 'ACTIVE', processDefinitionKey: 'Order intake', version: 12, hasIncident: true })), total: 2,
+        } });
+      });
+      await page.route('**/mission-control-api/process-instances/*/incidents*', route => route.fulfill({ json: [
+        { id: 'payment-timeout', activityId: 'Take payment', incidentTimestamp: new Date(Date.now() - 42 * 60000).toISOString() },
       ] }));
       const engineRequests: string[] = [];
       page.on('request', request => {
@@ -161,12 +218,52 @@ test.describe('Engine selector layout', () => {
         if (/\/(engines-api|mission-control-api|engine-access|engine-deployments)\b/.test(path)) engineRequests.push(path);
       });
       await page.goto('/');
-      await expect(page.getByText('File Structure', { exact: true })).toBeVisible();
+      await expect(page.getByText('File types · 12 files')).toBeVisible();
+      await expect(page.getByText('Saved for later')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /Order fulfillment/ })).toBeVisible();
       await expect(page.getByRole('button', { name: /add engine/i })).toHaveCount(0);
       if (member) {
-        await expect(page.getByText('Process States', { exact: true })).toBeVisible();
+        await expect(page.getByText('37 running')).toBeVisible();
+        await expect(page.getByRole('button', { name: /Take payment.*2 affected/ })).toBeVisible();
         await expect(page.getByRole('group', { name: 'Process activity filters' })).toBeVisible();
         await capture(page, '05-member-dashboard');
+        await page.keyboard.press('Control+k');
+        const jump = page.getByRole('dialog', { name: 'Quick switch' });
+        await expect(jump.getByRole('button', { name: /Processes/ })).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(jump).toBeHidden();
+        await page.getByRole('button', { name: /Take payment.*Inspect/ }).click();
+        const queue = page.getByRole('navigation', { name: 'Incident investigation' });
+        await expect(queue.getByText('1 of 2')).toBeVisible();
+        await queue.getByRole('button', { name: 'Next instance' }).click();
+        await expect(page).toHaveURL(/instances\/two\?engineId=orders/);
+        await expect(queue.getByText('2 of 2')).toBeVisible();
+        await queue.getByRole('button', { name: 'Dashboard' }).click();
+        await expect(page.getByRole('button', { name: /Take payment.*Resume/ })).toBeVisible();
+        await page.goto('/starbase/editor/intake');
+        await expect(page.locator('[data-element-id="payment"]').first()).toBeVisible();
+        await page.getByRole('button', { name: /Quick switch/ }).click();
+        await jump.getByRole('button', { name: /Dashboard/ }).click();
+        await expect(page.getByRole('button', { name: /Order intake.*Resume/ })).toBeVisible();
+        const compare = page.getByRole('button', { name: /Changed since deployment v12/ });
+        await expect(compare).toBeVisible();
+        await capture(page, '10-continue-working');
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expect(page.getByRole('button', { name: 'Logout' })).toBeInViewport({ ratio: 1 });
+        await capture(page, 'operator-dashboard', true);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await compare.click();
+        await expect(page.getByText('Take payment → Verify payment')).toBeVisible();
+        await capture(page, '11-comparison');
+        await page.getByRole('button', { name: 'Open in Starbase' }).click();
+        await expect(page.locator('[data-element-id="payment"].selected')).toBeVisible();
+        await page.getByRole('link', { name: 'Back to comparison' }).click();
+        await expect(page.getByText('Take payment → Verify payment')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Control+k');
+        await expect(jump.getByRole('button', { name: /Order intake/ })).toBeVisible();
+        await capture(page, '12-quick-switch');
+        await page.keyboard.press('Escape');
         await page.goto('/engines');
         await expect(page.getByText('Order processing', { exact: true }).first()).toBeVisible();
         await expect(page.getByRole('button', { name: /add.*engine/i })).toHaveCount(0);
@@ -176,6 +273,11 @@ test.describe('Engine selector layout', () => {
         await expect(page.locator('body')).not.toContainText(/engine|mission control|time period|instances/i);
         await expect(page.getByRole('button', { name: /Order fulfillment/ })).toBeVisible();
         await capture(page, '01-modeler-dashboard');
+        await page.getByRole('button', { name: /Quick switch/ }).click();
+        const jump = page.getByRole('dialog', { name: 'Quick switch' });
+        await expect(jump.getByRole('button', { name: /Projects/ })).toBeVisible();
+        await expect(jump).not.toContainText(/engine|mission control/i);
+        await page.keyboard.press('Escape');
         const navigation = page.getByRole('navigation', { name: 'Main navigation' });
         await navigation.getByText('Voyager', { exact: true }).click();
         await expect(navigation.getByText('Starbase', { exact: true })).toBeVisible();
@@ -184,6 +286,7 @@ test.describe('Engine selector layout', () => {
         await page.keyboard.press('Escape');
         await page.setViewportSize({ width: 390, height: 844 });
         await expect(page.locator('body')).not.toContainText(/engine|mission control|time period|instances/i);
+        await expect(page.getByRole('button', { name: 'Logout' })).toBeInViewport({ ratio: 1 });
         await capture(page, 'modeler-dashboard', true);
         await page.getByRole('button', { name: 'Open global navigation' }).click();
         await expect(page.locator('body')).not.toContainText(/engines|mission control/i);
@@ -194,6 +297,13 @@ test.describe('Engine selector layout', () => {
         await capture(page, '02-modeler-projects');
         await page.getByRole('button', { name: 'Options' }).first().click();
         await expect(page.getByText('Engine access', { exact: true })).toHaveCount(0);
+        await page.goto('/starbase/editor/intake');
+        await expect(page.locator('[data-element-id="payment"]').first()).toBeVisible();
+        await page.getByRole('button', { name: /Quick switch/ }).click();
+        await jump.getByRole('button', { name: /Dashboard/ }).click();
+        await expect(page.getByRole('button', { name: /Order intake.*Resume/ })).toBeVisible();
+        await expect(page.locator('body')).not.toContainText(/engine|mission control|deployment/i);
+        await capture(page, '13-modeler-resume');
         expect(engineRequests).toEqual([]);
       }
     });
