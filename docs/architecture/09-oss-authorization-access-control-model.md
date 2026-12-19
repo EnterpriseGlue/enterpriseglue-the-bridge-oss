@@ -116,6 +116,20 @@ checks current permissions and policy on each request. A new manual gateway
 target also requires registry administration. A successful connection test
 does not authorize a registration or transfer an existing owner.
 
+### Manual engine access across SSO sign-in
+
+`POST /engines-api/engines/{engineId}/members` uses the request workspace
+for the existing member check, role assignment and audit record. The
+`/t/{tenantSlug}` mount selects that workspace by slug. Only a
+single-tenant host can fall back to the default workspace. An unscoped
+pooled request to add an existing password user returns 403.
+
+With automatic linking and combined roles enabled, a verified SSO sign-in
+links to the existing user ID. Direct grants keep their assignment IDs.
+Disabling an identity mapping removes its grants while the manual grants
+remain in effect. The identity protocol rehearsal checks both the engine
+inventory and direct access after a fresh sign-in.
+
 ### Dashboard and editor navigation
 
 Live process counts have no start-date cutoff. The running count includes

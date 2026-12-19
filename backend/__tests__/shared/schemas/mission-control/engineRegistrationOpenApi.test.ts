@@ -70,6 +70,30 @@ describe('engine registration OpenAPI contracts', () => {
       .toHaveProperty('gatewayDisplayPath');
   });
 
+  it('publishes the authenticated membership grant with server-selected workspace scope', () => {
+    const filePath = 'engines/routes/management.ts';
+    const content = readFileSync(new URL(
+      '../../../../../packages/backend-host/src/modules/' + filePath, import.meta.url,
+    ), 'utf8');
+    const path = '/engines-api/engines/{engineId}/members';
+    const route = scanBackendAuthzRoutes([{ filePath, content }]).routes
+      .find(row => row.method === 'POST' && row.normalizedRoute === path);
+    expect(route?.authenticated).toBe(true);
+    const operation = generateOpenApi().paths[path].post;
+    expect(operation.servers.map((server: { url: string }) => server.url)).toEqual(['/t/{tenantSlug}', '/']);
+    expect(operation['x-enterpriseglue-authz'].actionId).toBe('engine.members.add');
+    expect(operation.parameters).toContainEqual(expect.objectContaining({ name: 'engineId', in: 'path', required: true }));
+    const request = operation.requestBody.content['application/json'].schema;
+    expect(request.required).toEqual(['email', 'role']);
+    expect(request.properties.role.enum).toEqual(['operator', 'deployer']);
+    expect(request.properties).not.toHaveProperty('tenantId');
+    const response = operation.responses[201].content['application/json'].schema;
+    expect(response.anyOf).toContainEqual(expect.objectContaining({
+      required: expect.arrayContaining(['id', 'userId', 'role', 'invited']),
+    }));
+    expect(operation.responses[403]).toBeDefined();
+  });
+
   it('documents workload ownership on inventory responses without granting ownership in write requests', () => {
     const document = generateOpenApi();
     const inventory = document.paths?.['/engines-api/engines']?.get?.responses?.['200']

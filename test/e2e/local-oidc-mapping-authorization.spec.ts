@@ -40,11 +40,14 @@ const testEngineType = process.env.OIDC_REHEARSAL_ENGINE_TYPE || 'operaton';
 const localOidcOperatorSubjectId = process.env.LOCAL_OIDC_TEST_SUBJECT_ID || '11111111-aaaa-4aaa-8aaa-111111111111';
 const runsLocalIdentityRecovery = !realEntra && clientId === 'enterpriseglue-local';
 const providerDisplayName = 'Local OIDC test provider';
+const manualEngineId = process.env.LOCAL_OIDC_MANUAL_ENGINE_ID;
+const manualEngines = manualEngineId ? [manualEngineId] : [];
 
 type Engine = { id: string; name: string };
 type Mapping = { id: string; providerKey: string; targetGroupId: string; isActive: boolean };
 type RoleAssignment = { id: string; principalType: 'group'; principalId: string; roleId: string; resourceType: string | null; resourceId: string | null };
 type SessionUser = { id: string };
+type EngineMember = { id: string; userId: string; role: string; source: string };
 type ProvisionedMapping = { mapping: Mapping; assignment: { id: string }; createdGroup: { id: string } | null };
 
 async function captureLiveScreenshot(page: Page, fileName: string): Promise<void> {
@@ -60,7 +63,7 @@ async function captureLiveScreenshot(page: Page, fileName: string): Promise<void
 }
 
 async function csrfToken(page: Page): Promise<string> {
-  const response = await page.request.get('/api/csrf-token');
+  const response = await page.request.get('/api/csrf-token', { maxRetries: 2 });
   expect(response.status()).toBe(200);
   const token = response.headers()['x-xsrf-token'];
   expect(token).toBeTruthy();
@@ -70,12 +73,33 @@ async function csrfToken(page: Page): Promise<string> {
 async function requestJson<T>(page: Page, path: string, options: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; data?: unknown; csrf?: string } = {}): Promise<{ status: number; body: T | null }> {
   const response = await page.request.fetch(path, {
     method: options.method || 'GET',
+    maxRetries: !options.method || options.method === 'GET' ? 2 : 0,
     headers: {
       ...(options.csrf ? { 'X-XSRF-TOKEN': options.csrf } : {}),
     },
     ...(options.data === undefined ? {} : { data: options.data }),
   });
   return { status: response.status(), body: await response.json().catch(() => null) as T | null };
+}
+
+async function verifyManualAccess(admin: Page, operator: Page, engineId: string) {
+  const userId = process.env.LOCAL_OIDC_PASSWORD_USER_ID;
+  const assignmentId = process.env.LOCAL_OIDC_MANUAL_ASSIGNMENT_ID;
+  expect(userId).toBeTruthy();
+  expect(assignmentId).toBeTruthy();
+  const session = await requestJson<SessionUser>(operator, '/api/auth/me');
+  expect(session.status).toBe(200);
+  expect(session.body?.id).toBe(userId);
+  const path = '/engines-api/engines/' + encodeURIComponent(engineId);
+  const engine = await requestJson<Engine>(operator, path);
+  expect(engine.status).toBe(200);
+  expect(engine.body?.id).toBe(engineId);
+  const members = await requestJson<{ members: EngineMember[] }>(admin, path + '/members');
+  expect(members.status).toBe(200);
+  expect(members.body?.members.filter(member => member.userId === userId)).toEqual([
+    expect.objectContaining({ id: assignmentId, role: 'operator', source: 'manual' }),
+  ]);
+  await expect(operator.getByText(engine.body!.name, { exact: true })).toBeVisible();
 }
 
 async function loginLocalAdministrator(page: Page): Promise<void> {
@@ -332,7 +356,7 @@ test.describe('Local OIDC mapping authorization rehearsal', () => {
       }
       const initialInventory = await requestJson<Engine[]>(operator, '/engines-api/engines');
       expect(initialInventory.status, JSON.stringify(initialInventory.body)).toBe(200);
-      expect(initialInventory.body?.map((engine) => engine.id)).toEqual([allowedEngine.id]);
+      expect(initialInventory.body?.map(engine => engine.id).sort()).toEqual([...manualEngines, allowedEngine.id].sort());
 
       const allowed = await requestJson<Engine>(operator, `/engines-api/engines/${allowedEngine.id}`);
       expect(allowed.status).toBe(200);
@@ -346,10 +370,12 @@ test.describe('Local OIDC mapping authorization rehearsal', () => {
       await expect(operator.getByRole('heading', { name: 'Engines', exact: true })).toBeVisible();
       await expect(operator.getByText('Showing your assigned engines', { exact: true })).toBeVisible();
       await expect(operator.getByRole('button', { name: 'Add engine', exact: true })).toHaveCount(0);
-      await expect(operator.getByText(allowedEngine.name, { exact: true })).toBeVisible();
-      await expect(operator.getByRole('cell', { name: 'Operaton', exact: true })).toBeVisible();
+      if (manualEngineId) await verifyManualAccess(admin, operator, manualEngineId);
+      const mappedRow = operator.getByRole('row').filter({ hasText: allowedEngine.name });
+      await expect(mappedRow.getByText(allowedEngine.name, { exact: true })).toBeVisible();
+      await expect(mappedRow.getByRole('cell', { name: 'Operaton', exact: true })).toBeVisible();
       await expect(operator.getByText(siblingEngine.name, { exact: true })).toHaveCount(0);
-      await operator.getByRole('button', { name: 'Options', exact: true }).click();
+      await mappedRow.getByRole('button', { name: 'Options', exact: true }).click();
       await expect(operator.getByRole('menuitem', { name: 'View details', exact: true })).toBeVisible();
       await expect(operator.getByRole('menuitem', { name: 'View access', exact: true })).toBeVisible();
       await expect(operator.getByRole('menuitem', { name: 'Test connection', exact: true })).toHaveCount(0);
@@ -375,7 +401,7 @@ test.describe('Local OIDC mapping authorization rehearsal', () => {
       const elevatedOperator = await signInWithProvider(elevatedOperatorContext, providerKey);
       const elevatedInventory = await requestJson<Engine[]>(elevatedOperator, '/engines-api/engines');
       expect(elevatedInventory.status, JSON.stringify(elevatedInventory.body)).toBe(200);
-      expect(elevatedInventory.body?.map((engine) => engine.id).sort()).toEqual([allowedEngine.id, siblingEngine.id].sort());
+      expect(elevatedInventory.body?.map((engine) => engine.id).sort()).toEqual([...manualEngines, allowedEngine.id, siblingEngine.id].sort());
       expect((await requestJson<Engine>(elevatedOperator, `/engines-api/engines/${allowedEngine.id}`)).status).toBe(200);
       expect((await requestJson<Engine>(elevatedOperator, `/engines-api/engines/${siblingEngine.id}`)).status).toBe(200);
       if (crossTenantEngineId) {
@@ -400,7 +426,7 @@ test.describe('Local OIDC mapping authorization rehearsal', () => {
       expect(disableViewMapping.body).toMatchObject({ id: viewMapping!.id, isActive: false });
       const afterAssignmentRemoval = await requestJson<Engine[]>(elevatedOperator, '/engines-api/engines');
       expect(afterAssignmentRemoval.status, JSON.stringify(afterAssignmentRemoval.body)).toBe(200);
-      expect(afterAssignmentRemoval.body?.map((engine) => engine.id)).toEqual([siblingEngine.id]);
+      expect(afterAssignmentRemoval.body?.map(engine => engine.id).sort()).toEqual([...manualEngines, siblingEngine.id].sort());
       expect([403, 404]).toContain((await requestJson(elevatedOperator, `/engines-api/engines/${allowedEngine.id}`)).status);
       expect((await requestJson<Engine>(elevatedOperator, `/engines-api/engines/${siblingEngine.id}`)).status).toBe(200);
 
@@ -413,7 +439,7 @@ test.describe('Local OIDC mapping authorization rehearsal', () => {
       const restoredOperator = await signInWithProvider(restoredContext, providerKey);
       const afterAssignmentRestore = await requestJson<Engine[]>(restoredOperator, '/engines-api/engines');
       expect(afterAssignmentRestore.status, JSON.stringify(afterAssignmentRestore.body)).toBe(200);
-      expect(afterAssignmentRestore.body?.map((engine) => engine.id).sort()).toEqual([allowedEngine.id, siblingEngine.id].sort());
+      expect(afterAssignmentRestore.body?.map((engine) => engine.id).sort()).toEqual([...manualEngines, allowedEngine.id, siblingEngine.id].sort());
       await restoredContext.close();
 
       // Keycloak's deterministic fixture user lets this use the real recovery
@@ -443,7 +469,7 @@ test.describe('Local OIDC mapping authorization rehearsal', () => {
         recoveredOperator = await signInWithProvider(recoveredOperatorContext, providerKey);
         const recoveredInventory = await requestJson<Engine[]>(recoveredOperator, '/engines-api/engines');
         expect(recoveredInventory.status, JSON.stringify(recoveredInventory.body)).toBe(200);
-        expect(recoveredInventory.body?.map((engine) => engine.id).sort()).toEqual([allowedEngine.id, siblingEngine.id].sort());
+        expect(recoveredInventory.body?.map((engine) => engine.id).sort()).toEqual([...manualEngines, allowedEngine.id, siblingEngine.id].sort());
       }
 
       const effectiveOperator = recoveredOperator || elevatedOperator;
@@ -455,7 +481,7 @@ test.describe('Local OIDC mapping authorization rehearsal', () => {
 
       const afterViewRevocation = await requestJson<Engine[]>(effectiveOperator, '/engines-api/engines');
       expect(afterViewRevocation.status, JSON.stringify(afterViewRevocation.body)).toBe(200);
-      expect(afterViewRevocation.body?.map((engine) => engine.id)).toEqual([siblingEngine.id]);
+      expect(afterViewRevocation.body?.map(engine => engine.id).sort()).toEqual([...manualEngines, siblingEngine.id].sort());
       expect([403, 404]).toContain((await requestJson(effectiveOperator, `/engines-api/engines/${allowedEngine.id}`)).status);
       expect((await requestJson<Engine>(effectiveOperator, `/engines-api/engines/${siblingEngine.id}`)).status).toBe(200);
 
@@ -466,10 +492,31 @@ test.describe('Local OIDC mapping authorization rehearsal', () => {
       expect(revokeOperate.body).toMatchObject({ id: operateMapping!.id, isActive: false });
       const afterFullRevocation = await requestJson<Engine[]>(effectiveOperator, '/engines-api/engines');
       expect(afterFullRevocation.status, JSON.stringify(afterFullRevocation.body)).toBe(200);
-      expect(afterFullRevocation.body).toEqual([]);
+      expect(afterFullRevocation.body?.map(engine => engine.id)).toEqual(manualEngines);
       expect([403, 404]).toContain((await requestJson(effectiveOperator, `/engines-api/engines/${siblingEngine.id}`)).status);
       if (crossTenantEngineId) {
         expect([403, 404]).toContain((await requestJson(effectiveOperator, `/engines-api/engines/${crossTenantEngineId}`)).status);
+      }
+
+      if (manualEngineId) {
+        // A new browser must still get the direct grant with both mappings disabled.
+        const fresh = await browser.newContext({ ignoreHTTPSErrors: true, baseURL: baseUrl });
+        try {
+          const returning = await signInWithProvider(fresh, providerKey);
+          const retained = await requestJson<Engine[]>(returning, '/engines-api/engines');
+          expect(retained.status).toBe(200);
+          expect(retained.body?.map(engine => engine.id)).toEqual([manualEngineId]);
+          for (const engine of [allowedEngine, siblingEngine]) {
+            expect([403, 404]).toContain((await requestJson(returning, '/engines-api/engines/' + engine.id)).status);
+          }
+          await returning.goto('/engines');
+          await verifyManualAccess(admin, returning, manualEngineId);
+          await expect(returning.getByRole('button', { name: 'Add engine', exact: true })).toHaveCount(0);
+          await captureLiveScreenshot(returning, 'entra-retained-manual-access.png');
+          console.log('Verified the original password account and manual operator assignment after mapped roles were revoked.');
+        } finally {
+          await fresh.close();
+        }
       }
 
       if (runsLocalIdentityRecovery) {

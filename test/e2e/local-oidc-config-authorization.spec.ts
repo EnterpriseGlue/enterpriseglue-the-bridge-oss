@@ -21,6 +21,7 @@ const operatorPassword = process.env.LOCAL_OIDC_TEST_PASSWORD || 'local-oidc-ope
 const externalEntitlementType = process.env.LOCAL_OIDC_ENTITLEMENT_TYPE === 'role' ? 'role' : 'group';
 const externalEntitlementId = process.env.LOCAL_OIDC_ENTITLEMENT_ID || 'operators';
 
+const manualEngineId = process.env.LOCAL_OIDC_MANUAL_ENGINE_ID;
 type Engine = { id: string; name: string };
 type ConfigPreview = { valid: boolean; canonicalHash: string; requiredAcknowledgements?: string[] };
 type ConfigBundleRunSummary = { bundleKey: string; status: string };
@@ -28,6 +29,7 @@ type ConfigBundleRunSummary = { bundleKey: string; status: string };
 async function requestJson<T>(page: Page, path: string, options: { method?: 'GET' | 'POST'; csrf?: string; data?: unknown } = {}) {
   const response = await page.request.fetch(path, {
     method: options.method || 'GET',
+    maxRetries: !options.method || options.method === 'GET' ? 2 : 0,
     headers: options.csrf ? { 'x-xsrf-token': options.csrf } : undefined,
     data: options.data,
     timeout: 30_000,
@@ -38,7 +40,7 @@ async function requestJson<T>(page: Page, path: string, options: { method?: 'GET
 }
 
 async function csrfToken(page: Page): Promise<string> {
-  const response = await page.request.get('/api/csrf-token');
+  const response = await page.request.get('/api/csrf-token', { maxRetries: 2 });
   expect(response.status()).toBe(200);
   const token = response.headers()['x-xsrf-token'];
   expect(token).toBeTruthy();
@@ -235,13 +237,21 @@ test.describe('Local OIDC configuration-to-login authorization rehearsal', () =>
       }
       const visible = await requestJson<Engine[]>(operator, '/engines-api/engines');
       expect(visible.status, JSON.stringify(visible.body)).toBe(200);
-      expect(visible.body).toHaveLength(1);
-      expect(visible.body?.[0]?.name).toBe(`Configured OIDC engine ${bundleKey}`);
+      const mapped = visible.body?.find(engine => engine.name === `Configured OIDC engine ${bundleKey}`);
+      expect(mapped?.id).toBeTruthy();
+      const existing = manualEngineId ? [manualEngineId] : [];
+      expect(visible.body?.map(engine => engine.id).sort()).toEqual([...existing, mapped!.id].sort());
 
       const revoked = bundleFor({ bundleKey, providerKey, groupKey, engineKey, includeMapping: false });
       await applyBundle(admin, csrf, revoked, `oidc-config-revoke-${suffix}`);
-      const denied = await requestJson(operator, `/engines-api/engines/${visible.body![0].id}`);
+      const denied = await requestJson(operator, `/engines-api/engines/${mapped!.id}`);
       expect([403, 404]).toContain(denied.status);
+      const remaining = await requestJson<Engine[]>(operator, '/engines-api/engines');
+      expect(remaining.status).toBe(200);
+      expect(remaining.body?.map(engine => engine.id)).toEqual(existing);
+      if (manualEngineId) {
+        expect((await requestJson(operator, '/engines-api/engines/' + manualEngineId)).status).toBe(200);
+      }
     } finally {
       if (csrf && granted) {
         await applyBundle(admin, csrf, emptyBundle(granted), `oidc-config-cleanup-${suffix}`).catch(() => undefined);

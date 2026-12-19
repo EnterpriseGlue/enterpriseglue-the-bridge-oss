@@ -14,6 +14,7 @@
   ],
   "summary": "Fresh installations allow workspace members to register dedicated direct engines. Upgrades retain existing registration permissions. Administrators can restrict registration, connection routes and authentication methods.",
   "userImpact": [
+    "Adding an existing password user to a dedicated engine now applies the manual role in the active workspace. With automatic linking and combined roles, that grant survives SSO sign-in.",
     "Creating an engine grants ownership of that engine. Access to other engines still requires a grant.",
     "Users without engine access or registration permission see projects and files on the dashboard. Engine controls and deployment options appear only when applicable.",
     "The dashboard keeps projects and their file counts visible alongside recent files. Opening a project or file moves its project up the list for this tab. Resume opens the file in Starbase. A change indicator appears when the file differs from its verified deployment on the selected engine.",
@@ -75,7 +76,8 @@
     "Allow all connection routes and authentication methods before downgrading. Restore the previous registration mode and use an approved compatible schema and host. Registered engines and ownership persist."
   ],
   "validation": [
-    "Check default ownership, explicit grants, external-only denial, engine visibility and workspace isolation."
+    "Check default ownership, explicit grants, external-only denial, engine visibility and workspace isolation.",
+    "Run the Entra-compatible browser rehearsal to check the original user and manual assignment IDs before and after mapping revocation."
   ],
   "packages": [
     {

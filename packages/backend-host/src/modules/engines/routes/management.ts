@@ -1,4 +1,5 @@
 import { AssignDelegateRequest, TransferEngineOwnershipRequest } from '@enterpriseglue/shared/schemas/platform-admin/engine-management.js';
+import { config } from '@enterpriseglue/shared/config/index.js';
 import { OSS_DEFAULT_TENANT_ID } from '@enterpriseglue/shared/authz/tenant-scope.js';
 /**
  * Engine Management API Routes
@@ -372,19 +373,21 @@ router.post(
           throw Errors.forbidden('Only owners, delegates, or users with engine member-add permission can add existing users');
         }
 
-        // Check if user is already a member
-        const existingRole = await engineService.getEngineRole(targetUser.id, engineId);
+        // A dedicated engine must be looked up and granted in the same workspace.
+        const tenantId = req.tenant?.tenantId || (config.tenancyMode === 'single' ? OSS_DEFAULT_TENANT_ID : undefined);
+        if (!tenantId) throw Errors.forbidden('Choose an organization before adding an engine member');
+        const existingRole = await engineService.getEngineRole(targetUser.id, engineId, tenantId);
         if (existingRole) {
           throw Errors.conflict('User already has access to this engine');
         }
 
         // Add the member
-        const result = await engineService.addEngineMember(engineId, targetUser.id, role, granterId);
+        const result = await engineService.addEngineMember(engineId, targetUser.id, role, granterId, undefined, tenantId);
 
         await logAudit({
           userId: granterId,
-          tenantId: req.tenant?.tenantId || OSS_DEFAULT_TENANT_ID,
-        action: 'engine.member.added',
+          tenantId,
+          action: 'engine.member.added',
           resourceType: 'engine',
           resourceId: engineId,
           ipAddress: req.headers['x-forwarded-for'] as string || req.socket.remoteAddress,
