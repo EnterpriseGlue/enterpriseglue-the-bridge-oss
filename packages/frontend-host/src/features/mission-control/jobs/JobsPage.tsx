@@ -7,7 +7,8 @@ import {
   TableBody, TableCell, TableHead, TableHeader, TableRow, TableSelectAll, TableSelectRow,
   Tag, TextInput, Theme, Tile,
 } from '@carbon/react'
-import { Activity, ArrowLeft, ArrowRight, Calendar, ChevronRight, Close, ErrorFilled, Filter, List, PauseFilled, PlayFilled, Renew, Restart, Time } from '@carbon/icons-react'
+import { Activity, ArrowLeft, ArrowRight, Calendar, ChevronRight, Close, ErrorFilled, Filter, List, PauseFilled, PlayFilled, Renew, Time } from '@carbon/icons-react'
+import { RetryIcon } from '../shared/components/RuntimeActionIcons'
 import type { JobRow, JobWorkspaceData, WorkspaceQuery } from '@enterpriseglue/shared/schemas/mission-control/job-management.js'
 import { EngineSelector, useEngineSelection } from '../../../components/EngineSelector'
 import { useTenantNavigate } from '../../../shared/hooks/useTenantNavigate'
@@ -134,7 +135,7 @@ function Details({ row, open, follow, engineId, scope, inside }: {
     {row.blocked && <InlineNotification title="Reconcile the previous operation before making changes" kind="warning" hideCloseButton />}
     {!history && row.processDefinitionId && !primary && !row.blocked && <p className="muted">Read only</p>}
     {primary && <div className="row wrap foot"><Button size="md" onClick={() => open(primary)}
-      renderIcon={primary === 'Retry job' ? Restart : primary === 'Edit due date' ? Calendar : primary === 'Execute now' ? PlayFilled : undefined}>{primary}</Button>
+      renderIcon={primary === 'Retry job' ? RetryIcon : primary === 'Edit due date' ? Calendar : primary === 'Execute now' ? PlayFilled : undefined}>{primary}</Button>
       {!!other.length && <MenuButton size="md" kind="tertiary" label="More actions" menuAlignment="bottom-end">
         {other.map(item => <MenuItem key={item} label={item} onClick={() => open(item)} />)}
       </MenuButton>}
@@ -300,7 +301,7 @@ export function JobWorkspace({ engineId, scope, name, instance, version, embedde
           {!!data.length && (priority || retryDefs) && <MenuButton size="md" kind="tertiary" label="Version actions" menuAlignment="bottom-end"
             disabled={!canReviewVersion}>
             {priority && <MenuItem label="Set priority" onClick={() => void reviewVersion('Set priority')} />}
-            {retryDefs && <MenuItem label="Retry failed jobs" disabled={entireVersion && !data.some(d => d.exhausted)} onClick={() => void reviewVersion('Retry failed jobs')} />}
+            {retryDefs && <MenuItem label="Retry failed jobs" renderIcon={RetryIcon} disabled={entireVersion && !data.some(d => d.exhausted)} onClick={() => void reviewVersion('Retry failed jobs')} />}
           </MenuButton>}
         </div>}
         {!list && !showing && <div className="spread wrap">
@@ -311,7 +312,7 @@ export function JobWorkspace({ engineId, scope, name, instance, version, embedde
           {!showing && <div className="results">
             {list && (chosen.length ? <div className="spread batch"><span>{chosen.length} selected</span>
               <div className="row"><Button size="md" kind="ghost" onClick={() => pick([])}>Cancel</Button>
-                <Button size="md" renderIcon={Restart} onClick={() => open('Retry selection', chosen)}>Retry selection</Button></div></div> :
+                <Button size="md" renderIcon={RetryIcon} onClick={() => open('Retry selection', chosen)}>Retry selection</Button></div></div> :
               <form className="toolbar row wrap" onSubmit={e => { e.preventDefault(); search(input) }}>
                 <Dropdown id="jobs-field" label="Search field" titleText="Search field" hideLabel selectedItem={field}
                   items={(Object.keys(fields) as Field[]).filter(k => !inside || k !== 'processInstanceId')}

@@ -55,7 +55,7 @@ describe('ProcessActions', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /retry failed jobs/i }));
-    fireEvent.click(screen.getByRole('button', { name: /activate/i }));
+    fireEvent.click(screen.getByRole('button', { name: /resume/i }));
     fireEvent.click(screen.getByRole('button', { name: /suspend/i }));
     fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
     fireEvent.click(screen.getByRole('button', { name: /migrate/i }));

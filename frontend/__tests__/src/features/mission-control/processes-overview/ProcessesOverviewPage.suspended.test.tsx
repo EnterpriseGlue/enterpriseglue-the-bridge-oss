@@ -85,7 +85,7 @@ vi.mock('@src/features/mission-control/processes-overview/hooks', async () => {
 });
 
 describe('ProcessesOverviewPage suspended state', () => {
-  it('renders activate action for suspended instance', async () => {
+  it('renders resume action for suspended instance', async () => {
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -99,7 +99,7 @@ describe('ProcessesOverviewPage suspended state', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByLabelText('Activate')).toBeInTheDocument();
+      expect(screen.getByLabelText('Resume process instance')).toBeInTheDocument();
     });
   });
 });

@@ -1,0 +1,45 @@
+.lock,
+button.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  inline-size: var(--instance-action-width, 2rem);
+  min-inline-size: 0;
+  block-size: var(--instance-action-height, 2rem);
+  min-block-size: 0;
+}
+
+.lock {
+  cursor: help;
+}
+
+.lock:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
+}
+
+.lock,
+button.action:enabled {
+  color: #000;
+}
+
+button.action:enabled svg {
+  fill: currentColor;
+}
+
+.reason {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.bulkCancel {
+  background: transparent;
+}
+
+.bulkCancel:enabled:is(:hover, :focus-visible),
+button.action.cancel:enabled:is(:hover, :focus-visible) {
+  background: var(--cds-button-danger-primary, #da1e28);
+  color: var(--cds-text-on-color);
+}

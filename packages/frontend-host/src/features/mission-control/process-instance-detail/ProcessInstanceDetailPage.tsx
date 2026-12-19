@@ -60,6 +60,7 @@ function withRuntimeActionDecision(
       allowed: false,
       state: 'disabled',
       reason: 'Action decision unavailable for this runtime resource',
+      reasonCode: 'runtime_decision_unavailable',
     }
   }
   return {

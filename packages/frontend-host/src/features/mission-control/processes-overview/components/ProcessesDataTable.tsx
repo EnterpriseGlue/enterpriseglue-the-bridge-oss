@@ -1,12 +1,7 @@
 import * as React from "react"
 import type { CellContext, ColumnDef } from "@tanstack/react-table"
-import { Button, Checkbox, Tooltip } from "@carbon/react"
-import {
-  Pause,
-  Play,
-  TrashCan,
-  Renew,
-} from "@carbon/icons-react"
+import { Checkbox, Tooltip } from "@carbon/react"
+import { InstanceActions } from '../../shared/components/InstanceActions'
 import { CompactDataTable } from "../../../../shared/components/ui/compact-data-table"
 import { instanceState, StatusIcon, processStatuses } from "../../../shared/components/viewer/ProcessStatus"
 import { CopyableLink } from '../../shared/components/CopyableLink'
@@ -75,7 +70,8 @@ interface ProcessesDataTableProps {
   engineId?: string | null
 }
 
-type ProcessSelection = Pick<ProcessesDataTableProps, "selectedMap" | "setSelectedMap" | "hoveredRowId" | "engineId">
+type ProcessSelection = Pick<ProcessesDataTableProps, "selectedMap" | "setSelectedMap" | "hoveredRowId" | "engineId"
+  | "retryingMap" | "onRetry" | "onActivate" | "onSuspend" | "onTerminate"> & { anySelected: boolean }
 const SelectionContext = React.createContext<ProcessSelection | null>(null)
 
 function useProcessSelection() {
@@ -92,6 +88,28 @@ function InstanceLinkCell({ row, column }: CellContext<ProcInst, unknown>) {
   if (!id || id === 'None' || id === '--') return <>--</>
   return <CopyableLink fullValue={id} engineId={engineId} isHovered={hoveredRowId === row.original.id}
     navigateTo={`/mission-control/processes/instances/${encodeURIComponent(id)}`} />
+}
+
+function InstanceActionCell({ row }: CellContext<ProcInst, unknown>) {
+  const { anySelected, retryingMap, onRetry, onActivate, onSuspend, onTerminate } = useProcessSelection()
+  const { id, state, hasIncident, runtimeActionDecisions: decisions } = row.original
+  const lifecycle = instanceState(state)
+  if (lifecycle === 'completed' || lifecycle === 'canceled') return null
+  const suspended = lifecycle === 'suspended'
+  return (
+    <div className={styles.actions}>
+      <InstanceActions
+        suspended={suspended}
+        disabled={anySelected || !!retryingMap[id]}
+        retryDecision={decisions?.retry}
+        suspensionDecision={decisions?.suspension}
+        terminateDecision={decisions?.terminate}
+        onRetry={hasIncident ? () => onRetry(id) : undefined}
+        onToggle={() => suspended ? onActivate(id) : onSuspend(id)}
+        onTerminate={() => onTerminate(id)}
+      />
+    </div>
+  )
 }
 
 const selectionColumn: ColumnDef<ProcInst> = {
@@ -244,106 +262,16 @@ export function ProcessesDataTable({
     {
       id: "operations",
       header: "",
-      cell: ({ row }) => {
-        const inst = row.original
-        const isFinished = inst.state === "COMPLETED" || inst.state === "CANCELED"
-        const isSusp = inst.state === "SUSPENDED"
-        const isRetrying = !!retryingMap[inst.id]
-        const anySelected = Object.values(selectedMap).some(Boolean)
-        const rowDisabled = anySelected || isRetrying
-        const retryRowReason = inst.runtimeActionDecisions?.retry?.allowed
-          ? null
-          : inst.runtimeActionDecisions?.retry?.reason || 'Action unavailable'
-        const suspensionRowReason = inst.runtimeActionDecisions?.suspension?.allowed
-          ? null
-          : inst.runtimeActionDecisions?.suspension?.reason || 'Action unavailable'
-        const terminateRowReason = inst.runtimeActionDecisions?.terminate?.allowed
-          ? null
-          : inst.runtimeActionDecisions?.terminate?.reason || 'Action unavailable'
-
-        return (
-          <div
-            style={{
-              display: "flex",
-              gap: "2px",
-              opacity: rowDisabled ? 0.4 : 1,
-              pointerEvents: rowDisabled ? "none" : "auto",
-              justifyContent: "flex-end",
-              alignItems: "center",
-              height: "100%",
-            }}
-          >
-            {/* Fixed-width slot for Retry */}
-            <div style={{ width: "20px", display: "flex", justifyContent: "center" }}>
-              {!isFinished && inst.hasIncident && (
-                <Button
-                  hasIconOnly
-                  size="sm"
-                  kind="ghost"
-                  disabled={!!retryRowReason}
-                  title={retryRowReason || undefined}
-                  renderIcon={Renew}
-                  iconDescription="Retry"
-                  onClick={() => onRetry(inst.id)}
-                  style={{ minHeight: "18px", height: "18px", width: "18px", padding: "0" }}
-                />
-              )}
-            </div>
-            {/* Fixed-width slot for Pause/Play */}
-            <div style={{ width: "20px", display: "flex", justifyContent: "center" }}>
-              {!isFinished &&
-                (isSusp ? (
-                  <Button
-                    hasIconOnly
-                    size="sm"
-                    kind="ghost"
-                    disabled={!!suspensionRowReason}
-                    title={suspensionRowReason || undefined}
-                    renderIcon={Play}
-                    iconDescription="Activate"
-                    onClick={() => onActivate(inst.id)}
-                    style={{ minHeight: "18px", height: "18px", width: "18px", padding: "0" }}
-                  />
-                ) : (
-                  <Button
-                    hasIconOnly
-                    size="sm"
-                    kind="ghost"
-                    disabled={!!suspensionRowReason}
-                    title={suspensionRowReason || undefined}
-                    renderIcon={Pause}
-                    iconDescription="Suspend"
-                    onClick={() => onSuspend(inst.id)}
-                    style={{ minHeight: "18px", height: "18px", width: "18px", padding: "0" }}
-                  />
-                ))}
-            </div>
-            {/* Fixed-width slot for Delete */}
-            <div style={{ width: "20px", display: "flex", justifyContent: "center" }}>
-              {!isFinished && (
-                <Button
-                  hasIconOnly
-                  size="sm"
-                  kind="danger--ghost"
-                  disabled={!!terminateRowReason}
-                  title={terminateRowReason || undefined}
-                  renderIcon={TrashCan}
-                  iconDescription="Cancel"
-                  onClick={() => onTerminate(inst.id)}
-                  style={{ minHeight: "18px", height: "18px", width: "18px", padding: "0" }}
-                />
-              )}
-            </div>
-          </div>
-        )
-      },
+      cell: InstanceActionCell,
       enableSorting: false,
-      size: 80,
+      size: 112,
     },
   ]
 
-  const selection = React.useMemo(() => ({ selectedMap, setSelectedMap, hoveredRowId, engineId }),
-    [selectedMap, setSelectedMap, hoveredRowId, engineId])
+  const selection = {
+    selectedMap, setSelectedMap, hoveredRowId, engineId, retryingMap, onRetry, onActivate, onSuspend, onTerminate,
+    anySelected: Object.values(selectedMap).some(Boolean),
+  }
   return (
     <SelectionContext.Provider value={selection}>
       <CompactDataTable

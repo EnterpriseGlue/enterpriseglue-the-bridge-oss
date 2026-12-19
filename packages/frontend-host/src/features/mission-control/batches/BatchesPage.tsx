@@ -5,7 +5,8 @@ import {
   Accordion, AccordionItem, Button, Checkbox, ClickableTile, CodeSnippet, Dropdown, InlineLoading, MenuButton,
   MenuItem, Modal, NumberInput, ProgressBar, Search, Stack, Tab, TabList, TabPanel, TabPanels, Tabs, Tag, TextInput, Theme,
 } from '@carbon/react'
-import { Activity, Add, ArrowLeft, ArrowRight, BatchJob, Close, ErrorFilled, Filter, List, PauseFilled, PlayFilled, Renew, Restart } from '@carbon/icons-react'
+import { Activity, Add, ArrowLeft, ArrowRight, BatchJob, Close, ErrorFilled, Filter, List, PauseFilled, Renew } from '@carbon/icons-react'
+import { CancelIcon, ResumeIcon, RetryIcon, SuspendIcon } from '../shared/components/RuntimeActionIcons'
 import {
   creationRoutes, operationKeys, operations, selectionLimit, type Operation, type BatchRow, type FailedJob, type Inventory, type Outcome,
 } from '@enterpriseglue/shared/schemas/mission-control/batch-management.js'
@@ -109,12 +110,12 @@ function Panel({row:r,access,open,tab,close,drill,removal,follow}:PanelProps&{
         ['Jobs per seed',r.perSeed],['Items per job',r.items],['Seed definition',r.seed],['Execution definition',r.executionDefinition],['Monitor definition',r.monitor]]}/>
     </AccordionItem></Accordion>:<LinkTo click={follow}>View engine batch</LinkTo>}
     <div className="row wrap">
-      {tab===0&&access.suspension&&<Button size="md" renderIcon={paused?PlayFilled:PauseFilled}
+      {tab===0&&access.suspension&&<Button size="md" renderIcon={paused?ResumeIcon:SuspendIcon}
         onClick={()=>open({row:r,action:paused?'Resume batch':'Suspend batch'})}>{paused?'Resume batch':'Suspend batch'}</Button>}
       {tab===1&&access['removal-time']&&<Button size="md" onClick={removal}>Set removal time</Button>}
       {allowed&&(tab===2?<Button size="md" kind="danger--tertiary" onClick={()=>open({action,row:r})}>{action}</Button>:
         <MenuButton kind="tertiary" label="More actions" size="md" menuAlignment="bottom-end">
-          <MenuItem kind="danger" label={action} onClick={()=>open({action,row:r})}/>
+          <MenuItem kind="danger" renderIcon={tab===0?CancelIcon:undefined} label={action} onClick={()=>open({action,row:r})}/>
         </MenuButton>)}
     </div>
   </aside></Theme>
@@ -137,11 +138,11 @@ function Recovery({engineId,row,access,open,data}:PanelProps&{engineId:string;da
       <Theme theme="white" className="results">
         <div className="row toolbar">
           <Search size="lg" labelText="Search failures" placeholder="Search job ID, phase or exception" value={q} onChange={e=>{search(e.target.value);select([]);pick(undefined)}}/>
-          {access.retry&&!!data.total&&!ids.length&&<Button renderIcon={Restart} size="lg" disabled={disabled||data.incomplete}
+          {access.retry&&!!data.total&&!ids.length&&<Button renderIcon={RetryIcon} size="lg" disabled={disabled||data.incomplete}
             onClick={()=>review('Retry all',data.failures.map(f=>f.id))}>Retry all ({data.total})</Button>}
         </div>
         {!!ids.length&&<div className="spread inset"><span>{ids.length} selected</span><Button size="sm" kind="ghost" onClick={()=>select([])}>Clear</Button>
-          <Button size="sm" disabled={disabled||!access.retry||ids.length>selectionLimit} onClick={()=>review('Retry selected',ids)}>Retry selected</Button></div>}
+          <Button size="sm" renderIcon={RetryIcon} disabled={disabled||!access.retry||ids.length>selectionLimit} onClick={()=>review('Retry selected',ids)}>Retry selected</Button></div>}
         <Grid<FailedJob> key={q} caption="Failed batch jobs" rows={list} active={j?.id} open={pick}
           selected={access.retry&&!disabled?ids:undefined} select={select}
           columns={[[ 'Job ID',r=><LinkTo click={()=>pick(r.id)}>{r.id}</LinkTo>],['Phase',r=>r.phase],
@@ -153,7 +154,7 @@ function Recovery({engineId,row,access,open,data}:PanelProps&{engineId:string;da
         <Details pairs={[[ 'Batch',row.id ],['Definition',j.definition],['Items per job',row.items]]}/>
         {j.phase!=='Execution'&&<Notice title="Protected job">Seed and monitor jobs cannot be skipped.</Notice>}
         {!ids.length&&<div className="row wrap">
-          {access.retry&&<Button size="md" disabled={disabled} onClick={()=>review('Retry job',[j.id])}>Retry job</Button>}
+          {access.retry&&<Button size="md" renderIcon={RetryIcon} disabled={disabled} onClick={()=>review('Retry job',[j.id])}>Retry job</Button>}
           {j.eligible&&access.skip&&<Button size="md" kind="danger--tertiary" onClick={()=>review('Skip failed job',[j.id])}>Skip failed job</Button>}
         </div>}
       </aside></Theme>}
