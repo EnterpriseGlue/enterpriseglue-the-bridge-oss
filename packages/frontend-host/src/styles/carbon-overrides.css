@@ -2247,16 +2247,33 @@
   background: var(--cds-background);
 }
 
+/* Use the dashboard's medium face without changing Carbon's global type scale. */
+@font-face {
+  font-family: 'IBM Plex Sans Medium';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@ibm/plex-sans/fonts/complete/woff2/IBMPlexSans-Medium.woff2') format('woff2');
+}
+
 .eg-dashboard-page > .eg-page-header {
-  padding: var(--spacing-6);
-  border-block-end: 1px solid var(--cds-border-subtle-01);
+  padding: 1.5rem;
+  font-family: var(--font-ibm-plex-sans);
+  align-items: center !important;
+}
+
+.eg-dashboard-page .eg-page-header__identity > :first-child {
+  padding: 0 !important;
+  background: none !important;
 }
 
 .eg-dashboard-content {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--spacing-5);
-  padding: var(--spacing-5) var(--spacing-6) var(--spacing-7);
+  gap: 1rem;
+  padding: 0 1.5rem 2.5rem;
+  font-family: var(--font-ibm-plex-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .eg-dashboard-get-started,
@@ -2298,7 +2315,7 @@
 
 .eg-work-grid {
   display: grid;
-  gap: var(--spacing-5);
+  gap: 1rem;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
   align-items: start;
 }
@@ -2306,27 +2323,59 @@
 .eg-work-panel {
   min-inline-size: 0;
   border: 1px solid var(--cds-border-subtle-01);
-  padding: var(--spacing-5);
+  padding: 0 1.25rem;
 }
-.eg-work-panel > header, .eg-work-status, .eg-work-links, .eg-investigation {
+.eg-work-panel > header, .eg-work-panel > footer, .eg-work-status, .eg-work-links, .eg-investigation {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--spacing-3) var(--spacing-5);
+  gap: .375rem 1rem;
   align-items: center;
 }
-.eg-work-panel > header {
+.eg-work-panel > header, .eg-work-panel > footer {
   justify-content: space-between;
-  margin-block-end: var(--spacing-4);
+  font-size: .8125rem;
+  color: var(--cds-text-secondary);
+}
+.eg-work-panel > header {
+  min-block-size: 3.75rem;
+  padding-block: .75rem;
 }
 .eg-work-panel > header > div { max-inline-size: 100%; }
-.eg-work-panel h2 { font-size: 1.25rem; }
-.eg-work-status { margin-block: var(--spacing-4); }
-.eg-work-status small { margin-inline-start: auto; }
+.eg-work-panel > header > :only-child { flex: 1; }
+.eg-work-panel h2, .eg-work-row > span {
+  font-family: 'IBM Plex Sans Medium', var(--font-ibm-plex-sans);
+  font-weight: 500;
+  color: var(--cds-text-primary);
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+.eg-work-panel h2 { font-size: 1.125rem; line-height: 1.35; }
+.eg-work-environment {
+  border-radius: 1rem;
+  padding: .1875rem .625rem;
+  background: color-mix(in srgb, var(--cds-tag-background-blue, #edf5ff) 50%, var(--cds-layer));
+  color: var(--cds-tag-color-blue, #0043ce);
+  overflow-wrap: anywhere;
+}
+.eg-work-panel > footer {
+  min-block-size: 3rem;
+  padding-block: .375rem;
+  border-block-start: 1px solid var(--cds-border-subtle-01);
+}
+.eg-work-panel > footer .cds--btn {
+  margin-inline: auto -.75rem;
+  padding-inline: .75rem;
+  font-size: .875rem;
+}
+.eg-work-panel > p, .eg-work-panel > [aria-busy], .eg-work-panel > .cds--inline-notification {
+  margin-block-end: 1rem;
+}
+.eg-work-status { gap: .375rem .875rem; }
 .eg-work-row, .eg-work-change {
   display: flex;
   align-items: center;
-  gap: var(--spacing-4);
-  padding: var(--spacing-5) var(--spacing-2);
+  gap: .875rem;
+  padding: .75rem 0;
   inline-size: 100%;
   background: transparent;
   border: 0;
@@ -2336,18 +2385,50 @@
   text-align: start;
 }
 .eg-work-change { flex-wrap: wrap; }
-.eg-work-row { cursor: pointer; min-block-size: 4rem; }
+.eg-work-row { cursor: pointer; min-block-size: 4.875rem; }
 .eg-work-row:hover { background: var(--cds-layer-hover); }
 .eg-work-row:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
-.eg-work-row > span, .eg-work-change > span { flex: 1; overflow-wrap: anywhere; min-inline-size: 0; }
-.eg-work-row svg, .eg-work-row strong { color: var(--cds-link-primary); flex-shrink: 0; }
+.eg-work-row > span, .eg-work-change > span {
+  flex: 1;
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+  font-size: .9375rem;
+  line-height: 1.42;
+}
+.eg-work-row > svg, .eg-work-row strong {
+  color: var(--cds-link-primary);
+  flex-shrink: 0;
+}
+.eg-work-row strong {
+  display: inline-flex;
+  align-items: center;
+  gap: .625rem;
+  font: 400 .875rem/1.4 var(--font-ibm-plex-sans);
+}
+.eg-work-row .eg-resume {
+  background: var(--cds-button-primary, #0f62fe);
+  color: var(--cds-text-on-color, white);
+  min-block-size: 2.5rem;
+  gap: 1rem;
+  padding: .5rem .875rem;
+}
+.eg-work-row:hover .eg-resume { background: var(--cds-button-primary-hover, #0043ce); }
 .eg-work-row svg.eg-work-warning { color: var(--cds-support-error); }
-.eg-work-row small, .eg-work-status small {
+.eg-work-row small {
   display: block;
   color: var(--cds-text-secondary);
-  font-size: .8125rem;
-  margin-block-start: var(--spacing-2);
+  font: 400 .8125rem/1.45 var(--font-ibm-plex-sans);
+  margin-block-start: .1875rem;
 }
+.eg-work-row small > span { display: inline-block; }
+@media (min-width: 66rem) {
+  .eg-work-panel h2 { font-size: 1.25rem; }
+  .eg-work-panel > header, .eg-work-panel .eg-work-row small { font-size: .875rem; }
+  .eg-work-panel .eg-work-row { min-block-size: 5.25rem; gap: 1rem; }
+  .eg-work-panel .eg-work-row > span { font-size: 1rem; }
+  .eg-work-panel .eg-work-row strong { font-size: .9375rem; }
+}
+.eg-switch-list .eg-work-row { padding-inline: .5rem; min-block-size: 3.75rem; }
 .eg-work-files summary { cursor: pointer; color: var(--cds-link-primary); padding-block: .75rem; }
 .eg-work-files > section { max-inline-size: 32rem; padding: 1rem; background: var(--cds-layer); }
 .eg-investigation { padding-inline: var(--spacing-5); }
@@ -2643,6 +2724,10 @@
     grid-template-columns: 1fr;
   }
 
+  .eg-work-panel { padding-inline: .875rem; }
+  .eg-work-row { gap: .5rem; }
+  .eg-work-row .eg-resume { padding-inline: .625rem; gap: .5rem; }
+  .eg-work-panel > header { gap: .25rem .5rem; }
   .eg-dashboard-controls > header > div,
   .eg-work-links .eg-dashboard-tile {
     inline-size: 100%;

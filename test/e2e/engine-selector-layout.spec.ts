@@ -131,7 +131,9 @@ test.describe('Engine selector layout', () => {
         session: { principal: { type: 'user', id }, tenant: { id: null } },
       } }));
       await page.route('**/api/authz/me/permissions', route => route.fulfill({ json: {
-        userId: id, tenantId: null, engines, projects: projects.map(p => ({ resourceId: p.id, permissions: ['project:files:view'] })),
+        userId: id, tenantId: null, engines, projects: projects.map(p => ({
+          resourceId: p.id, permissions: member ? ['project:files:view', 'project:files:edit'] : ['project:files:view'],
+        })),
         platform: ['platform:dashboard:view', 'project:create', 'platform:engine:create-own'],
         platformActionAvailability: {
           allowedActions: ['platform.dashboard.read', 'project.projects.create'],
@@ -160,13 +162,32 @@ test.describe('Engine selector layout', () => {
       const file = { id: 'intake', projectId: projects[0].id, projectName: projects[0].name, type: 'bpmn',
         name: 'Order intake', folderBreadcrumb: [], folderId: null, createdAt: Date.now(), updatedAt: Date.now(), xml };
       await page.route('**/starbase-api/files/intake', route => route.fulfill({ json: file }));
-      await page.route('**/starbase-api/projects/project-0/files', route => route.fulfill({ json: [file] }));
-      await page.route('**/starbase-api/projects/project-0/files/intake/callers', route => route.fulfill({ json: [] }));
+      const decision = { ...file, id: 'shipping', name: 'Shipping rules', type: 'dmn', xml: `
+        <definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="definitions" name="Shipping" namespace="http://example.test">
+          <decision id="shippingFee" name="Shipping rules"><decisionTable id="rates">
+            <input id="value"><inputExpression id="amount" typeRef="number"><text>amount</text></inputExpression></input>
+            <output id="output" name="fee" typeRef="number"/>
+            <rule id="low"><inputEntry id="lowFrom"><text>&lt; 30</text></inputEntry><outputEntry id="full"><text>8</text></outputEntry></rule>
+            <rule id="mid"><inputEntry id="midFrom"><text>[30..49]</text></inputEntry><outputEntry id="half"><text>4</text></outputEntry></rule>
+            <rule id="high"><inputEntry id="freeFrom"><text>&gt;= 50</text></inputEntry><outputEntry id="free"><text>0</text></outputEntry></rule>
+          </decisionTable></decision>
+        </definitions>` };
+      await page.route('**/starbase-api/files/shipping', route => route.fulfill({ json: decision }));
+      await page.route('**/starbase-api/projects/project-0/files', route => route.fulfill({ json: [file, decision] }));
+      await page.route('**/starbase-api/projects/project-0/files/{intake,shipping}/callers', route => route.fulfill({ json: [] }));
       await page.route('**/starbase-api/projects/project-0/engine-access', route => route.fulfill({ json: {
         accessedEngines: [], pendingRequests: [], availableEngines: [],
       } }));
       await page.route(/\/git-api\/(locks|repositories)(?:\?.*)?$/, route => route.fulfill({ json: [] }));
-      await page.route('**/git-api/locks/intake/events*', route => route.fulfill({ status: 204 }));
+      await page.route('**/git-api/locks/*/events*', route => route.fulfill({ status: 204 }));
+      await page.route('**/git-api/locks/*', route => route.fulfill({ json: { success: true } }));
+      await page.route(/\/git-api\/locks(?:\?.*)?$/, route => {
+        if (route.request().method() === 'GET') return route.fulfill({ json: { locks: [] } });
+        const { fileId } = route.request().postDataJSON();
+        return route.fulfill({ status: 201, json: { id: 'lock-' + fileId, fileId, userId: id, userName: 'Jules Park',
+          acquiredAt: Date.now(), lastInteractionAt: Date.now(), heartbeatAt: Date.now(), expiresAt: Date.now() + 45000,
+          sessionStatus: 'active', visibilityState: 'visible', visibilityChangedAt: Date.now() } });
+      });
       await page.route(/\/mission-control-api\/(?:history\/variable-instances|process-instances\/(?:one|two)\/(?:history\/activity-instances|jobs|failed-external-tasks))\?/, route =>
         route.fulfill({ json: [] }));
       await page.route('**/mission-control-api/process-instances/*/variables?*', route => route.fulfill({ json: {} }));
@@ -198,8 +219,9 @@ test.describe('Engine selector layout', () => {
           processDefinitionKey: 'orders', processDefinitionName: 'Order intake', processDefinitionVersion: 12 } });
       });
       await page.route('**/starbase-api/projects/*/members/me', route => route.fulfill({ json: { userId: id, role: 'owner' } }));
+      await page.route('**/engines-api/environment-tags', route => route.fulfill({ json: [{ id: 'prod', name: 'Production' }] }));
       await page.route('**/engines-api/engines*', route => route.fulfill({ json: member
-        ? [{ id: 'orders', name: 'Order processing', type: 'operaton', baseUrl: 'https://orders.example.test/engine-rest', myRole: 'operator' }] : [] }));
+        ? [{ id: 'orders', name: 'Order processing', environmentTagId: 'prod', type: 'operaton', baseUrl: 'https://orders.example.test/engine-rest', myRole: 'operator' }] : [] }));
       await page.route('**/mission-control-api/process-instances?*', route => {
         const query = new URL(route.request().url()).searchParams;
         expect(query.get('engineId')).toBe('orders');
@@ -224,6 +246,8 @@ test.describe('Engine selector layout', () => {
       await expect(page.getByRole('button', { name: /add engine/i })).toHaveCount(0);
       if (member) {
         await expect(page.getByText('37 running')).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Order processing' })).toBeVisible();
+        await expect(page.getByText('Production', { exact: true })).toBeVisible();
         await expect(page.getByRole('button', { name: /Take payment.*2 affected/ })).toBeVisible();
         await expect(page.getByRole('group', { name: 'Process activity filters' })).toBeVisible();
         await capture(page, '05-member-dashboard');
@@ -240,11 +264,14 @@ test.describe('Engine selector layout', () => {
         await expect(queue.getByText('2 of 2')).toBeVisible();
         await queue.getByRole('button', { name: 'Dashboard' }).click();
         await expect(page.getByRole('button', { name: /Take payment.*Resume/ })).toBeVisible();
+        await page.goto('/starbase/editor/shipping');
+        await page.locator('[data-element-id="freeFrom"]').first().click();
         await page.goto('/starbase/editor/intake');
-        await expect(page.locator('[data-element-id="payment"]').first()).toBeVisible();
+        await page.locator('[data-element-id="payment"]').first().click();
         await page.getByRole('button', { name: /Quick switch/ }).click();
         await jump.getByRole('button', { name: /Dashboard/ }).click();
-        await expect(page.getByRole('button', { name: /Order intake.*Resume/ })).toBeVisible();
+        await expect(page.getByRole('button', { name: /Order intake.*Verify payment.*Resume/ })).toBeVisible();
+        await expect(page.getByRole('button', { name: /Shipping rules.*Rule 3.*Open/ })).toBeVisible();
         const compare = page.getByRole('button', { name: /Changed since deployment v12/ });
         await expect(compare).toBeVisible();
         await capture(page, '10-continue-working');

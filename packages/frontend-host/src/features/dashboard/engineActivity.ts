@@ -8,7 +8,7 @@ export type IncidentGroup = { process: string; version?: number; activity?: stri
 export function groupIncidents(rows: ProcessInstance[], details: Map<string, ProcessInstanceIncident[]>) {
   const groups = new Map<string, IncidentGroup>()
   for (const row of rows) {
-    const process = row.processDefinitionKey || 'Process'
+    const process = (typeof row.processDefinitionName === 'string' && row.processDefinitionName) || row.processDefinitionKey || 'Process'
     const incidents = details.get(row.id)
     for (const item of incidents?.length ? incidents : [null]) {
       const activity = item?.activityId || undefined

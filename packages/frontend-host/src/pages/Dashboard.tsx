@@ -14,11 +14,11 @@ import {
   StructuredListWrapper,
   Tile,
 } from '@carbon/react'
-import { UserAvatar, Document, FolderOpen, Chip, Activity, ArrowRight, WarningAlt } from '@carbon/icons-react'
+import { UserAvatar, Document, FolderOpen, Chip, Activity, ArrowRight, FlowModeler, Table, Warning } from '@carbon/icons-react'
 import { apiClient } from '../shared/api/client'
 import { configuredDocumentationOrigin } from '../utils/documentationAccess'
 import { fetchList } from '../shared/api/fetchList';
-import { EngineSelector, useEngineSelection } from '../components/EngineSelector'
+import { engineDisplayName, EngineSelector, useEngineSelection } from '../components/EngineSelector'
 import { useAuth } from '../shared/hooks/useAuth'
 import { AccountPanel } from '../enterprise/accountPanels'
 import { canReadDashboard, dashboardContextQuery, dashboardStatsQuery } from '../features/dashboard/dashboardQueries'
@@ -29,6 +29,7 @@ import type { ProjectOverviewProject } from '@enterpriseglue/shared/schemas/star
 import { PageHeader, PageLayout, PAGE_GRADIENTS } from '../shared/components/PageLayout'
 
 import { elapsed, filePath, instancePath, investigation, readableEngine, rememberInvestigation, useRecentFiles, workScope } from '../features/dashboard/workHistory'
+import { getEngineEnvironmentTags } from '../features/mission-control/engines/api/engines'
 import { engineActivity } from '../features/dashboard/engineActivity'
 import { DeploymentChanges } from '../features/dashboard/DeploymentChanges'
 import { withEngineContext } from '../features/mission-control/shared/engineContext'
@@ -212,6 +213,15 @@ export default function Dashboard() {
   const connectedEngines = engines.length
   const totalUsers = usersQuery.data?.length || 0
   const selected = permissions?.engines?.find(engine => engine.resourceId === selectedEngineId)
+  const currentEngine = engines.find(engine => engine.id === selectedEngineId)
+  const tags = useQuery({
+    queryKey: ['dashboard-environments', scope],
+    queryFn: getEngineEnvironmentTags,
+    enabled: canViewDashboard && canViewProcessData && !!currentEngine?.environmentTagId && contextQuery.isSuccess,
+    staleTime: 60_000, retry: false,
+  })
+  const environment = tags.isSuccess && currentEngine?.environmentTagId
+    ? tags.data.find(tag => tag.id === currentEngine.environmentTagId)?.name : undefined
   const incidentsAllowed = !selected?.actionAvailability?.restrictions?.['engine.runtime.process-instances.incidents.read']
   const activity = useQuery({
     queryKey: ['dashboard-activity', scope, permissions?.authorizationVersion, selectedEngineId, incidentsAllowed],
@@ -274,7 +284,7 @@ export default function Dashboard() {
         title="Dashboard"
         subtitle={projectDashboard ? 'Your Starbase projects and files' : undefined}
         actions={canCreateProject && statsQuery.isSuccess && totalProjects > 0 && (
-          <Button size="sm" onClick={() => safeNavigate(toTenantPath('/starbase'), { state: { openCreateProject: true } })}>New project</Button>
+          <Button size="sm" kind={files.length ? 'tertiary' : 'primary'} onClick={() => safeNavigate(toTenantPath('/starbase'), { state: { openCreateProject: true } })}>New project</Button>
         )}
         gradient={PAGE_GRADIENTS.blue}
         variant="productive"
@@ -382,31 +392,40 @@ export default function Dashboard() {
         {starbase && totalProjects > 0 && (
           <Tile className="eg-work-panel">
             <header><h2>{files.length ? 'Continue working' : 'Recent projects'}</h2>
-              <Button kind="ghost" size="sm" onClick={() => safeNavigate(toTenantPath('/starbase'))}>View all projects</Button>
+              {files.length > 0 && <span>Last opened</span>}
             </header>
             {files.length ? files.map((file, index) => (
               <button type="button" key={file.id} className="eg-work-row"
                 onClick={() => safeNavigate(toTenantPath(filePath(file.id)), { state: { resumeWork: true } })}>
-                <Document size={20} aria-hidden />
-                <span>{file.name}<small>{[file.projectName, file.type.toUpperCase(), elapsed(file.opened)].filter(Boolean).join(' · ')}</small></span>
-                <strong>{index === 0 ? 'Resume' : 'Open'}</strong><ArrowRight aria-hidden />
+                {file.type === 'bpmn' ? <FlowModeler size={22} aria-hidden /> : file.type === 'dmn'
+                  ? <Table size={22} aria-hidden /> : <Document size={22} aria-hidden />}
+                <span>{file.name}<small>{file.selection || file.projectName || file.type.toUpperCase()} · {elapsed(file.opened)}</small></span>
+                <strong className={index === 0 ? 'eg-resume' : undefined}>
+                  {index === 0 ? 'Resume' : 'Open'} <ArrowRight size={18} aria-hidden />
+                </strong>
               </button>
             )) : recentProjects.isLoading ? <SkeletonText paragraph lineCount={3} /> : recentProjects.isError ? (
               <Button kind="ghost" size="sm" onClick={() => void recentProjects.refetch()}>Retry projects</Button>
             ) : recentProjects.data?.map(project => (
               <button type="button" className="eg-work-row" key={project.id}
                 onClick={() => safeNavigate(toTenantPath('/starbase/project/' + encodeURIComponent(project.id)), { state: { name: project.name } })}>
-                <FolderOpen size={20} aria-hidden /><span>{project.name}</span><ArrowRight aria-hidden />
+                <FolderOpen size={22} aria-hidden /><span>{project.name}</span>
+                <strong>Open <ArrowRight size={18} aria-hidden /></strong>
               </button>
             ))}
+            <footer>
+              <Button kind="ghost" size="sm" onClick={() => safeNavigate(toTenantPath('/starbase'))}>View all projects</Button>
+            </footer>
           </Tile>
         )}
         {hasRuntime && !enginesFailed && (
           <Tile className="eg-work-panel eg-dashboard-controls">
-            <header><h2>Engine activity</h2>
-              <div role="group" aria-label="Process activity filters">
-                <EngineSelector size="sm" label="Engine" showLabel enabled={canViewDashboard} />
-              </div>
+            <header role="group" aria-label="Process activity filters">
+              {engines.length === 1 && currentEngine ? <h2>{engineDisplayName(currentEngine)}</h2> : <>
+                <h2 className="cds--visually-hidden">Engine activity</h2>
+                <EngineSelector size="sm" label="Engine" enabled={canViewDashboard} />
+              </>}
+              {environment && <span className="eg-work-environment">{environment}</span>}
             </header>
             {isResolving || activity.isLoading || contextQuery.isLoading ? <div aria-busy="true" aria-label="Loading engine activity"><SkeletonText paragraph lineCount={3} /></div> :
               !canViewProcessData || !selectedEngineId ? <p>Choose an engine with process access.</p> :
@@ -414,31 +433,35 @@ export default function Dashboard() {
                 <InlineNotification kind="warning" title="Engine activity is unavailable" lowContrast hideCloseButton />
                 <Button kind="ghost" size="sm" onClick={() => void activity.refetch()}>Retry engine activity</Button>
               </> : <>
-                <div className="eg-work-status" aria-live="polite">
-                  <span>{live.running} running</span>
-                  <span>{live.affected} with incidents</span>
-                  <small>Updated {new Date(activity.dataUpdatedAt).toLocaleTimeString()}</small>
-                </div>
                 {live.sampled < live.affected && <p>Showing {live.sampled} of {live.affected} affected instances.</p>}
                 {live.groups.slice(0, allGroups ? undefined : 3).map((group, i) => {
+                  const definition = group.process + (group.version ? ' v' + group.version : '')
                   const last = previous?.engine === selectedEngineId ? group.ids.indexOf(previous.ids[previous.at]) : -1
                   return <button key={i} className="eg-work-row" type="button" onClick={() => {
                     const index = Math.max(0, last)
                     if (work) rememberInvestigation(work, selectedEngineId, group.ids, index)
                     safeNavigate(toTenantPath(instancePath(selectedEngineId, group.ids[index])))
                   }}>
-                    <WarningAlt size={20} aria-hidden className="eg-work-warning" />
-                    <span>{group.process}{group.version ? ' v' + group.version : ''}{group.activity && ' · ' + group.activity}
+                    <Warning size={22} aria-hidden className="eg-work-warning" />
+                    <span>{group.activity || definition}
                       <small>{group.ids.length} affected {group.ids.length === 1 ? 'instance' : 'instances'}
-                        {group.oldest != null && ' · Oldest incident ' + elapsed(group.oldest)}</small></span>
-                    <strong>{last >= 0 ? 'Resume' : 'Inspect'}</strong><ArrowRight aria-hidden />
+                        {group.oldest != null && <> · <span>Oldest {elapsed(group.oldest, 'duration')}</span></>}
+                        {group.activity && <span className={live.groups.length === 1 ? 'cds--visually-hidden' : undefined}> · {definition}</span>}
+                      </small></span>
+                    <strong>{last >= 0 ? 'Resume' : 'Inspect'} <ArrowRight size={18} aria-hidden /></strong>
                   </button>
                 })}
                 {live.groups.length > 3 && <Button kind="ghost" size="sm" onClick={() => setAllGroups(!allGroups)}>
                   {allGroups ? 'Show less' : 'Show all groups'}
                 </Button>}
                 <DeploymentChanges key={selectedEngineId} files={files} engineId={selectedEngineId} scope={work} />
-                <Button kind="ghost" size="sm" onClick={() => safeNavigate(toTenantPath(withEngineContext('/mission-control/processes', selectedEngineId)))}>View processes</Button>
+                <footer>
+                  <div className="eg-work-status" aria-live="polite" title={'Updated ' + new Date(activity.dataUpdatedAt).toLocaleTimeString()}>
+                    <span>{live.running} running</span>
+                    <span>{live.affected} with incidents</span>
+                  </div>
+                  <Button kind="ghost" size="sm" onClick={() => safeNavigate(toTenantPath(withEngineContext('/mission-control/processes', selectedEngineId)))}>View processes</Button>
+                </footer>
               </>}
           </Tile>
         )}

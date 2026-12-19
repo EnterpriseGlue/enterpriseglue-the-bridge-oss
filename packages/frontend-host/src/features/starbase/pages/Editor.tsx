@@ -39,7 +39,7 @@ import { useSelectedEngine } from '../../../components/EngineSelector'
 import { useToast } from '../../../shared/notifications/ToastProvider'
 import { useDeployedSnapshotRestore } from '../hooks/useDeployedSnapshotRestore'
 import { useMissionControlEditorHandoff } from '../hooks/useMissionControlEditorHandoff'
-import { instancePath, readableEngine, recordFile, validId, workScope } from '../../dashboard/workHistory'
+import { instancePath, readableEngine, recordFile, selectionStorageKey, validId, workScope } from '../../dashboard/workHistory'
 import { useEditorMissionControlBridge } from '../hooks/useEditorMissionControlBridge'
 import { BridgeAccessNotice } from '../../../shared/auth/BridgeAccessNotice'
 import { matchesDeployedEditorBaseline } from '../utils/missionControlEditorSelection'
@@ -359,7 +359,7 @@ export default function Editor() {
   )
 
   const lastSelectionStorageKey = React.useMemo(
-    () => (fileId && workspace ? `starbase:lastSelection:${workspace}:${fileId}` : null),
+    () => (fileId && workspace ? selectionStorageKey(workspace, fileId) : null),
     [fileId, workspace]
   )
 

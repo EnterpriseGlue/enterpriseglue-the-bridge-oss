@@ -1,6 +1,6 @@
 import React from 'react'
 import { Button, Modal } from '@carbon/react'
-import { Compare } from '@carbon/icons-react'
+import { ArrowRight, Compare } from '@carbon/icons-react'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { useLocation } from 'react-router-dom'
 import type { LatestProjectDeploymentArtifact } from '@enterpriseglue/shared/schemas/starbase/deployment-query.js'
@@ -106,8 +106,8 @@ export function DeploymentChanges({ files, engineId, scope }: { files: RecentFil
   })
   return <>
     <button type="button" className="eg-work-row" onClick={() => setOpened(key)}>
-      <Compare size={20} aria-hidden /><span>{file.name}<small>Changed since deployment v{target.version}</small></span>
-      <strong>Compare</strong>
+      <Compare size={22} aria-hidden /><span>{file.name}<small>Changed since deployment v{target.version}</small></span>
+      <strong>Compare <ArrowRight size={18} aria-hidden /></strong>
     </button>
     {visible && <Modal open passiveModal modalHeading={file.name} modalLabel={'Deployment v' + target.version + ' and current Starbase file'}
       onRequestClose={() => setOpened(null)}>

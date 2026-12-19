@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { CurrentUserPermissions, User } from '@src/shared/types/auth'
 import { compareElements } from '@src/features/dashboard/DeploymentChanges'
 import { groupIncidents } from '@src/features/dashboard/engineActivity'
-import { investigation, recordFile, rememberInvestigation, workRefs, workScope } from '@src/features/dashboard/workHistory'
+import { elapsed, investigation, recordFile, rememberInvestigation, selectionLabel, selectionStorageKey, workRefs, workScope } from '@src/features/dashboard/workHistory'
 import { advanceBrowserSessionRevision } from '@src/utils/browserSession'
 
 const user = { id: 'member', session: { tenant: { id: 'org', slug: 'west' } } } as User
@@ -15,6 +15,14 @@ const scope = () => workScope(user, permissions, '/t/west/')!
 
 describe('Workspace continuation', () => {
   beforeEach(() => sessionStorage.clear())
+
+  it('distinguishes the time a file was opened from an incident duration', () => {
+    const now = Date.now()
+    expect(elapsed(now)).toBe('Just now')
+    expect(elapsed(now - 42 * 60_000)).toBe('42 min ago')
+    expect(elapsed(now - 42 * 60_000, 'duration')).toBe('42 min')
+    expect(elapsed(now - 86_400_000, 'duration')).toBe('1 day')
+  })
 
   it('keeps only the three newest unique references and rejects unsafe or invalid storage', () => {
     for (const id of ['a', 'b', 'c', 'd', 'b', '..', '../secret', '']) recordFile(scope(), id, 'project')
@@ -48,6 +56,16 @@ describe('Workspace continuation', () => {
     expect(investigation(scope(), { ...permissions, engines: [] })).toBeUndefined()
     advanceBrowserSessionRevision()
     expect(investigation(scope(), permissions)).toBeUndefined()
+  })
+
+  it('uses only the current model for the last selected label or rule number', () => {
+    sessionStorage.setItem(selectionStorageKey(scope(), 'model'), 'pay')
+    expect(selectionLabel(scope(), 'model', 'bpmn', '<task id="pay" name="Take payment"/>')).toBe('Take payment')
+    expect(selectionLabel(scope(), 'model', 'bpmn', '<task id="new" name="Other"/>')).toBeUndefined()
+    const xml = '<decisionTable><input/><rule/><rule><inputEntry id="pay"/></rule></decisionTable>'
+    expect(selectionLabel(scope(), 'model', 'dmn', xml)).toBe('Rule 2')
+    expect(selectionLabel(scope(), 'other', 'dmn', xml)).toBeUndefined()
+    expect(selectionLabel(scope(), 'model', 'dmn', '<invalid')).toBeUndefined()
   })
 
   it('groups unique affected instances by tenant, process version and activity and uses incident timestamps', () => {

@@ -387,7 +387,7 @@ test.describe('Cloud organization selection @organization-selection @identity-li
 
       releaseInstances.resolve()
       await expect(page.getByText('1 running')).toBeVisible()
-      await expect(page.getByRole('heading', { name: 'Engine activity' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Workspace engine' })).toBeVisible()
       expect(dashboardReads.filter(path => path.endsWith('/api/dashboard/stats'))).toHaveLength(1)
       expect(dashboardReads.filter(path => path.endsWith('/engines-api/engines'))).toHaveLength(1)
       expect(dashboardReads.every(path => path.startsWith('/t/northwind/'))).toBe(true)

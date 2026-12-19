@@ -26,7 +26,7 @@ export function readableEngine(permissions: CurrentUserPermissions | null | unde
 }
 
 type WorkRef = { id: string; projectId: string; opened: number }
-export type RecentFile = WorkRef & { name: string; type: string; projectName?: string; contentHash?: string }
+export type RecentFile = WorkRef & { name: string; type: string; projectName?: string; contentHash?: string; selection?: string }
 export const validId = (value: unknown): value is string => typeof value === 'string' && value.length > 0 &&
   value.length <= 512 && value !== '.' && value !== '..' && !/[\\/?#\u0000-\u001f]/.test(value)
 
@@ -52,6 +52,28 @@ export async function contentHash(xml: string) {
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
+export function selectionStorageKey(scope: string, id: string) {
+  return 'starbase:lastSelection:' + scope + ':' + id
+}
+
+// Use the current authorized model for labels. Stored IDs can outlive a
+// rename, a deleted task or a reordered decision table.
+export function selectionLabel(scope: string, id: string, type: string, xml?: string) {
+  if (!xml || !['bpmn', 'dmn'].includes(type)) return
+  try {
+    const selected = sessionStorage.getItem(selectionStorageKey(scope, id))
+    if (!selected) return
+    const doc = new DOMParser().parseFromString(xml, 'application/xml')
+    if (doc.querySelector('parsererror')) return
+    const node = doc.getElementById(selected)
+    if (type === 'bpmn') return node?.getAttribute('name')?.trim() || undefined
+    const rule = node?.parentElement
+    if (rule?.localName !== 'rule' || !rule.parentElement) return
+    const rules = Array.from(rule.parentElement.children).filter(child => child.localName === 'rule')
+    return 'Rule ' + (rules.indexOf(rule) + 1)
+  } catch { return undefined }
+}
+
 export function useRecentFiles(scope: string | null, permissions: CurrentUserPermissions | null | undefined) {
   const refs = workRefs(scope).filter(ref => evaluateActionSnapshot(permissions,
     'project.files.read', { type: 'project', id: ref.projectId }).allowed)
@@ -61,6 +83,7 @@ export function useRecentFiles(scope: string | null, permissions: CurrentUserPer
       const file = await apiClient.get<RecentFile & { xml?: string }>('/starbase-api/files/' + encodeURIComponent(ref.id))
       if (file.id !== ref.id || file.projectId !== ref.projectId || !file.name) return null
       return { ...ref, name: file.name, projectName: file.projectName, type: file.type,
+        selection: scope ? selectionLabel(scope, ref.id, file.type, file.xml) : undefined,
         contentHash: file.xml ? await contentHash(file.xml) : undefined }
     },
     retry: false, refetchOnMount: 'always' as const, staleTime: 20_000, gcTime: 60_000,
@@ -87,10 +110,13 @@ export function investigation(scope: string | null, permissions: CurrentUserPerm
   return last && scope === last.scope && readableEngine(permissions, last.engine) ? last : undefined
 }
 
-export function elapsed(at: number) {
+export function elapsed(at: number, format: 'relative' | 'duration' = 'relative') {
   const minutes = Math.max(0, Math.floor((Date.now() - at) / 60000))
-  if (minutes < 1) return 'Just now'
-  if (minutes < 60) return minutes + ' min ago'
-  if (minutes < 1440) return Math.floor(minutes / 60) + ' hr ago'
-  return new Date(at).toLocaleDateString()
+  const relative = format === 'relative'
+  if (minutes < 1) return relative ? 'Just now' : '<1 min'
+  const suffix = relative ? ' ago' : ''
+  if (minutes < 60) return minutes + ' min' + suffix
+  if (minutes < 1440) return Math.floor(minutes / 60) + ' hr' + suffix
+  const days = Math.floor(minutes / 1440)
+  return relative ? new Date(at).toLocaleDateString() : days + (days === 1 ? ' day' : ' days')
 }
