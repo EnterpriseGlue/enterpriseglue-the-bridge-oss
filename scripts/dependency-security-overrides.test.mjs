@@ -367,6 +367,10 @@ test('runtime OS floors invalidate stale zlib and glibc layers and application N
       assert.ok(source.includes(`${name}>=1.2.0-r7`), `${relative} must invalidate cached vulnerable Brotli packages`);
     }
   }
+  // The Nginx base ships iconv separately. Updating glibc alone can leave the old subpackage installed.
+  const nginx = await readFile(new URL('frontend/Dockerfile.prod', root), 'utf8');
+  assert.match(nginx, /apk add --no-cache --upgrade [^&]*'glibc-2\.44-iconv-common>=2\.44-r34'/);
+  assert.ok(nginx.includes("apk --no-network info --installed 'glibc-2.44-iconv-common>=2.44-r34'"));
   const backend = await readFile(new URL('backend/Dockerfile.prod', root), 'utf8');
   assert.match(backend, /glibc-2\.44-dev>=2\.44-r31/);
   assert.ok(backend.includes("apk --no-network info --installed 'nodejs-24=24.24.0-r1'"));

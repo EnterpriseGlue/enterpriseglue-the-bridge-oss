@@ -50,6 +50,7 @@
     ]
   },
   "security": [
+    "The frontend image upgrades and verifies the separately packaged Wolfi glibc iconv data at 2.44-r34 or later.",
     "The new permission does not grant registry administration, cross-engine reporting or access to existing engines.",
     "Manual sidecar-only connections must use the configured self-hosted gateway origin when present. The credentialless policy remains separate.",
     "New manual gateway targets require registry administration. Direct registration cannot use the configured gateway origin."
