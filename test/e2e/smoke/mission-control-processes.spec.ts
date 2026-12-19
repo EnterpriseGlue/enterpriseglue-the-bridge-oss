@@ -1,21 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
-import { getE2ECredentials, hasE2ECredentials } from '../utils/credentials';
+import { hasE2ECredentials } from '../utils/credentials';
+import { loginForMissionControl } from '../utils/missionControlLogin';
 import { getMockProcessFixture } from '../utils/mockCamundaFixture';
 import { monitorBrowserDiagnostics } from '../utils/browserDiagnostics';
 
 const shouldSkip = !hasE2ECredentials();
 const requireMock = process.env.E2E_REQUIRE_MISSION_CONTROL_MOCK === 'true';
-
-async function login(page: Page) {
-  const { email, password } = getE2ECredentials();
-  if (!email || !password) throw new Error('Missing E2E credentials');
-
-  await page.goto('/login');
-  await page.getByLabel(/email/i).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Log in', exact: true }).click();
-  await expect(page.getByRole('heading', { name: /dashboard/i })).toBeVisible();
-}
 
 async function waitForJsonResponse(page: Page, pathFragment: string) {
   const response = await page.waitForResponse((candidate) => {
@@ -46,7 +36,7 @@ test.describe('Smoke: Mission Control processes', () => {
 
   test('processes list loads @smoke @mission-control', async ({ page }) => {
     const fixture = requireMock ? await getMockProcessFixture() : null;
-    await login(page);
+    await loginForMissionControl(page);
     const diagnostics = monitorBrowserDiagnostics(page);
     const definitionsPromise = requireMock
       ? waitForJsonResponse(page, '/mission-control-api/process-definitions')
