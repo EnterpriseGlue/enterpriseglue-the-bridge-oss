@@ -70,7 +70,7 @@ describe('InstanceInfoBar', () => {
     expect(header).not.toHaveTextContent('Elapsed');
   });
 
-  it('disables runtime mutation actions when the engine-scoped decisions are denied', () => {
+  it('shows one read-only explanation when all engine-scoped actions are denied', () => {
     render(
       <InstanceInfoBar
         historyContext={null}
@@ -97,9 +97,7 @@ describe('InstanceInfoBar', () => {
       />
     );
 
-    expect(screen.getByRole('button', { name: /retry failed jobs/i })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /suspend process instance/i })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /modify/i })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /cancel process instance/i })).toBeDisabled();
+    expect(screen.getByRole('img', { name: /Read-only/ })).toHaveAccessibleName(/engine:process:modify/);
+    expect(screen.queryByRole('button', { name: /retry|suspend|modify|cancel/i })).toBeNull();
   });
 });

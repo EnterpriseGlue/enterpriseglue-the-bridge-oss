@@ -27,6 +27,8 @@ function renderTable(
   },
   engineId?: string,
 ) {
+  const onRetry = vi.fn();
+  const onTerminate = vi.fn();
   const onActivate = vi.fn(async () => undefined);
   const onSuspend = vi.fn(async () => undefined);
   const rows = data || [
@@ -51,8 +53,8 @@ function renderTable(
     <MemoryRouter initialEntries={['/t/default/mission-control/processes']}>
       <ProcessesDataTable
         data={tableData}
-        onTerminate={vi.fn()}
-        onRetry={vi.fn()}
+        onTerminate={onTerminate}
+        onRetry={onRetry}
         onActivate={onActivate}
         onSuspend={onSuspend}
         selectedMap={{}}
@@ -70,6 +72,7 @@ function renderTable(
       <LocationProbe />
     </MemoryRouter>
   );
+  return { onRetry, onSuspend, onActivate, onTerminate };
 }
 
 function LocationProbe() {
@@ -211,7 +214,24 @@ describe('ProcessesDataTable', () => {
     expect(screen.getAllByText('--').length).toBeGreaterThan(0);
   });
 
-  it('keeps denied runtime row actions visible but disabled with reasons', () => {
+  it('routes each action to the correct process and resumes only suspended instances', () => {
+    const allowed = { allowed: true };
+    const actions = renderTable('', [
+      { id: 'pi-1', processDefinitionKey: 'invoice-receipt', state: 'ACTIVE', hasIncident: true },
+      { id: 'pi-2', processDefinitionKey: 'invoice-receipt', state: 'SUSPENDED' },
+    ], { retry: allowed, suspension: allowed, terminate: allowed });
+
+    fireEvent.click(screen.getByLabelText('Retry failed jobs & tasks'));
+    fireEvent.click(screen.getByLabelText('Suspend process instance'));
+    fireEvent.click(screen.getByLabelText('Resume process instance'));
+    fireEvent.click(screen.getAllByLabelText('Cancel process instance')[1]);
+    expect(actions.onRetry).toHaveBeenCalledWith('pi-1');
+    expect(actions.onSuspend).toHaveBeenCalledWith('pi-1');
+    expect(actions.onActivate).toHaveBeenCalledWith('pi-2');
+    expect(actions.onTerminate).toHaveBeenCalledWith('pi-2');
+  });
+
+  it('shows a single keyboard-accessible lock with all denial reasons on read-only rows', () => {
     renderTable('', [
       {
         id: 'pi-1',
@@ -225,12 +245,26 @@ describe('ProcessesDataTable', () => {
       terminate: deniedDecision('engine.runtime.process-instances.delete', 'engine:instance:delete'),
     });
 
-    expect(screen.getByLabelText('Retry')).toBeDisabled();
-    expect(screen.getByLabelText('Retry')).toHaveAttribute('title', 'Missing permission engine:instance:retry');
-    expect(screen.getByLabelText('Suspend')).toBeDisabled();
-    expect(screen.getByLabelText('Suspend')).toHaveAttribute('title', 'Missing permission engine:process:modify');
-    expect(screen.getByLabelText('Cancel')).toBeDisabled();
-    expect(screen.getByLabelText('Cancel')).toHaveAttribute('title', 'Missing permission engine:instance:delete');
+    const lock = screen.getByRole('img', { name: /Read-only/ });
+    expect(lock).toHaveAttribute('tabindex', '0');
+    for (const reason of ['engine:instance:retry', 'engine:process:modify', 'engine:instance:delete']) {
+      expect(lock).toHaveAccessibleName(expect.stringContaining(reason));
+    }
+    expect(screen.queryByRole('button', { name: /Retry|Suspend|Cancel/ })).toBeNull();
+  });
+
+  it('keeps individual denials visible when another action is available', () => {
+    renderTable('', [{ id: 'pi-1', processDefinitionKey: 'invoice-receipt', state: 'ACTIVE', hasIncident: true }], {
+      retry: deniedDecision('engine.runtime.process-instances.retry', 'engine:instance:retry'),
+      suspension: { allowed: true },
+      terminate: deniedDecision('engine.runtime.process-instances.delete', 'engine:instance:delete'),
+    });
+    expect(screen.getByLabelText('Retry failed jobs & tasks')).toBeDisabled();
+    expect(screen.getByLabelText('Retry failed jobs & tasks')).toHaveAttribute('title', 'Missing permission engine:instance:retry');
+    expect(screen.getByLabelText('Suspend process instance')).toBeEnabled();
+    expect(screen.getByLabelText('Cancel process instance')).toBeDisabled();
+    expect(screen.getByLabelText('Cancel process instance')).toHaveAttribute('title', 'Missing permission engine:instance:delete');
+    expect(screen.queryByRole('img', { name: /Read-only/ })).toBeNull();
   });
 
   it('fails closed when a visible runtime row has no server action decision', () => {
@@ -243,7 +277,7 @@ describe('ProcessesDataTable', () => {
       },
     ]);
 
-    for (const action of ['Retry', 'Suspend', 'Cancel']) {
+    for (const action of ['Retry failed jobs & tasks', 'Suspend process instance', 'Cancel process instance']) {
       expect(screen.getByLabelText(action)).toBeDisabled();
       expect(screen.getByLabelText(action)).toHaveAttribute('title', 'Action unavailable');
     }

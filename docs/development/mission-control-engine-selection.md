@@ -491,6 +491,16 @@ can widen a column or the full group if nearby labels and BPMN markers
 remain clear. Compact counts and the breakdown dialog retain exact values
 in their accessible names.
 
+The process table and instance summary share `InstanceActions`. Only explicit
+denials for every applicable action produce the read-only indicator. Missing
+decisions keep the corresponding buttons disabled. Bulk selection and pending
+retries temporarily disable individual row buttons, including keyboard
+activation. Terminal rows render no runtime controls. `RuntimeActionIcons`
+keeps process, job and batch controls consistent. Resume still uses the
+engine's `activate` operation and Cancel still requires confirmation. The
+Carbon `Edit` pencil opens the existing modification flow for the running
+instance, even when the summary displays a selected activity.
+
 React Query keys separate engines, definition versions, start bounds and
 instance filters. Refreshing the list also refreshes the counts. The sidebar
 summary lives only for the mounted overview. Child navigation uses recorded

@@ -99,7 +99,7 @@ describe('ProcessesOverviewPage state', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByLabelText('Suspend')).toBeInTheDocument();
+      expect(screen.getByLabelText('Suspend process instance')).toBeInTheDocument();
     });
   });
 });

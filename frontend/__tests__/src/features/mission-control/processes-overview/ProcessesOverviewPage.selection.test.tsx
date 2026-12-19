@@ -391,7 +391,7 @@ describe('ProcessesOverviewPage selection', () => {
     await screen.findByText('2 of 2 Process Instances selected');
 
     const retryButton = await screen.findByRole('button', { name: /retry failed jobs \(batch\)/i });
-    const activateButton = screen.getByRole('button', { name: /activate \(batch\)/i });
+    const activateButton = screen.getByRole('button', { name: /resume \(batch\)/i });
     const suspendButton = screen.getByRole('button', { name: /suspend \(batch\)/i });
     const cancelButton = screen.getByRole('button', { name: /cancel \(batch\)/i });
 
@@ -403,7 +403,7 @@ describe('ProcessesOverviewPage selection', () => {
     expect(activateButton).toBeDisabled();
     expect(activateButton).toHaveAttribute(
       'title',
-      'Unavailable: 2 of 2 selected instances cannot be activated. First reason: instance is already active.'
+      'Unavailable: 2 of 2 selected instances cannot be resumed. First reason: instance is already active.'
     );
     expect(suspendButton).toBeEnabled();
     expect(cancelButton).toBeEnabled();

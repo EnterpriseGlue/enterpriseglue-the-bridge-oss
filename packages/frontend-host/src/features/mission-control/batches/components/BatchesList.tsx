@@ -1,3 +1,4 @@
+import { CancelIcon, ResumeIcon, SuspendIcon } from '../../shared/components/RuntimeActionIcons'
 import React from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Button, DataTable, DataTableSkeleton, Table, TableHead, TableRow, TableHeader, TableBody, TableCell, InlineNotification, TableContainer } from '@carbon/react'
@@ -245,14 +246,18 @@ export default function BatchesList() {
                                     onClick={() => tenantNavigate(`/mission-control/batches/${r.id}`)}
                                   />
                                   <GuardedOverflowMenuItem
-                                    itemText={toggleLabel}
+                                    itemText={<span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+                                      {isSuspended ? <ResumeIcon aria-hidden /> : <SuspendIcon aria-hidden />}{toggleLabel}
+                                    </span>}
                                     decision={toggleSuspensionDecision}
                                     disabled={!canToggleSuspended || toggleBusy}
                                     unavailableReason={toggleStateReason}
                                     onClick={() => suspendMutation.mutate({ id: r.id, suspended: !isSuspended })}
                                   />
                                   <GuardedOverflowMenuItem
-                                    itemText="Cancel"
+                                    itemText={<span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+                                      <CancelIcon aria-hidden />Cancel
+                                    </span>}
                                     decision={cancelDecision}
                                     disabled={!canCancel || toggleBusy}
                                     unavailableReason={cancelStateReason}

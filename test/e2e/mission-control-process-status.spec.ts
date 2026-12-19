@@ -23,7 +23,7 @@ async function install(page: Page, baseURL: string, large = false) {
   await new MockBrowserIdentityStack().install(page, baseURL)
   await page.route('**/api/authz/me/permissions', route => route.fulfill({ json: {
     userId: 'browser-admin-user', tenantId: null, platform: ['platform:dashboard:view'], projects: [],
-    engines: [{ resourceId: engineId, permissions: ['engine:view', 'engine:instance:view', 'engine:definition:view', 'engine:process:start'], runtimePermissions: [] }],
+    engines: [{ resourceId: engineId, permissions: ['engine:view', 'engine:instance:view', 'engine:definition:view', 'engine:process:start', 'engine:instance:delete', 'engine:process:modify', 'engine:instance:retry'], runtimePermissions: [] }],
     generatedAt: Date.now(), authorizationVersion: 'process-status',
   } }))
   await page.route(/\/engines-api\/engines(?:\?.*)?$/, route => route.fulfill({ json: [{ id: engineId, name: 'ION Engine' }] }))
@@ -48,7 +48,12 @@ async function install(page: Page, baseURL: string, large = false) {
     'ACTIVE', 'INCIDENT', 'SUSPENDED', 'COMPLETED', 'CANCELED', 'INCIDENT', 'INCIDENT', 'COMPLETED', 'ACTIVE', 'SUSPENDED',
     ...Array(13).fill('INCIDENT'), ...Array(16).fill('COMPLETED'), ...Array(3).fill('CANCELED'), ...Array(8).fill('ACTIVE'),
   ]
+  const allowed = { allowed: true }
+  const denied = { allowed: false, reason: 'Action unavailable for this runtime resource' }
   const rows = firstPage.map((state, index) => ({
+    runtimeActionDecisions: index === 8
+      ? { retry: denied, suspension: denied, terminate: denied, modify: denied }
+      : { retry: allowed, suspension: allowed, terminate: allowed, modify: allowed },
     id: 'pr-' + (35214 - index), processDefinitionId: definition.id, processDefinitionKey: definition.key,
     processDefinitionName: definition.name, version: 2, startTime: timestamp(30 - index),
     endTime: ['COMPLETED', 'CANCELED'].includes(state) ? timestamp(45) : null,
@@ -216,6 +221,76 @@ test('drills down to distinct parents and follows a recorded call', async ({ pag
   expect(issues).toEqual([])
 })
 
+test('keeps runtime actions aligned and prevents row changes during a bulk selection', async ({ page, baseURL, browserName }) => {
+  const issues = await install(page, baseURL!)
+  await openOverview(page)
+  const rows = page.locator('tbody tr')
+  await expect(rows).toHaveCount(50)
+  const active = rows.nth(0)
+  const incident = rows.nth(1)
+  const suspended = rows.nth(2)
+  const cancel = active.getByRole('button', { name: 'Cancel process instance' })
+  const retry = incident.getByRole('button', { name: /Retry failed jobs/ })
+  const pause = active.getByRole('button', { name: 'Suspend process instance' })
+  const resume = suspended.getByRole('button', { name: 'Resume process instance' })
+  for (const button of [pause, resume, retry, cancel]) {
+    await expect(button).toBeEnabled()
+    await expect(button.locator('svg')).toHaveCSS('fill', 'rgb(0, 0, 0)')
+  }
+  await expect(active.getByRole('button', { name: /Retry/ })).toHaveCount(0)
+  await expect(rows.nth(3).locator('td:last-child button')).toHaveCount(0)
+  await expect(rows.nth(4).locator('td:last-child button')).toHaveCount(0)
+  const lock = rows.nth(8).getByRole('img', { name: /Read-only/ })
+  await expect(lock.locator('svg')).toHaveCSS('fill', 'rgb(0, 0, 0)')
+  await lock.focus()
+  await expect(lock).toBeFocused()
+  const reason = page.getByRole('tooltip').filter({ hasText: /Read-only/ })
+  await expect(reason).toBeVisible()
+  expect(await reason.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await expect(rows.nth(8).locator('td:last-child button')).toHaveCount(0)
+  for (const width of [1440, 1260]) {
+    await page.setViewportSize({ width, height: 900 })
+    const controls = await incident.locator('td:last-child button').evaluateAll(buttons => buttons.map(button => {
+      const box = button.getBoundingClientRect()
+      const icon = button.querySelector('svg')!.getBoundingClientRect()
+      return [box.x, box.width, box.height, icon.width, icon.height]
+    }))
+    expect(controls).toHaveLength(3)
+    for (const [, w, h, iw, ih] of controls) {
+      expect(w).toBeGreaterThanOrEqual(24)
+      expect(h).toBeGreaterThanOrEqual(24)
+      expect([iw, ih]).toEqual([16, 16])
+    }
+    expect((await pause.boundingBox())!.x).toEqual(controls[1][0])
+    expect((await resume.boundingBox())!.x).toEqual(controls[1][0])
+    expect((await cancel.boundingBox())!.x).toEqual(controls[2][0])
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const selection = active.getByRole('checkbox')
+  await selection.focus()
+  await page.keyboard.press('Space')
+  await expect(selection).toBeChecked()
+  const bulkCancel = page.getByRole('button', { name: 'Cancel (Batch)' })
+  await expect(bulkCancel).toBeEnabled()
+  await expect(bulkCancel).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await bulkCancel.hover()
+  await expect(bulkCancel).toHaveCSS('background-color', 'rgb(218, 30, 40)')
+  await page.mouse.move(8, 8)
+  for (const button of [pause, resume, retry, cancel]) await expect(button).toBeDisabled()
+  await expect(active.getByRole('img', { name: /Read-only/ })).toHaveCount(0)
+  await selection.press('Space')
+  await expect(pause).toBeEnabled()
+  await pause.focus()
+  // macOS WebKit includes buttons in keyboard navigation with Option+Tab.
+  await page.keyboard.press(browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab')
+  await expect(cancel).toBeFocused()
+  await expect(cancel).toHaveCSS('background-color', 'rgb(218, 30, 40)')
+  await expect(cancel.locator('svg')).toHaveCSS('fill', 'rgb(255, 255, 255)')
+  await cancel.press('Enter')
+  await expect(page.getByRole('dialog', { name: /Cancel Process Instance/i })).toBeVisible()
+  expect(issues).toEqual([])
+})
+
 test('shows a direct failure on the single-instance execution path', async ({ page, baseURL }) => {
   const issues = await install(page, baseURL!)
   await page.goto(`/mission-control/processes/instances/pr-35208?engineId=${engineId}`)
@@ -226,7 +301,19 @@ test('shows a direct failure on the single-instance execution path', async ({ pa
   await expect(page.getByText(/document archive did not respond/)).toBeVisible()
   await expect(page.getByRole('region', { name: 'Process incident' })).toContainText('Failed job')
   await expect(page.getByRole('button', { name: 'Select Archive Invoice' })).toBeInViewport({ ratio: 0.9 })
+  const actions = page.getByRole('group', { name: 'Instance actions' })
+  const modify = actions.getByRole('button', { name: 'Modify process instance' })
+  await expect(modify).toBeEnabled()
+  for (const name of [/Retry failed jobs/, /Suspend process instance/, /Cancel process instance/]) {
+    await expect(actions.getByRole('button', { name })).toBeEnabled()
+  }
+  for (const icon of await actions.locator('button:enabled svg').all()) {
+    await expect(icon).toHaveCSS('fill', 'rgb(0, 0, 0)')
+  }
   await capture(page, 'single-instance')
+  await modify.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'Process Instance Modification Mode' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Start modification mode' })).toBeEnabled()
   expect(issues).toEqual([])
 })
 

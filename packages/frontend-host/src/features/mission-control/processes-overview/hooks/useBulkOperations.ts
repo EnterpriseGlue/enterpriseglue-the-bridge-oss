@@ -159,9 +159,9 @@ export function useBulkOperations({
       setSelectedMap({})
     } catch (e: any) {
       if (!isCurrent()) return
-      console.error('Failed to create activate batch:', e)
-      const message = getUiErrorMessage(e, 'Failed to create activate batch')
-      showAlert(`Failed to create activate batch: ${message}`, 'error')
+      console.error('Failed to create resume batch:', e)
+      const message = getUiErrorMessage(e, 'Failed to create resume batch')
+      showAlert(`Failed to create resume batch: ${message}`, 'error')
       throw e
     } finally {
       if (isCurrent()) setBulkActivateBusy(false)

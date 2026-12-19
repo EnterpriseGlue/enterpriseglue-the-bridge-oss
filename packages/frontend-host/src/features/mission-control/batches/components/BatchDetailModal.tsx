@@ -1,4 +1,5 @@
 import React from 'react'
+import { CancelIcon, ResumeIcon, SuspendIcon } from '../../shared/components/RuntimeActionIcons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ComposedModal, ModalHeader, ModalBody, ModalFooter, Pagination, Button, InlineNotification, InlineLoading, ProgressBar } from '@carbon/react'
 import { apiClient } from '../../../../shared/api/client'
@@ -253,6 +254,7 @@ export default function BatchDetailModal({ open, batchId, onClose }: Props) {
           <Button
             kind="secondary"
             size="sm"
+            renderIcon={suspendMutation.isPending ? undefined : isSuspended ? ResumeIcon : SuspendIcon}
             onClick={toggleSuspended}
             disabled={q.isLoading || q.isFetching || suspendMutation.isPending || !!toggleSuspensionDeniedReason}
             title={toggleSuspensionDeniedReason || undefined}
@@ -263,7 +265,7 @@ export default function BatchDetailModal({ open, batchId, onClose }: Props) {
           </Button>
         )}
         {!activeFlow && canCancel && (
-          <Button kind="danger" size="sm" onClick={cancelBatch} disabled={q.isLoading || q.isFetching || !!cancelDeniedReason} title={cancelDeniedReason || undefined}>
+          <Button kind="danger" size="sm" renderIcon={CancelIcon} onClick={cancelBatch} disabled={q.isLoading || q.isFetching || !!cancelDeniedReason} title={cancelDeniedReason || undefined}>
             Cancel batch
           </Button>
         )}
