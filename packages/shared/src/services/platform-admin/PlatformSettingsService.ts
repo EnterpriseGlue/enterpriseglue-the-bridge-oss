@@ -12,6 +12,10 @@ import {
   AccessGovernanceDriftStatusSchema,
   AccessAuthorityModeSchema,
   derivePlatformGovernanceBehavior,
+  ALL_ENGINE_CONNECTIONS,
+  EngineConnectionPolicySchema,
+  needsCredentiallessSidecar,
+  type EngineConnectionPolicy,
   EngineOnboardingModeSchema,
   EngineRuntimeAuthorizationModeSchema,
   LocalPasswordLoginModeSchema,
@@ -111,6 +115,7 @@ export interface PlatformSettingsData {
   accessGovernanceLastAppliedAt: number | null;
   accessGovernanceDriftStatus: AccessGovernanceDriftStatus | null;
   governanceBehavior: PlatformGovernanceBehavior;
+  engineConnectionPolicy: EngineConnectionPolicy;
   credentiallessCustomerSidecarsEnabled: boolean;
   inviteAllowAllDomains: boolean;
   inviteAllowedDomains: string[];
@@ -144,7 +149,7 @@ function settingsSectionsForUpdate(data: Record<string, unknown>): PlatformSetti
   const contains = (...keys: string[]): boolean => keys.some((key) => data[key] !== undefined);
   if (contains('defaultEnvironmentTagId', 'emailPlatformName')) sections.push('general');
   if (contains('syncPushEnabled', 'syncPullEnabled', 'syncBothEnabled', 'gitProjectTokenSharingEnabled')) sections.push('git_sync');
-  if (contains('defaultDeployRoles', 'credentiallessCustomerSidecarsEnabled', 'defaultGatewayBaseUrl', 'exampleGatewayEnginePath')) sections.push('deployment');
+  if (contains('defaultDeployRoles', 'engineConnectionPolicy', 'credentiallessCustomerSidecarsEnabled', 'defaultGatewayBaseUrl', 'exampleGatewayEnginePath')) sections.push('deployment');
   if (contains('inviteAllowAllDomains', 'inviteAllowedDomains')) sections.push('invitations');
   if (contains(
     'piiRegexEnabled', 'piiExternalProviderEnabled', 'piiExternalProviderType',
@@ -238,6 +243,7 @@ export class PlatformSettingsService {
           projectAccessAuthority: DEFAULT_ACCESS_AUTHORITY_MODE,
           accessGovernanceOwnershipMode: 'manual',
         }),
+        engineConnectionPolicy: ALL_ENGINE_CONNECTIONS,
         credentiallessCustomerSidecarsEnabled: false,
         inviteAllowAllDomains: true,
         inviteAllowedDomains: [],
@@ -309,6 +315,7 @@ export class PlatformSettingsService {
         projectAccessAuthority,
         accessGovernanceOwnershipMode,
       }),
+      engineConnectionPolicy: EngineConnectionPolicySchema.parse(settings.engineConnectionPolicy ?? ALL_ENGINE_CONNECTIONS),
       credentiallessCustomerSidecarsEnabled: settings.credentiallessCustomerSidecarsEnabled ?? false,
       inviteAllowAllDomains: settings.inviteAllowAllDomains ?? true,
       inviteAllowedDomains: (() => {
@@ -383,6 +390,7 @@ export class PlatformSettingsService {
       engineAccessAuthority: AccessAuthorityMode;
       projectAccessAuthority: AccessAuthorityMode;
       engineRuntimeAuthorizationMode: EngineRuntimeAuthorizationMode;
+      engineConnectionPolicy: EngineConnectionPolicy;
       credentiallessCustomerSidecarsEnabled: boolean;
       defaultGatewayBaseUrl: string | null;
       exampleGatewayEnginePath: string | null;
@@ -530,6 +538,13 @@ export class PlatformSettingsService {
     if (data.engineRuntimeAuthorizationMode !== undefined) {
       updateData.engineRuntimeAuthorizationMode = data.engineRuntimeAuthorizationMode;
     }
+    if (needsCredentiallessSidecar(data.engineConnectionPolicy ?? existing?.engineConnectionPolicy)
+        && !(data.credentiallessCustomerSidecarsEnabled ?? existing?.credentiallessCustomerSidecarsEnabled)) {
+      throw Errors.validation('Allow peer-authenticated customer sidecars before making no credentials the only authentication method');
+    }
+    if (data.engineConnectionPolicy !== undefined) {
+      updateData.engineConnectionPolicy = EngineConnectionPolicySchema.parse(data.engineConnectionPolicy);
+    }
     if (data.credentiallessCustomerSidecarsEnabled !== undefined) {
       updateData.credentiallessCustomerSidecarsEnabled = data.credentiallessCustomerSidecarsEnabled;
     }
@@ -628,6 +643,7 @@ export class PlatformSettingsService {
         accessGovernanceDriftStatus: options?.driftStatus !== undefined
           ? options.driftStatus
           : options?.sourceRef ? 'in_sync' : null,
+        engineConnectionPolicy: data.engineConnectionPolicy ?? ALL_ENGINE_CONNECTIONS,
         credentiallessCustomerSidecarsEnabled: data.credentiallessCustomerSidecarsEnabled ?? false,
         inviteAllowAllDomains: data.inviteAllowAllDomains ?? true,
         inviteAllowedDomains: JSON.stringify(data.inviteAllowedDomains ?? []),

@@ -333,11 +333,20 @@ export function hasMissionControlSectionAccess(
     hasAnyRuntimeResourceWithAllPermissions(snapshot, permissions);
 }
 
+export function hasAssignedEngineAccess(snapshot: CurrentUserPermissions | null | undefined): boolean {
+  return Boolean(snapshot?.engines?.some(engine => engine.permissions.length || engine.runtimePermissions?.length));
+}
+
 export function hasEnginesUiAccess(
   snapshot: CurrentUserPermissions | null | undefined,
   _user?: unknown
 ): boolean {
-  return hasAnyPlatformPermission(snapshot, ENGINES_NAV_PLATFORM_PERMISSIONS) ||
+  const createAction = 'engine.inventory.create';
+  const availability = snapshot?.platformActionAvailability;
+  const canCreate = availability
+    ? availability.allowedActions.includes(createAction)
+    : hasAnyPlatformPermission(snapshot, ENGINES_NAV_PLATFORM_PERMISSIONS);
+  return canCreate ||
     hasAnyEnginePermission(snapshot, ENGINES_NAV_ENGINE_PERMISSIONS);
 }
 

@@ -39,13 +39,14 @@ import { useSelectedEngine } from '../../../components/EngineSelector'
 import { useToast } from '../../../shared/notifications/ToastProvider'
 import { useDeployedSnapshotRestore } from '../hooks/useDeployedSnapshotRestore'
 import { useMissionControlEditorHandoff } from '../hooks/useMissionControlEditorHandoff'
+import { recordFile, selectionStorageKey, workScope } from '../../dashboard/workHistory'
 import { useEditorMissionControlBridge } from '../hooks/useEditorMissionControlBridge'
 import { BridgeAccessNotice } from '../../../shared/auth/BridgeAccessNotice'
 import { matchesDeployedEditorBaseline } from '../utils/missionControlEditorSelection'
 import { permissionSnapshotAuthorityKey } from '../../../contexts/authSessionPermissions'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { getTenancyCapabilities } from '../../../services/tenancy'
-import { ProjectPermission } from '../../../shared/auth/permissions'
+import { hasAssignedEngineAccess, ProjectPermission } from '../../../shared/auth/permissions'
 import { evaluateActionSnapshot } from '../../../shared/auth/guards'
 import { toSafeInternalPath } from '../../../utils/safeNavigation'
 import { redirectTo, replaceAndReloadToInternalPath } from '../../../utils/redirect'
@@ -182,6 +183,12 @@ export default function Editor() {
     refetchOnWindowFocus: false, // Prevent refetch on tab switch which would reset canvas
   })
   const currentProjectId = fileQ.data?.projectId ?? null
+  const workspace = workScope(user, permissions, location.pathname)
+  React.useEffect(() => {
+    if (workspace && fileId && currentProjectId && fileQ.data?.id === fileId && fileQ.isSuccess && !fileQ.isFetching) {
+      recordFile(workspace, fileId, currentProjectId)
+    }
+  }, [workspace, fileId, currentProjectId, fileQ.data?.id, fileQ.isSuccess, fileQ.isFetching])
   const currentFolderId = fileQ.data?.folderId ?? null
 
   const currentProjectResource = React.useMemo(
@@ -349,8 +356,8 @@ export default function Editor() {
   )
 
   const lastSelectionStorageKey = React.useMemo(
-    () => (fileId ? `starbase:lastSelection:${fileId}` : null),
-    [fileId]
+    () => (fileId && workspace ? selectionStorageKey(workspace, fileId) : null),
+    [fileId, workspace]
   )
 
   const clearPendingAutosave = React.useCallback(() => {
@@ -1545,7 +1552,8 @@ export default function Editor() {
   }, [overlayOpen])
 
   // DMN evaluate mutation
-  const selectedEngineId = useSelectedEngine()
+  const hasEngineAccess = hasAssignedEngineAccess(permissions)
+  const selectedEngineId = useSelectedEngine(hasEngineAccess)
   const decisionEvaluateDecision = evaluateActionSnapshot(
     permissions,
     'engine.runtime.decisions.evaluate',
@@ -1559,23 +1567,23 @@ export default function Editor() {
     'project.deployments.read',
     { type: 'project', id: fileQ.data?.projectId || null }
   )
-  const canReadProjectDeployments = projectDeploymentsReadDecision.allowed ||
-    hasProjectPermission(fileQ.data?.projectId ?? null, ProjectPermission.FILES_VIEW)
+  const canReadProjectDeployments = hasEngineAccess && (projectDeploymentsReadDecision.allowed ||
+    hasProjectPermission(fileQ.data?.projectId ?? null, ProjectPermission.FILES_VIEW))
 
   const deployEngineAccessQ = useQuery({
     queryKey: ['project-engine-access', fileQ.data?.projectId],
     queryFn: () => projectsApi.getEngineAccess(String(fileQ.data?.projectId)),
-    enabled: !!fileQ.data?.projectId,
+    enabled: hasEngineAccess && !!fileQ.data?.projectId,
     staleTime: 30 * 1000,
   })
 
   const canDeployCurrentFile = React.useMemo(() => {
     const canDeployProject = hasProjectActionOrPermission('project.deploy.create', ProjectPermission.DEPLOY)
     const accessedEngines = deployEngineAccessQ.data?.accessedEngines ?? []
-    return canDeployProject && accessedEngines.some((engine) => (
+    return hasEngineAccess && canDeployProject && accessedEngines.some((engine) => (
       engine.deploymentEligibility?.manual?.allowed ?? engine.manualDeployAllowed === true
     ))
-  }, [deployEngineAccessQ.data?.accessedEngines, hasProjectActionOrPermission])
+  }, [hasEngineAccess, deployEngineAccessQ.data?.accessedEngines, hasProjectActionOrPermission])
 
   const engineDeploymentsLatestQ = useQuery({
     queryKey: ['engine-deployments', fileQ.data?.projectId, 'latest'],
@@ -1869,6 +1877,29 @@ export default function Editor() {
       }
     }
   }, [modelerReady, lastSelectionStorageKey])
+
+  React.useEffect(() => {
+    const modeler = modelerRef.current
+    if (!modelerReady || !modeler || !lastSelectionStorageKey || fileQ.data?.type !== 'bpmn') return
+    const canvas = modeler.get('canvas')
+    const key = lastSelectionStorageKey + ':view'
+    const saveView = () => {
+      try {
+        const { x, y, width, height } = canvas.viewbox()
+        sessionStorage.setItem(key, JSON.stringify({ x, y, width, height }))
+      } catch { /* unavailable storage */ }
+    }
+    if (location.state?.resumeWork && !location.state?.focusElementId) {
+      try {
+        const box = JSON.parse(sessionStorage.getItem(key) || 'null')
+        if (box && [box.x, box.y, box.width, box.height].every(Number.isFinite) && box.width > 0 && box.height > 0) {
+          canvas.viewbox(box)
+        }
+      } catch { /* fall back to fit viewport */ }
+    }
+    modeler.on?.('canvas.viewbox.changed', saveView)
+    return () => { modeler.off?.('canvas.viewbox.changed', saveView) }
+  }, [modelerReady, lastSelectionStorageKey, fileQ.data?.type, location.state])
 
   React.useEffect(() => {
     const focusElementId = location.state?.focusElementId ? String(location.state.focusElementId) : null
@@ -2510,9 +2541,9 @@ export default function Editor() {
         </div>
       ) : (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', rowGap: 'var(--spacing-2)', padding: 'var(--spacing-2) var(--spacing-4)' }}>
-          <Button kind="ghost" size="sm" onClick={() => setDmnEvaluateOpen(!dmnEvaluateOpen)}>
+          {hasEngineAccess && decisionEvaluateDecision.allowed && <Button kind="ghost" size="sm" onClick={() => setDmnEvaluateOpen(!dmnEvaluateOpen)}>
             {dmnEvaluateOpen ? 'Hide' : 'Show'} Evaluate Panel
-          </Button>
+          </Button>}
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)', flexWrap: 'wrap', maxWidth: '100%', marginLeft: 'auto' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)', marginRight: 'var(--spacing-2)' }}>
               <span
@@ -2661,6 +2692,7 @@ export default function Editor() {
             <div style={{ height: '100%', background: 'var(--color-bg-primary)' }}>
               <DMNCanvas
                 key={f.id}
+                selectionKey={lastSelectionStorageKey}
                 xml={f.xml}
                 readOnly={collaborationReadOnly}
                 onModelerReady={(m) => { 
@@ -2733,7 +2765,7 @@ export default function Editor() {
         )}
 
         {/* DMN Evaluate Panel */}
-        {f.type === 'dmn' && dmnEvaluateOpen && (
+        {f.type === 'dmn' && hasEngineAccess && decisionEvaluateDecision.allowed && dmnEvaluateOpen && (
           <div style={{ position: 'absolute', top: 0, right: 0, height: '100%', width: 360, background: 'var(--color-bg-primary)', borderLeft: '1px solid var(--color-border-primary)', boxShadow: 'var(--shadow-md)', display: 'flex', flexDirection: 'column', zIndex: 'var(--z-overlay)' }}>
             <div style={{ padding: 'var(--spacing-2)', borderBottom: '1px solid var(--color-border-primary)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h4 style={{ fontSize: 'var(--text-14)', fontWeight: 'var(--font-weight-semibold)' }}>Evaluate</h4>

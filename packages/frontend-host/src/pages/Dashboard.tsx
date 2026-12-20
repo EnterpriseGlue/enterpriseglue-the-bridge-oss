@@ -5,104 +5,42 @@ import { useQuery } from '@tanstack/react-query'
 import {
   Button,
   ClickableTile,
-  Column,
-  Dropdown,
-  Grid,
   InlineNotification,
   SkeletonText,
-  StructuredListBody,
-  StructuredListCell,
-  StructuredListHead,
-  StructuredListRow,
-  StructuredListWrapper,
   Tile,
 } from '@carbon/react'
-import { UserAvatar, FolderOpen, Chip, Activity, Checkmark, Time, WarningAlt } from '@carbon/icons-react'
-import { useDashboardFilterStore } from '../stores/dashboardFilterStore'
+import { Add, UserAvatar, Document, FolderOpen, Chip, Activity, ArrowRight, FlowModeler, Table } from '@carbon/icons-react'
 import { apiClient } from '../shared/api/client'
 import { configuredDocumentationOrigin } from '../utils/documentationAccess'
 import { fetchList } from '../shared/api/fetchList';
-import { EngineSelector, useEngineSelection } from '../components/EngineSelector'
+import { engineDisplayName, EngineSelector, useEngineSelection } from '../components/EngineSelector'
 import { useAuth } from '../shared/hooks/useAuth'
-import { AccountPanel } from '../enterprise/accountPanels'
+import { getWorkspacePanel } from '../enterprise/accountPanels'
 import { canReadDashboard, dashboardContextQuery, dashboardStatsQuery } from '../features/dashboard/dashboardQueries'
-import { EnginePermission, PlatformPermission } from '../shared/auth/permissions'
+import { hasAssignedEngineAccess, hasEnginesUiAccess, hasMissionControlUiAccess, hasStarbaseUiAccess, PlatformPermission } from '../shared/auth/permissions'
 import { getTenancyCapabilities } from '../services/tenancy'
 import { evaluateActionSnapshot } from '../shared/auth/guards'
-import type { ProcessInstance } from '@enterpriseglue/shared/schemas/mission-control/process.js'
+import type { ProjectOverviewProject } from '@enterpriseglue/shared/schemas/starbase/project.js'
 import { PageHeader, PageLayout, PAGE_GRADIENTS } from '../shared/components/PageLayout'
 
-type DashboardBarTone = 'blue' | 'purple' | 'orange' | 'green' | 'red' | 'gray'
-type DashboardBarDatum = { label: string; value: number; tone: DashboardBarTone }
+import { elapsed, filePath, readableEngine, recentProjects, useRecentFiles, workScope } from '../features/dashboard/workHistory'
+import { getEngineEnvironmentTags } from '../features/mission-control/engines/api/engines'
+import { engineActivity, openProcesses } from '../features/dashboard/engineActivity'
+import { IncidentRows } from '../features/dashboard/IncidentRows'
+import { WorkspaceStart } from '../features/dashboard/WorkspaceStart'
+import { ProcessMetricsPanel } from '../features/dashboard/ProcessMetricsPanel'
+import { DeploymentStatus } from '../features/dashboard/DeploymentStatus'
+import { withEngineContext } from '../features/mission-control/shared/engineContext'
 
-function AccessibleBarChart({
-  id,
-  title,
-  data,
-  totalLabel,
-}: {
-  id: string
-  title: string
-  data: DashboardBarDatum[]
-  totalLabel?: string
-}) {
-  const max = Math.max(...data.map((item) => item.value), 1)
-  return (
-    <section className="eg-dashboard-chart" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{title}</h2>
-      <div className="eg-dashboard-chart__plot" role="list" aria-label={`${title} values`}>
-        {data.map((item) => {
-          const percentage = (item.value / max) * 100
-          return (
-            <div key={item.label} className="eg-dashboard-chart__row" role="listitem">
-              <div className="eg-dashboard-chart__label">
-                <span>{item.label}</span>
-                <strong>{item.value}</strong>
-              </div>
-              <div className="eg-dashboard-chart__track" aria-hidden="true">
-                <span
-                  className={`eg-dashboard-chart__bar eg-dashboard-chart__bar--${item.tone}`}
-                  style={{ '--eg-dashboard-bar-size': `${percentage}%` } as React.CSSProperties}
-                />
-              </div>
-            </div>
-          )
-        })}
-      </div>
-      {totalLabel ? <p className="eg-dashboard-chart__total">{totalLabel}</p> : null}
-      <details className="eg-dashboard-chart__data">
-        <summary>View data table</summary>
-        <StructuredListWrapper aria-label={`${title} data table`}>
-          <StructuredListHead>
-            <StructuredListRow head>
-              <StructuredListCell head>Category</StructuredListCell>
-              <StructuredListCell head>Count</StructuredListCell>
-            </StructuredListRow>
-          </StructuredListHead>
-          <StructuredListBody>
-            {data.map((item) => (
-              <StructuredListRow key={item.label}>
-                <StructuredListCell>{item.label}</StructuredListCell>
-                <StructuredListCell>{item.value}</StructuredListCell>
-              </StructuredListRow>
-            ))}
-          </StructuredListBody>
-        </StructuredListWrapper>
-      </details>
-    </section>
-  )
-}
-
-function DashboardKpi({ label, value, icon: Icon, tone = 'blue', loading = false }: {
+function DashboardKpi({ label, value, icon: Icon, loading = false }: {
   label: string
   value: React.ReactNode
   icon: React.ComponentType<{ size?: number; className?: string }>
-  tone?: DashboardBarTone
   loading?: boolean
 }) {
   return (
     <div className="eg-dashboard-kpi" aria-busy={loading}>
-      <Icon size={24} className={`eg-dashboard-kpi__icon eg-dashboard-kpi__icon--${tone}`} />
+      <Icon size={24} className="eg-dashboard-kpi__icon eg-dashboard-kpi__icon--blue" />
       <span className="eg-dashboard-kpi__label">{label}</span>
       {loading
         ? <div className="eg-dashboard-kpi__value"><SkeletonText width="3rem" /></div>
@@ -111,50 +49,11 @@ function DashboardKpi({ label, value, icon: Icon, tone = 'blue', loading = false
   )
 }
 
-function DashboardKpiColumn({ children }: { children: React.ReactNode }) {
-  return <Column sm={4} md={2} lg={4}>{children}</Column>
-}
-
-function DashboardChartColumn({ children }: { children: React.ReactNode }) {
-  return <Column sm={4} md={4} lg={5}>{children}</Column>
-}
-
-function DashboardSummary({ active, incidents, completed, total }: { active: number; incidents: number; completed: number; total: number }) {
-  return (
-    <section className="eg-dashboard-summary" aria-labelledby="dashboard-summary-title">
-      <h2 id="dashboard-summary-title">Summary</h2>
-      <dl>
-        <div><dt>Running</dt><dd>{active}</dd></div>
-        <div><dt>Incidents</dt><dd>{incidents}</dd></div>
-        <div><dt>Completed</dt><dd>{completed}</dd></div>
-        <div><dt>Total</dt><dd>{total}</dd></div>
-      </dl>
-    </section>
-  )
-}
-
 function DashboardTile({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) {
   return onClick ? (
     <ClickableTile className="eg-dashboard-tile" onClick={onClick}>{children}</ClickableTile>
   ) : (
     <Tile className="eg-dashboard-tile">{children}</Tile>
-  )
-}
-
-function DashboardChartTile({ children }: { children: React.ReactNode }) {
-  return <Tile className="eg-dashboard-chart-tile">{children}</Tile>
-}
-
-function DashboardChartLoading({ label }: { label: string }) {
-  return (
-    <DashboardChartColumn>
-      <DashboardChartTile>
-        <div aria-busy="true" aria-label={label} role="group">
-          <SkeletonText heading width="45%" />
-          <SkeletonText paragraph lineCount={4} />
-        </div>
-      </DashboardChartTile>
-    </DashboardChartColumn>
   )
 }
 
@@ -197,11 +96,13 @@ function DashboardError({ onRetry }: { onRetry: () => void }) {
 export default function Dashboard() {
   const location = useLocation()
   const navigate = useNavigate()
-  const { timePeriod, setTimePeriod } = useDashboardFilterStore()
-  const { hasPlatformPermission, hasAnyEnginePermission, permissions, user } = useAuth()
+  const { hasPlatformPermission, permissions, user } = useAuth()
   const canViewDashboard = canReadDashboard(permissions)
   const canAddEngine = evaluateActionSnapshot(permissions, 'engine.inventory.create', { type: 'platform' }).allowed
-  const { engines, selectedEngineId, scope, isResolving, isError: enginesFailed, refetch: retryEngines } = useEngineSelection(canViewDashboard)
+  const canOpenEngines = hasEnginesUiAccess(permissions)
+  const hasEngineAccess = hasAssignedEngineAccess(permissions)
+  const showEngineSummary = hasEngineAccess || canAddEngine
+  const { engines, selectedEngineId, scope, isResolving, isError: enginesFailed, refetch: retryEngines } = useEngineSelection(canViewDashboard && hasEngineAccess)
 
   const tenantSlugMatch = location.pathname.match(/^\/t\/([^/]+)(?:\/|$)/)
   const tenantSlug = tenantSlugMatch?.[1] ? sanitizePathParam(decodeURIComponent(tenantSlugMatch[1])) : null
@@ -220,11 +121,7 @@ export default function Dashboard() {
     } catch { /* invalid URL — do not navigate */ }
   }, [navigate])
 
-  const startedAfter = React.useMemo(() => {
-    const d = new Date()
-    d.setDate(d.getDate() - timePeriod)
-    return d.toISOString()
-  }, [timePeriod])
+  const navigateToProcesses = (path: string) => safeNavigate(toTenantPath(path))
 
   // Fetch dashboard context for role-based visibility
   const contextQuery = useQuery({ ...dashboardContextQuery(scope), enabled: canViewDashboard })
@@ -233,11 +130,12 @@ export default function Dashboard() {
     hasPlatformPermission(PlatformPermission.USERS_VIEW) ||
     hasPlatformPermission(PlatformPermission.USER_VIEW) ||
     hasPlatformPermission(PlatformPermission.USER_MANAGE)
-  const canViewProcessData = Boolean(ctx?.canViewProcessData) ||
-    hasAnyEnginePermission([EnginePermission.INSTANCE_VIEW])
-  const canViewMetrics = Boolean(ctx?.canViewMetrics) ||
-    hasAnyEnginePermission([EnginePermission.INSTANCE_VIEW])
-  const selectedEngineHasScopedRuntimeAccess = Boolean(selectedEngineId && ctx?.runtimeScopedEngineIds?.includes(selectedEngineId))
+  const hasRuntime = hasEngineAccess && hasMissionControlUiAccess(permissions)
+  const canViewProcessData = hasRuntime && readableEngine(permissions, selectedEngineId)
+  const selectedEngineHasScopedRuntimeAccess = canViewProcessData && selectedEngineId && ctx?.runtimeScopedEngineIds?.includes(selectedEngineId)
+  const work = workScope(user, permissions, location.pathname)
+  const starbase = hasStarbaseUiAccess(permissions)
+  const files = useRecentFiles(canViewDashboard && starbase && contextQuery.isSuccess ? work : null, permissions)
 
   // Fetch dashboard stats
   const statsQuery = useQuery({ ...dashboardStatsQuery(scope), enabled: canViewDashboard })
@@ -249,33 +147,40 @@ export default function Dashboard() {
     enabled: canViewDashboard && canViewActiveUsers,
   })
 
-  // Fetch process instances
-  const instancesQuery = useQuery({
-    queryKey: ['dashboard-instances', scope, selectedEngineId, timePeriod],
-    queryFn: () => fetchList<ProcessInstance>('/mission-control-api/process-instances', {
-      active: true,
-      completed: true,
-      canceled: true,
-      withIncidents: true,
-      suspended: true,
-      engineId: selectedEngineId || undefined,
-      startedAfter: timePeriod ? startedAfter : undefined,
-    }),
-    enabled: canViewDashboard && !!selectedEngineId && canViewProcessData,
-  })
-
-  // Compute stats
   const connectedEngines = engines.length
   const totalUsers = usersQuery.data?.length || 0
-  const instances = instancesQuery.data || []
-  const runtimeLoading = isResolving || (Boolean(selectedEngineId) && instancesQuery.isLoading)
-  const runtimeReady = !enginesFailed && !isResolving && (!selectedEngineId || instancesQuery.isSuccess)
-
+  const selected = permissions?.engines?.find(engine => engine.resourceId === selectedEngineId)
+  const currentEngine = engines.find(engine => engine.id === selectedEngineId)
+  const tags = useQuery({
+    queryKey: ['dashboard-environments', scope],
+    queryFn: getEngineEnvironmentTags,
+    enabled: canViewDashboard && canViewProcessData && !!currentEngine?.environmentTagId && contextQuery.isSuccess,
+    staleTime: 60_000, retry: false,
+  })
+  const environment = tags.isSuccess && currentEngine?.environmentTagId
+    ? tags.data.find(tag => tag.id === currentEngine.environmentTagId)?.name : undefined
+  const incidentsAllowed = !selected?.actionAvailability?.restrictions?.['engine.runtime.process-instances.incidents.read']
+  const diagramAllowed = !selected?.actionAvailability?.restrictions?.['engine.runtime.process-definitions.read']
+  const activity = useQuery({
+    queryKey: ['dashboard-activity', scope, permissions?.authorizationVersion, selectedEngineId, incidentsAllowed],
+    queryFn: () => engineActivity(selectedEngineId!, incidentsAllowed),
+    enabled: canViewDashboard && contextQuery.isSuccess && canViewProcessData && !isResolving && !enginesFailed,
+    refetchInterval: 60_000, retry: false,
+  })
+  const live = activity.isSuccess && !enginesFailed && !isResolving ? activity.data : undefined
   const totalProjects = statsQuery.data?.totalProjects || 0
   const needsProject = statsQuery.isSuccess && totalProjects === 0
-  const needsEngine = !isResolving && !enginesFailed && connectedEngines === 0
+  const needsEngine = canAddEngine && !isResolving && !enginesFailed && connectedEngines === 0
   const canCreateProject = evaluateActionSnapshot(permissions, 'project.projects.create', { type: 'platform' }).allowed ||
     hasPlatformPermission(PlatformPermission.PROJECT_CREATE)
+  const projectDashboard = !showEngineSummary && starbase
+  const projectsQuery = useQuery({
+    queryKey: ['starbase', 'projects', 'dashboard', scope, work, permissions?.authorizationVersion],
+    queryFn: () => fetchList<ProjectOverviewProject>('/starbase-api/projects'),
+    enabled: canViewDashboard && starbase && totalProjects > 0,
+    staleTime: 30_000,
+    select: projects => recentProjects(work, projects),
+  })
   const firstProjectGuide = useQuery({
     queryKey: ['documentation', 'first-project-guide'],
     enabled: Boolean(tenantSlug && needsProject && canCreateProject && getTenancyCapabilities().documentationAccessEnabled),
@@ -288,49 +193,14 @@ export default function Dashboard() {
   const canManageTenantSettings = evaluateActionSnapshot(permissions, 'tenant.settings.manage', {
     type: 'tenant', id: user?.session?.tenant.id || null,
   }).allowed
-  const offerProject = needsProject && canCreateProject
-  const offerEngine = needsEngine && canAddEngine
-  const showDefaultGettingStarted = offerProject || offerEngine
-  const showGettingStarted = showDefaultGettingStarted || (needsEngine && canManageTenantSettings)
-
-  const instanceStates = React.useMemo(() => ({
-    active: instances.filter(i => i.state === 'ACTIVE' && !i.hasIncident).length,
-    incidents: instances.filter(i => i.state === 'INCIDENT' || i.hasIncident).length,
-    suspended: instances.filter(i => i.state === 'SUSPENDED').length,
-    completed: instances.filter(i => i.state === 'COMPLETED').length,
-    canceled: instances.filter(i => i.state === 'CANCELED').length,
-  }), [instances])
-
-  const metrics = React.useMemo(() => {
-    const completedEnded = instances.filter(i => i.state === 'COMPLETED')
-    const canceledEnded = instances.filter(i => i.state === 'CANCELED')
-    const totalEnded = completedEnded.length + canceledEnded.length
-
-    const completedWithTimes = completedEnded.filter(i => i.startTime && i.endTime)
-    const durations = completedWithTimes
-      .map((i) => new Date(i.endTime!).getTime() - new Date(i.startTime!).getTime())
-      .filter((ms) => Number.isFinite(ms) && ms > 0)
-    const avgMs = durations.length > 0
-      ? durations.reduce((sum, ms) => sum + ms, 0) / durations.length
-      : 0
-
-    const successRate = totalEnded > 0 ? (completedEnded.length / totalEnded) * 100 : null
-    const errorRate = totalEnded > 0 ? (canceledEnded.length / totalEnded) * 100 : null
-
-    return { avgDurationMs: avgMs, completedCount: durations.length, successRate, errorRate }
-  }, [instances])
-
-  // Format duration in appropriate units
-  const formatDuration = (ms: number): string => {
-    if (ms <= 0) return 'N/A'
-    if (ms < 1000) return '<1s'
-    const hours = ms / 3600000
-    const minutes = ms / 60000
-    const seconds = ms / 1000
-    if (hours >= 1) return `${hours.toFixed(1)}h`
-    if (minutes >= 1) return `${minutes.toFixed(0)}m`
-    return `${seconds.toFixed(0)}s`
-  }
+  const WorkspacePanel = getWorkspacePanel()
+  const showProjectSetup = !WorkspacePanel && starbase && needsProject
+  const showEngineSetup = !WorkspacePanel && needsEngine
+  const openProjects = () => safeNavigate(toTenantPath('/starbase'))
+  const openEngines = () => safeNavigate(toTenantPath('/engines'))
+  const openCreateProject = (connectToGit = false) => safeNavigate(toTenantPath('/starbase'), {
+    state: { openCreateProject: true, connectToGit },
+  })
 
   if (!canViewDashboard) {
     return <DashboardUnauthorized />
@@ -340,28 +210,55 @@ export default function Dashboard() {
     return <DashboardError onRetry={() => { void contextQuery.refetch() }} />
   }
 
-  const fileTypes = statsQuery.data?.fileTypes || { bpmn: 0, dmn: 0, form: 0 }
-  const totalFiles = statsQuery.data?.totalFiles || 0
-  const hasFilesToReport = totalFiles > 0
-  const fileChartData = ([
-    { label: 'BPMN', value: fileTypes.bpmn, tone: 'blue' },
-    { label: 'DMN', value: fileTypes.dmn, tone: 'purple' },
-    { label: 'Forms', value: fileTypes.form, tone: 'orange' },
-  ] satisfies DashboardBarDatum[]).filter((item) => item.value > 0)
-  const processStateData: DashboardBarDatum[] = [
-    { label: 'Active', value: instanceStates.active, tone: 'green' },
-    { label: 'Incidents', value: instanceStates.incidents, tone: 'red' },
-    { label: 'Suspended', value: instanceStates.suspended, tone: 'orange' },
-    { label: 'Completed', value: instanceStates.completed, tone: 'blue' },
-    { label: 'Canceled', value: instanceStates.canceled, tone: 'gray' },
-  ]
-
+  const showEngineActivity = hasRuntime && !enginesFailed && (isResolving || connectedEngines > 0)
+  const combined = showEngineSetup || showEngineActivity
+  const projectList = starbase && totalProjects > 0 && <>
+    <header>
+      <h2>My projects</h2>
+      <Button kind="ghost" size="sm" className="eg-projects-all" onClick={openProjects}
+        aria-label={`View all projects (${totalProjects.toLocaleString()})`}>View all ({totalProjects.toLocaleString()})</Button>
+    </header>
+    {projectsQuery.isLoading ? <SkeletonText paragraph lineCount={3} /> : projectsQuery.isError ? (
+      <Button kind="ghost" size="sm" onClick={() => void projectsQuery.refetch()}>Retry projects</Button>
+    ) : !projectsQuery.data?.length ? (
+      <p>No projects to show.</p>
+    ) : projectsQuery.data.map(project => (
+      <button type="button" className="eg-work-row eg-project-row" key={project.id}
+        onClick={() => safeNavigate(toTenantPath('/starbase/project/' + encodeURIComponent(project.id)), { state: { name: project.name } })}>
+        <FolderOpen size={20} aria-hidden />
+        <span>{project.name}</span>{' '}
+        {project.filesCount != null && <small>{`${project.filesCount.toLocaleString()} ${project.filesCount === 1 ? 'file' : 'files'}`}</small>}
+        <ArrowRight size={18} aria-hidden />
+      </button>
+    ))}
+  </>
+  const recentFiles = starbase && totalProjects > 0 && files.length > 0 && <>
+    <header><h2>Continue working</h2></header>
+    {files.map((file, index) => (
+      <button type="button" key={file.id} className="eg-work-row eg-recent-file"
+        onClick={() => safeNavigate(toTenantPath(filePath(file.id)), { state: { resumeWork: true } })}>
+        {file.type === 'bpmn' ? <FlowModeler size={22} aria-hidden /> : file.type === 'dmn'
+          ? <Table size={22} aria-hidden /> : <Document size={22} aria-hidden />}
+        <span>{file.name}
+          <small>{[file.projectName, file.type === 'form' ? 'Form' : file.type.toUpperCase(), file.selection, elapsed(file.opened)].filter(Boolean).join(' · ')}</small>
+          {work && canViewProcessData && currentEngine && !enginesFailed && !isResolving && (
+            <DeploymentStatus file={file} engineId={currentEngine.id} engineName={engineDisplayName(currentEngine)} scope={work} />
+          )}
+        </span>
+        <strong className={index === 0 ? 'eg-resume' : undefined}>
+          {index === 0 ? 'Resume' : 'Open'} <ArrowRight size={18} aria-hidden />
+        </strong>
+      </button>
+    ))}
+  </>
   return (
-    <PageLayout padding="0" className="eg-dashboard-page">
+    <PageLayout padding="0" className={projectDashboard ? 'eg-dashboard-page eg-dashboard-page--projects' : 'eg-dashboard-page'}>
       <PageHeader
-        icon={Activity}
+        icon={projectDashboard ? FolderOpen : Activity}
         title="Dashboard"
-        subtitle="Real-time overview of your platform activity"
+        actions={canCreateProject && statsQuery.isSuccess && totalProjects > 0 && (
+          <Button size="sm" kind="tertiary" onClick={() => openCreateProject()}>New project</Button>
+        )}
         gradient={PAGE_GRADIENTS.blue}
         variant="productive"
       />
@@ -372,7 +269,7 @@ export default function Dashboard() {
           <Button kind="tertiary" size="sm" disabled={statsQuery.isFetching} onClick={() => { void statsQuery.refetch() }}>Retry project statistics</Button>
           </div>
         )}
-        {enginesFailed && (
+        {hasEngineAccess && enginesFailed && (
           <div className="eg-dashboard-recovery">
           <InlineNotification kind="error" title="Engine summary is unavailable" subtitle="Connected engine totals could not be loaded. Other available dashboard data is still shown." lowContrast hideCloseButton />
           <Button kind="tertiary" size="sm" onClick={() => { void retryEngines() }}>Retry engine summary</Button>
@@ -384,144 +281,123 @@ export default function Dashboard() {
           <Button kind="tertiary" size="sm" disabled={usersQuery.isFetching} onClick={() => { void usersQuery.refetch() }}>Retry user total</Button>
           </div>
         )}
-        {instancesQuery.isError && (
-          <div className="eg-dashboard-recovery">
-          <InlineNotification kind="warning" title="Process metrics are unavailable" subtitle="Process instances could not be loaded for the selected engine and time period." lowContrast hideCloseButton />
-          <Button kind="tertiary" size="sm" disabled={instancesQuery.isFetching} onClick={() => { void instancesQuery.refetch() }}>Retry process metrics</Button>
-          </div>
-        )}
-        <div className="eg-dashboard-controls" role="group" aria-label="Process activity filters">
-          <EngineSelector size="sm" label="Engine" showLabel enabled={canViewDashboard} />
-          <Dropdown
-            id="time-period"
-            label="Time period"
-            titleText="Time period"
-            aria-label="Time period"
-            size="sm"
-            items={[{ id: 7, label: 'Last 7 days' }, { id: 30, label: 'Last 30 days' }, { id: 90, label: 'Last 90 days' }]}
-            itemToString={(item: any) => item?.label || ''}
-            selectedItem={{ id: timePeriod, label: `Last ${timePeriod} days` }}
-            onChange={({ selectedItem }: any) => setTimePeriod(selectedItem?.id || 7)}
+        {WorkspacePanel && ((needsProject && canCreateProject) || needsEngine || (tenantSlug && statsQuery.isSuccess)) && (
+          <WorkspacePanel
+            tenantSlug={tenantSlug}
+            needsProject={needsProject}
+            needsEngine={needsEngine}
+            accountId={user?.id}
+            tenantId={user?.session?.tenant.id}
+            firstName={user?.firstName}
+            projectCount={statsQuery.isSuccess ? totalProjects : undefined}
+            diagramCount={statsQuery.data?.fileTypes?.bpmn}
+            guideUrl={firstProjectGuide.data}
+            openProjects={openProjects}
+            canCreateProject={canCreateProject}
+            canConnectProject={evaluateActionSnapshot(permissions, 'project.create.git.create', { type: 'platform' }).allowed}
+            canManageTenantSettings={canManageTenantSettings}
+            openCreateProject={openCreateProject}
           />
-        </div>
+        )}
+        {selectedEngineHasScopedRuntimeAccess && (
+          <InlineNotification
+            kind="info"
+            lowContrast
+            hideCloseButton
+            title="Showing the processes you can access"
+            subtitle="Your dashboard includes activity for the processes shared with you on this engine."
+          />
+        )}
 
-      {(showGettingStarted || (tenantSlug && statsQuery.isSuccess)) && (
-        <AccountPanel
-          name="workspace"
-          props={{
-            tenantSlug,
-            needsProject,
-            needsEngine,
-            accountId: user?.id,
-            tenantId: user?.session?.tenant.id,
-            firstName: user?.firstName,
-            projectCount: statsQuery.isSuccess ? totalProjects : undefined,
-            diagramCount: statsQuery.isSuccess ? fileTypes.bpmn : undefined,
-            guideUrl: firstProjectGuide.data,
-            openProjects: () => safeNavigate(toTenantPath('/starbase')),
-            canCreateProject,
-            canConnectProject: evaluateActionSnapshot(permissions, 'project.create.git.create', { type: 'platform' }).allowed,
-            canManageTenantSettings,
-            openCreateProject: (connectToGit = false) => safeNavigate(toTenantPath('/starbase'), {
-              state: { openCreateProject: true, connectToGit },
-            }),
-          }}
-          fallback={showDefaultGettingStarted && (
-            <Tile className="eg-dashboard-get-started">
-              <div className="eg-dashboard-get-started__content">
-                <div>
-                  <h2>Get started</h2>
-                  <p>
-                    {offerProject && offerEngine
-                      ? 'Create a project to organize your processes, then add an engine to run them.'
-                      : offerProject ? 'Create your first project to organize your processes and decisions.'
-                        : 'Add an engine to run and monitor your processes.'}
-                  </p>
+      <div className="eg-work-grid">
+        {showProjectSetup && <WorkspaceStart resource="Projects" onOpen={openProjects}
+          description={canCreateProject
+            ? 'Create your first project to organize your processes and decisions.'
+            : 'Projects shared with you will appear here.'}>
+          {canCreateProject && <>
+            <Button kind="primary" renderIcon={Add} onClick={() => openCreateProject()}>Create project</Button>
+            {firstProjectGuide.data && (
+              <Button as="a" href={firstProjectGuide.data} target="_blank" rel="noopener noreferrer" kind="ghost">
+                Read the first-project guide
+              </Button>
+            )}
+          </>}
+        </WorkspaceStart>}
+        {starbase && statsQuery.isLoading && (
+          <Tile className="eg-work-panel" aria-label="Loading projects" aria-busy="true">
+            <header><h2>My projects</h2></header>
+            <SkeletonText paragraph lineCount={2} />
+          </Tile>
+        )}
+        {recentFiles && !combined && <Tile className="eg-work-panel eg-file-panel">{recentFiles}</Tile>}
+        {projectList && (
+          <Tile className="eg-work-panel eg-project-panel">
+            {combined && recentFiles}
+            {projectList}
+          </Tile>
+        )}
+        {showEngineSetup && <WorkspaceStart resource="Engines" onOpen={openEngines}
+          description="Connect an engine to run processes and monitor incidents.">
+          <Button kind={showProjectSetup && canCreateProject ? 'tertiary' : 'primary'} renderIcon={Add}
+            onClick={() => safeNavigate(toTenantPath('/engines'), { state: { openNewEngine: true } })}>
+            Add engine
+          </Button>
+        </WorkspaceStart>}
+        {showEngineActivity && (
+          <Tile className="eg-work-panel eg-dashboard-controls">
+            <header role="group" aria-label="Process activity filters">
+              {engines.length === 1 && currentEngine ? <h2>{engineDisplayName(currentEngine)}</h2> : <>
+                <h2 className="cds--visually-hidden">Engine activity</h2>
+                <EngineSelector size="sm" label="Engine" enabled={canViewDashboard} />
+              </>}
+              {environment && <span className="eg-work-environment">{environment}</span>}
+            </header>
+            {isResolving || activity.isLoading || contextQuery.isLoading ? <div aria-busy="true" aria-label="Loading engine activity"><SkeletonText paragraph lineCount={3} /></div> :
+              !canViewProcessData || !selectedEngineId ? <p>Choose an engine with process access.</p> :
+              !live ? <>
+                <InlineNotification kind="warning" title="Engine activity is unavailable" lowContrast hideCloseButton />
+                <Button kind="ghost" size="sm" onClick={() => void activity.refetch()}>Retry engine activity</Button>
+              </> : <>
+                <div className="eg-engine-overview">
+                  <div className="eg-work-status" aria-live="polite">
+                    <button type="button" onClick={() => openProcesses(navigateToProcesses, selectedEngineId, 'running')}>
+                      <strong>{live.running}</strong> Running now
+                    </button>
+                    <button type="button" aria-label={live.affected === 1 ? 'View 1 instance with incidents' : `View all ${live.affected} instances with incidents`}
+                      onClick={() => openProcesses(navigateToProcesses, selectedEngineId, 'incidents')}>
+                      <strong className={live.affected ? 'eg-metrics-alert' : undefined}>{live.affected}</strong> With incidents
+                    </button>
+                  </div>
                 </div>
-                <div className="eg-dashboard-get-started__actions">
-                  {offerProject && (
-                    <Button
-                      kind="primary"
-                      size="sm"
-                      onClick={() => safeNavigate(toTenantPath('/starbase'), { state: { openCreateProject: true } })}
-                    >
-                      Create project
-                    </Button>
-                  )}
-                  {offerProject && firstProjectGuide.data && (
-                    <Button as="a" href={firstProjectGuide.data} target="_blank" rel="noopener noreferrer" kind="ghost" size="sm">
-                      Read the first-project guide
-                    </Button>
-                  )}
-                  {offerEngine && (
-                    <Button
-                      kind="secondary"
-                      size="sm"
-                      onClick={() => safeNavigate(toTenantPath('/engines'), { state: { openNewEngine: true } })}
-                    >
-                      Add engine
-                    </Button>
-                  )}
-                  {connectedEngines > 0 && !canViewProcessData && (
-                    <Button kind="tertiary" size="sm" onClick={() => safeNavigate(toTenantPath('/engines'))}>
-                      Request access
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </Tile>
-          )}
-        />
+                {live.unavailable && <p role="status">Incident groups are unavailable.</p>}
+                <IncidentRows key={JSON.stringify([scope, selectedEngineId, permissions?.authorizationVersion, incidentsAllowed, diagramAllowed])}
+                  engineId={selectedEngineId} groups={live.groups} diagramAllowed={diagramAllowed} />
+                <footer>
+                  <time dateTime={new Date(activity.dataUpdatedAt).toISOString()}>
+                    Updated {new Date(activity.dataUpdatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+                  </time>
+                  <Button kind="ghost" size="sm" onClick={() => safeNavigate(toTenantPath(withEngineContext('/mission-control/processes', selectedEngineId)))}>View processes</Button>
+                </footer>
+              </>}
+          </Tile>
+        )}
+      </div>
+      {ctx?.canViewMetrics && canViewProcessData && currentEngine && selectedEngineId && !enginesFailed && !isResolving && (
+        <ProcessMetricsPanel key={JSON.stringify([scope, selectedEngineId, permissions?.authorizationVersion])}
+          name={engineDisplayName(currentEngine)} engineId={selectedEngineId} scope={scope}
+          revision={permissions?.authorizationVersion} />
       )}
-
-      {selectedEngineHasScopedRuntimeAccess && (
-        <InlineNotification
-          kind="info"
-          lowContrast
-          hideCloseButton
-          title="Showing the processes you can access"
-          subtitle="Your dashboard includes activity for the processes shared with you on this engine."
-        />
+      <div className="eg-work-links">
+        {WorkspacePanel && starbase && needsProject && <Button kind="ghost" size="sm" onClick={openProjects}>Projects</Button>}
+        {showEngineSummary && canOpenEngines && !showEngineSetup && <DashboardTile onClick={openEngines}><DashboardKpi label="Engines" loading={isResolving} value={enginesFailed ? '—' : connectedEngines} icon={Chip} /></DashboardTile>}
+        {canViewActiveUsers && <DashboardTile onClick={() => safeNavigate(toTenantPath('/admin/users'))}><DashboardKpi label="Active Users" loading={usersQuery.isLoading} value={usersQuery.isError ? '—' : totalUsers} icon={UserAvatar} /></DashboardTile>}
+      </div>
+      {!starbase && !hasRuntime && !showEngineSummary && !canViewActiveUsers && (
+        <Tile className="eg-work-panel">
+          <header><h2>No workspace access yet</h2></header>
+          <p>Ask your workspace administrator to give you access.</p>
+        </Tile>
       )}
-
-      <Grid fullWidth narrow className="eg-dashboard-kpi-grid" aria-label="Platform key performance indicators">
-        {canViewActiveUsers && (
-          <DashboardKpiColumn><DashboardTile onClick={() => safeNavigate(toTenantPath('/admin/users'))}><DashboardKpi label="Active Users" loading={usersQuery.isLoading} value={usersQuery.isError ? '—' : totalUsers} icon={UserAvatar} /></DashboardTile></DashboardKpiColumn>
-        )}
-        <DashboardKpiColumn><DashboardTile onClick={() => safeNavigate(toTenantPath('/starbase'))}><DashboardKpi label="Projects" loading={statsQuery.isLoading} value={statsQuery.data?.totalProjects ?? '—'} icon={FolderOpen} tone="purple" /></DashboardTile></DashboardKpiColumn>
-        <DashboardKpiColumn><DashboardTile onClick={() => safeNavigate(toTenantPath('/engines'))}><DashboardKpi label="Engines" loading={isResolving} value={enginesFailed ? '—' : connectedEngines} icon={Chip} /></DashboardTile></DashboardKpiColumn>
-        {canViewProcessData && (
-          <DashboardKpiColumn><DashboardTile onClick={() => safeNavigate(toTenantPath('/mission-control/processes'))}><DashboardKpi label="Instances" loading={runtimeLoading} value={runtimeReady ? instances.length : '—'} icon={Activity} tone="green" /></DashboardTile></DashboardKpiColumn>
-        )}
-        {canViewMetrics && (runtimeLoading || runtimeReady) && (
-          <>
-            <DashboardKpiColumn><DashboardTile><DashboardKpi label="Avg Duration" loading={runtimeLoading} value={formatDuration(metrics.avgDurationMs)} icon={Time} /></DashboardTile></DashboardKpiColumn>
-            <DashboardKpiColumn><DashboardTile><DashboardKpi label="Success Rate" loading={runtimeLoading} icon={Checkmark}
-              value={metrics.successRate === null ? '—' : `${metrics.successRate.toFixed(0)}%`}
-              tone={metrics.successRate === null ? 'gray' : metrics.successRate >= 80 ? 'green' : metrics.successRate >= 50 ? 'orange' : 'red'}
-            /></DashboardTile></DashboardKpiColumn>
-            <DashboardKpiColumn><DashboardTile><DashboardKpi label="Failure Rate" loading={runtimeLoading} icon={WarningAlt}
-              value={metrics.errorRate === null ? '—' : `${metrics.errorRate.toFixed(1)}%`}
-              tone={metrics.errorRate === null ? 'gray' : metrics.errorRate > 20 ? 'red' : metrics.errorRate > 10 ? 'orange' : 'green'}
-            /></DashboardTile></DashboardKpiColumn>
-          </>
-        )}
-      </Grid>
-
-      <Grid fullWidth narrow className="eg-dashboard-chart-grid">
-        {statsQuery.isLoading && <DashboardChartLoading label="Loading file structure" />}
-        {hasFilesToReport && (
-          <DashboardChartColumn><DashboardChartTile><AccessibleBarChart id="file-structure" title="File Structure" data={fileChartData} totalLabel={`Total: ${totalFiles} files`} /></DashboardChartTile></DashboardChartColumn>
-        )}
-        {runtimeLoading && canViewProcessData && <DashboardChartLoading label="Loading process states" />}
-        {canViewProcessData && runtimeReady && (
-          <DashboardChartColumn><DashboardChartTile><AccessibleBarChart id="process-states" title="Process States" data={processStateData} /></DashboardChartTile></DashboardChartColumn>
-        )}
-        {runtimeLoading && canViewMetrics && <DashboardChartLoading label="Loading process summary" />}
-        {canViewMetrics && runtimeReady && (
-          <DashboardChartColumn><DashboardChartTile><DashboardSummary active={instanceStates.active} incidents={instanceStates.incidents} completed={instanceStates.completed} total={instances.length} /></DashboardChartTile></DashboardChartColumn>
-        )}
-      </Grid>
       </div>
     </PageLayout>
   )

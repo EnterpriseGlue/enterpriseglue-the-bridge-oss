@@ -22,6 +22,8 @@ interface ProcessFilterState {
   dateTo: string
   timeFrom: string
   timeTo: string
+  // Preserve exact chart boundaries until the user edits a date or time.
+  startWindow?: { startedAfter: string; startedBefore: string }
   
   setSelectedProcess: (process: { id: string; label: string; key: string; version: number } | null) => void
   setSelectedVersion: (version: number | null) => void
@@ -52,6 +54,7 @@ function initialFilters() {
     dateTo: '',
     timeFrom: '',
     timeTo: '',
+    startWindow: undefined,
   }
 }
 
@@ -65,9 +68,9 @@ export const useProcessesFilterStore = create<ProcessFilterState>((set) => ({
   setSelectedStates: (states) => set({ selectedStates: states, focusedState: null }),
   setSearchValue: (value) => set({ searchValue: value }),
   setDateRange: (dateFrom, dateTo) => set(state =>
-    state.dateFrom === dateFrom && state.dateTo === dateTo ? state : { dateFrom, dateTo, focusedState: null }),
-  setTimeFrom: (value) => set({ timeFrom: value, focusedState: null }),
-  setTimeTo: (value) => set({ timeTo: value, focusedState: null }),
+    state.dateFrom === dateFrom && state.dateTo === dateTo ? state : { dateFrom, dateTo, startWindow: undefined, focusedState: null }),
+  setTimeFrom: (value) => set({ timeFrom: value, startWindow: undefined, focusedState: null }),
+  setTimeTo: (value) => set({ timeTo: value, startWindow: undefined, focusedState: null }),
   reset: () => set(initialFilters()),
 }))
 

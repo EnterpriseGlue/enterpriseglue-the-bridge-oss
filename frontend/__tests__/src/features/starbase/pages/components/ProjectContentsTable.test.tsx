@@ -288,15 +288,14 @@ describe('ProjectContentsTable', () => {
     });
 
     const members = screen.getByRole('button', { name: 'Project members' });
-    const engineAccess = screen.getByRole('button', { name: 'Engine access' });
+    expect(screen.queryByRole('button', { name: 'Engine access' })).not.toBeInTheDocument();
     const upload = screen.getByRole('button', { name: 'Upload' });
     const create = screen.getByRole('button', { name: 'Create new' });
     const downloadBatch = screen.getByRole('button', { name: 'Download', hidden: true });
 
     expect(members).toBeDisabled();
     expect(members).toHaveAttribute('title', 'Missing permission project:members:view');
-    expect(engineAccess).toBeDisabled();
-    expect(engineAccess).toHaveAttribute('title', 'Missing permission project:files:view');
+    expect(screen.queryByRole('button', { name: 'Deploy', hidden: true })).not.toBeInTheDocument();
     expect(upload).toBeDisabled();
     expect(upload).toHaveAttribute('title', 'Missing permission project:files:create');
     expect(create).toBeDisabled();

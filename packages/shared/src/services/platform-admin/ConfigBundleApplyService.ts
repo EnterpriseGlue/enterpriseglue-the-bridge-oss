@@ -41,7 +41,7 @@ import {
   configEngineTenantMappingSourceRef,
   type ConfigBundleDiffChange,
 } from './ConfigBundleDiffService.js';
-import { configBundlePreviewService, type ConfigBundlePolicyContext, type ConfigBundlePreviewInput } from './ConfigBundlePreviewService.js';
+import { configBundlePreviewService, hasExplicitEngineRegistrationPolicy, type ConfigBundlePolicyContext, type ConfigBundlePreviewInput } from './ConfigBundlePreviewService.js';
 import { configBundleSecretPreflightService } from './ConfigBundleSecretPreflightService.js';
 import { operatorSafeConfigBundleFailure } from './ConfigBundleSafeDiagnostics.js';
 import { configBundleIdentityReplayTaskService } from './ConfigBundleIdentityReplayTaskService.js';
@@ -315,7 +315,7 @@ class ConfigBundleApplyService {
       settings: {
         engineAccessAuthority: 'manual' | 'transition_to_sso' | 'sso_managed';
         projectAccessAuthority: 'manual' | 'transition_to_sso' | 'sso_managed';
-        engineOnboardingMode: 'manual_allowed' | 'external_only' | 'hybrid';
+        engineOnboardingMode: PlatformSettings['engineOnboardingMode'];
         projectEngineTargetMode: 'manual_allowed' | 'external_only' | 'hybrid';
         engineRuntimeAuthorizationMode: 'enterpriseglue_authoritative' | 'mirrored_engine_backstop';
         ownershipMode: 'manual' | 'config_locked' | 'config_warn';
@@ -600,6 +600,7 @@ class ConfigBundleApplyService {
               } else if (sectionName === 'deployment') {
                 update = {
                   defaultDeployRoles: desiredPlatformSettings.deployment.defaultDeployRoles,
+                  engineConnectionPolicy: desiredPlatformSettings.deployment.engineConnectionPolicy,
                   credentiallessCustomerSidecarsEnabled: desiredPlatformSettings.deployment.credentiallessCustomerSidecarsEnabled,
                   defaultGatewayBaseUrl: desiredPlatformSettings.deployment.defaultGatewayBaseUrl,
                   exampleGatewayEnginePath: desiredPlatformSettings.deployment.exampleGatewayEnginePath,
@@ -648,7 +649,8 @@ class ConfigBundleApplyService {
           await platformSettingsService.update({
             engineAccessAuthority: manifest.settings.engineAccessAuthority,
             projectAccessAuthority: manifest.settings.projectAccessAuthority,
-            engineOnboardingMode: manifest.settings.engineOnboardingMode,
+            ...(hasExplicitEngineRegistrationPolicy(input.bundle)
+              ? { engineOnboardingMode: manifest.settings.engineOnboardingMode } : {}),
             projectEngineTargetMode: manifest.settings.projectEngineTargetMode,
             engineRuntimeAuthorizationMode: manifest.settings.engineRuntimeAuthorizationMode,
           }, input.actorId, {

@@ -314,27 +314,31 @@ export function useOnlineProjectWizard({
     [providersQuery.data, providerId]
   )
 
+  const importableIds = React.useMemo(() => new Set(
+    permissions?.engines?.filter(({ resourceId }) =>
+      hasEnginePermission(resourceId, EnginePermission.DEPLOY_VIEW) ||
+      evaluateActionSnapshot(permissions, 'project.import.preview', { type: 'engine', id: resourceId }).allowed
+    ).map(engine => engine.resourceId)
+  ), [permissions, hasEnginePermission])
+  const hasImportAccess = !isExistingProject && importableIds.size > 0
   const importableEnginesQuery = useQuery({
     queryKey: ['engines', 'importable-on-project-create', credentialAuthority],
     queryFn: () => getAccessibleEngines().catch(() => []),
-    enabled: open && !isExistingProject,
+    enabled: open && hasImportAccess,
   })
 
   const importableEngines = React.useMemo(() => {
     const rows = importableEnginesQuery.data || []
     return rows
-      .filter((engine: EngineForImport) => {
-        const importPreviewDecision = evaluateActionSnapshot(permissions, 'project.import.preview', { type: 'engine', id: engine.id })
-        return canImportFromEngineRow(engine, hasEnginePermission) || importPreviewDecision.allowed
-      })
+      .filter((engine: EngineForImport) => importableIds.has(engine.id))
       .map((engine: EngineForImport) => ({
         id: String(engine.id),
         name: String(engine.name || engine.baseUrl || 'Unnamed engine'),
       }))
       .sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name))
-  }, [hasEnginePermission, importableEnginesQuery.data, permissions])
+  }, [importableIds, importableEnginesQuery.data])
 
-  const canImportFromEngine = !isExistingProject && !(connectToGit && repoMode === 'existing')
+  const canImportFromEngine = hasImportAccess && !(connectToGit && repoMode === 'existing')
   const selectedImportEngine = React.useMemo(
     () => (importableEnginesQuery.data || []).find((engine: EngineForImport) => String(engine.id) === String(selectedImportEngineId)) || null,
     [importableEnginesQuery.data, selectedImportEngineId]
@@ -603,6 +607,7 @@ export function useOnlineProjectWizard({
     setSelectedImportEngineId,
     importableEngines,
     importableEnginesQuery,
+    hasImportAccess,
     importPreviewQuery,
     importPreviewErrorMessage,
     importPreviewDeniedReason,

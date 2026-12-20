@@ -1,5 +1,7 @@
 import { Router, Request, Response, type RequestHandler } from 'express'
 import { z } from 'zod'
+import { processOverview } from './process-overview.js'
+import { pageIncidentGroups } from './incident-groups.js'
 import { pageProcessInstances } from './process-instance-page.js'
 import {
   listProcessDefinitions,
@@ -46,6 +48,10 @@ import {
   ActivityCountsByStateSchema,
   ActivityCountsByStateQueryParamsSchema,
   ActivityInstanceListSchema,
+  IncidentGroupPageSchema,
+  IncidentGroupQuerySchema,
+  ProcessOverviewQuerySchema,
+  ProcessOverviewSchema,
   ProcessDefinitionSchema,
   ProcessInstanceIncidentListSchema,
   ProcessInstanceJobListSchema,
@@ -216,6 +222,19 @@ r.post('/mission-control-api/process-instances/preview-count', requireRuntimeCol
     throw Errors.internal(e?.message || 'Failed to preview count')
   }
 }))
+r.get('/mission-control-api/process-overview', requireRuntimeCollectionAction('engine.runtime.process-instances.read', { resourceKind: 'process_definition' }), validateQuery(ProcessOverviewQuerySchema), asyncHandler(async (req: Request, res: Response) => {
+  const { days } = ProcessOverviewQuerySchema.parse(req.query)
+  const overview = await processOverview((req as any).engineId, days, req.authorizedRuntimeResourceKeys, req.authorizedRuntimeResourceScopes)
+  res.set('Cache-Control', 'private, no-store').json(ProcessOverviewSchema.parse(overview))
+}))
+
+r.get('/mission-control-api/incident-groups', requireRuntimeCollectionAction('engine.runtime.process-instances.incidents.read', { resourceKind: 'process_definition' }), validateQuery(IncidentGroupQuerySchema), asyncHandler(async (req: Request, res: Response) => {
+  const query = IncidentGroupQuerySchema.parse(req.query)
+  const page = await pageIncidentGroups((req as any).engineId, query, req.authorizedRuntimeResourceKeys, req.authorizedRuntimeResourceScopes)
+  const details = await piiRedactionService.redactPayload(req, page, 'processDetails')
+  res.set('Cache-Control', 'private, no-store').json(IncidentGroupPageSchema.parse(await piiRedactionService.redactPayload(req, details, 'errors')))
+}))
+
 r.get('/mission-control-api/process-instances', requireRuntimeCollectionAction('engine.runtime.process-instances.read', { resourceKind: 'process_definition' }), validateQuery(ProcessInstanceCollectionQueryParamsSchema), asyncHandler(async (req: Request, res: Response) => {
   try {
     const engineId = (req as any).engineId as string

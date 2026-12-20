@@ -11,7 +11,7 @@ const bravo = {
 }
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body })
 
-async function installAccount(page: Page, memberships: Array<typeof alpha & { lastUsed?: boolean; verifiedDomain?: boolean }>, operator = false, current?: typeof alpha) {
+async function installAccount(page: Page, memberships: Array<typeof alpha & { lastUsed?: boolean; verifiedDomain?: boolean }>, operator = false, current?: typeof alpha, runtime = false) {
   await accountFixture(page)
   let authenticated = Boolean(current)
   let selected = current
@@ -92,7 +92,7 @@ async function installAccount(page: Page, memberships: Array<typeof alpha & { la
       platform: ['platform:dashboard:view', 'platform:tenants:self-create', 'project:create',
         ...(operator ? ['platform:tenants:view', 'platform:settings:manage'] : []),
         ...(operator && selected ? ['platform:tenants:manage'] : [])],
-      projects: [], engines: [], tenant: null, authorizationVersion: 'browser-workspace-fixture', generatedAt: Date.now(),
+      projects: [], engines: runtime ? [{ resourceId: 'engine-a', permissions: ['engine:instance:view'] }] : [], tenant: null, authorizationVersion: 'browser-workspace-fixture', generatedAt: Date.now(),
     })
     if (path === '/api/auth/my-tenants') return authenticated
       ? json(route, memberships)
@@ -188,7 +188,7 @@ test.describe('Cloud organization selection @organization-selection @identity-li
 
     const heading = page.getByRole('heading', { name: 'Continue to EnterpriseGlue' })
     const loadedPlexWeights = () => page.evaluate(() => Array.from(document.fonts)
-      .filter((face) => face.family.replace(/["']/g, '') === 'IBM Plex Sans' && face.status === 'loaded')
+      .filter((face) => /^IBM Plex Sans( Medium)?$/.test(face.family.replace(/["']/g, '')) && face.status === 'loaded')
       .map((face) => face.weight).sort())
     const textWidth = () => heading.evaluate((node) => {
       const range = document.createRange()
@@ -240,8 +240,9 @@ test.describe('Cloud organization selection @organization-selection @identity-li
         .filter((face) => /^IBM Plex/.test(face.family.replace(/["']/g, '')))
         .map(({ weight, status }) => ({ weight, status }))
         .sort((left, right) => left.weight.localeCompare(right.weight)))
-      expect(readyFaces.map((face) => face.weight)).toEqual(['300', '400', '600'])
-      expect(readyFaces.filter((face) => face.weight !== '300').every((face) => face.status === 'loaded')).toBe(true)
+      expect(readyFaces.map((face) => face.weight)).toEqual(['300', '400', '500', '600'])
+      expect(readyFaces.find((face) => face.weight === '500')?.status).toBe('unloaded')
+      expect(readyFaces.filter((face) => ['400', '600'].includes(face.weight)).every((face) => face.status === 'loaded')).toBe(true)
     } finally {
       releaseTenancy()
     }
@@ -263,7 +264,7 @@ test.describe('Cloud organization selection @organization-selection @identity-li
   })
 
   test('renders dashboard sections as each request finishes while plugins load', async ({ page }) => {
-    await installAccount(page, [alpha, bravo], false, alpha)
+    await installAccount(page, [alpha, bravo], false, alpha, true)
     const releasePermissions = Promise.withResolvers<void>()
     const releaseCapabilities = Promise.withResolvers<void>()
     const releasePlugins = Promise.withResolvers<void>()
@@ -347,15 +348,25 @@ test.describe('Cloud organization selection @organization-selection @identity-li
     await page.route('**/api/dashboard/context', route => json(route, {
       canViewActiveUsers: false, canViewProcessData: true, canViewMetrics: true, runtimeScopedEngineIds: [],
     }))
+    await page.route('**/starbase-api/projects', route => json(route, [
+      { id: 'a', name: 'Invoice processing', filesCount: 2, createdAt: 3 },
+      { id: 'b', name: 'Shipping', filesCount: 1, createdAt: 2 },
+      { id: 'c', name: 'Returns', filesCount: 1, createdAt: 1 },
+    ]))
     await page.route('**/api/dashboard/stats', async route => {
       statsRequest.resolve()
       await releaseStats.promise
       await json(route, { totalProjects: 3, totalFiles: 4, fileTypes: { bpmn: 4, dmn: 0, form: 0 } })
     })
+    await page.route(url => url.pathname.endsWith('/mission-control-api/process-overview'),
+      route => json(route, { startedAfter: '2026-01-01T00:00:00.000Z', startedBefore: '2026-01-08T00:00:00.000Z',
+        starts: [0, 0, 0, 0, 0, 0, 1], active: 1, completed: 0, canceled: 0, suspended: 0, incidents: 0, measured: 0, averageMs: null }))
+    await page.route(url => url.pathname.endsWith('/mission-control-api/incident-groups'),
+      route => json(route, { items: [], total: 0, affected: 0 }))
     await page.route(url => url.pathname.endsWith('/mission-control-api/process-instances'), async route => {
       instanceRequest.resolve()
       await releaseInstances.promise
-      await json(route, [{ id: 'instance-a', state: 'ACTIVE' }])
+      await json(route, new URL(route.request().url()).searchParams.has('active') ? { items: [{ id: 'instance-a', state: 'ACTIVE' }], total: 1 } : { items: [], total: 0 })
     })
 
     const card = (label: string) => page.locator('.eg-dashboard-kpi')
@@ -371,23 +382,26 @@ test.describe('Cloud organization selection @organization-selection @identity-li
       releaseCapabilities.resolve()
       await pluginRequest.promise
       await expect(dashboard(page)).toBeVisible()
-      await expect(card('Projects')).toHaveAttribute('aria-busy', 'true')
+      await expect(page.getByLabel('Loading projects')).toHaveAttribute('aria-busy', 'true')
       await expect(card('Engines')).toHaveAttribute('aria-busy', 'true')
 
       releaseStats.resolve()
-      await expect(card('Projects').getByText('3', { exact: true })).toBeVisible()
-      await expect(page.getByRole('heading', { name: 'File Structure' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'View all projects (3)' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Invoice processing 2 files' })).toBeVisible()
+      await expect(page.locator('.eg-project-row')).toHaveCount(3)
+      await expect(page.getByLabel('Loading projects')).toHaveCount(0)
       await expect(card('Engines')).toHaveAttribute('aria-busy', 'true')
-      await expect(card('Instances')).toHaveAttribute('aria-busy', 'true')
+      await expect(page.getByLabel('Loading engine activity')).toHaveAttribute('aria-busy', 'true')
 
       releaseEngines.resolve()
       await instanceRequest.promise
       await expect(card('Engines').getByText('1', { exact: true })).toBeVisible()
-      await expect(card('Instances')).toHaveAttribute('aria-busy', 'true')
+      await expect(page.getByLabel('Loading engine activity')).toHaveAttribute('aria-busy', 'true')
 
       releaseInstances.resolve()
-      await expect(card('Instances').getByText('1', { exact: true })).toBeVisible()
-      await expect(page.getByRole('heading', { name: 'Process States' })).toBeVisible()
+      await expect(page.getByRole('button', { name: '1 Running now' })).toBeVisible()
+      const engineHeading = page.getByRole('heading', { name: 'Workspace engine', exact: true })
+      await expect(engineHeading).toBeVisible()
       expect(dashboardReads.filter(path => path.endsWith('/api/dashboard/stats'))).toHaveLength(1)
       expect(dashboardReads.filter(path => path.endsWith('/engines-api/engines'))).toHaveLength(1)
       expect(dashboardReads.every(path => path.startsWith('/t/northwind/'))).toBe(true)

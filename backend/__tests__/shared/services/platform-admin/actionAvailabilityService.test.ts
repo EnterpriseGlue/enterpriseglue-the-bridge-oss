@@ -42,6 +42,43 @@ const snapshot: CurrentUserPermissions = {
 };
 
 describe('calculateCurrentUserActionAvailability', () => {
+  it.each([
+    ['manual_allowed', false, true],
+    ['hybrid', false, true],
+    ['self_service', true, true],
+    ['hybrid_self_service', true, true],
+    ['external_only', false, false],
+  ] as const)('separates personal and full engine creation in %s', (engineOnboardingMode, personal, full) => {
+    const actions = (platform: string[]) => calculateCurrentUserActionAvailability(
+      { ...snapshot, platform }, { engineOnboardingMode },
+    ).platformActionAvailability;
+    const own = actions(['platform:engine:create-own']);
+    expect(own.allowedActions.includes('engine.inventory.create')).toBe(personal);
+    expect(Boolean(own.restrictions['engine.inventory.create'])).toBe(!personal);
+    expect(own.allowedActions).not.toContain('engine.tenancy.classification.read');
+    expect(actions(['platform:engine:create-own', 'platform:engine:create']).allowedActions.includes('engine.inventory.create')).toBe(full);
+    expect(actions([]).allowedActions).not.toContain('engine.inventory.create');
+  });
+
+  it('hides creation when only gateway registration is possible or a policy denies it', () => {
+    const creates = (platform: string[], denied = false) => calculateCurrentUserActionAvailability(
+      { ...snapshot, platform }, {
+        engineOnboardingMode: 'self_service',
+        engineConnectionPolicy: { connectionModes: ['customer_sidecar'], authTypes: ['bearer'] },
+        registrationDenied: denied,
+      },
+    ).platformActionAvailability.allowedActions.includes('engine.inventory.create');
+    const registry = ['platform:engine:create', 'platform:engine-registration:manage'];
+    expect(creates(['platform:engine:create-own'])).toBe(false);
+    expect(creates(['platform:engine:create'])).toBe(false);
+    expect(creates(registry)).toBe(true);
+    expect(creates(registry, true)).toBe(false);
+    const restricted = calculateCurrentUserActionAvailability({ ...snapshot, platform: registry },
+      { gatewayRegistrationDenied: true }).platformActionAvailability;
+    expect(restricted.restrictions['platform.external-engine-systems.manage']?.reasonCode).toBe('gateway_registration_restricted');
+    expect(restricted.allowedActions).toContain('engine.inventory.create');
+  });
+
   it('publishes allowed frontend actions from effective permissions', () => {
     const result = calculateCurrentUserActionAvailability(snapshot, {
       engineOnboardingMode: 'manual_allowed',

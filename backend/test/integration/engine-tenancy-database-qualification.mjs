@@ -40,6 +40,7 @@ import {
 import {
   AddLoginExperienceMetadata1700000000106,
 } from '@enterpriseglue/shared/db/migrations/1700000000106-add-login-experience-metadata.js';
+import { AddEngineConnectionPolicy1700000000138 } from '@enterpriseglue/shared/db/migrations/1700000000138-add-engine-connection-policy.js';
 import {
   ConsolidateLoginProviderPreference1700000000107,
 } from '@enterpriseglue/shared/db/migrations/1700000000107-consolidate-login-provider-preference.js';
@@ -393,11 +394,13 @@ async function seedRecentMigrationRows(dataSource) {
     createdAt: now,
     updatedAt: now,
   });
-  await dataSource.getRepository(PlatformSettings).insert(entityRowWithDefaults(
-    dataSource,
-    PlatformSettings,
-    { id: 'default', updatedAt: now, updatedById: null },
-  ));
+  // Fresh bootstrap now supplies the singleton. Verify it before representing
+  // a pre-governance installation on the same isolated qualification database.
+  const settings = dataSource.getRepository(PlatformSettings);
+  const fresh = await settings.findOneByOrFail({ id: 'default' });
+  assert.equal(fresh.engineOnboardingMode, 'self_service');
+  assert.equal(fresh.piiRedactionStyle, '<TYPE>');
+  await settings.update({ id: 'default' }, { engineOnboardingMode: 'manual_allowed', updatedAt: now });
 }
 
 async function qualifyRecentMigrationBaselines(queryRunner, dataSource, expectedFingerprint) {
@@ -407,6 +410,20 @@ async function qualifyRecentMigrationBaselines(queryRunner, dataSource, expected
   const providerPreference = new ConsolidateLoginProviderPreference1700000000107();
 
   await seedRecentMigrationRows(dataSource);
+  const connections = new AddEngineConnectionPolicy1700000000138();
+  const settingsRepo = dataSource.getRepository(PlatformSettings);
+  const policy = { connectionModes: ['direct'], authTypes: ['bearer'] };
+  await settingsRepo.update({ id: 'default' }, { engineConnectionPolicy: policy });
+  await assert.rejects(connections.down(queryRunner), /before downgrading/);
+  await connections.up(queryRunner);
+  assert.deepEqual((await settingsRepo.findOneByOrFail({ id: 'default' })).engineConnectionPolicy, policy);
+  await settingsRepo.update({ id: 'default' }, { engineConnectionPolicy: null });
+  await connections.down(queryRunner);
+  await assertColumn(queryRunner, dataSource, PlatformSettings, 'engine_connection_policy', false);
+  await connections.up(queryRunner);
+  await connections.up(queryRunner);
+  await assertColumn(queryRunner, dataSource, PlatformSettings, 'engine_connection_policy', true);
+  assert.equal((await settingsRepo.findOneByOrFail({ id: 'default' })).engineConnectionPolicy, null);
   if (database === 'oracle') {
     // Fresh-schema baselining skips this obsolete column. Replay the actual
     // historical migration against a populated pre-23 database before 0107
@@ -466,6 +483,7 @@ async function qualifyRecentMigrationBaselines(queryRunner, dataSource, expected
   assert.equal(provider.preferredScopeIdentity, `provider:${ids.migrationProvider}`);
   assert.equal(provider.loginDomainsJson, '[]');
   assert.equal(settings.accessGovernanceOwnershipMode, 'manual');
+  assert.equal(settings.engineOnboardingMode, 'manual_allowed');
   assert.equal(settings.localPasswordLoginMode, 'auto');
   assert.equal(settings.ssoProviderSelectionMode, 'auto_redirect_single');
   assert.equal(

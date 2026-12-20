@@ -1,0 +1,102 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "engine-creation-defaults",
+  "type": "feature",
+  "scope": "engines",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "administrators",
+    "operators",
+    "developers",
+    "security"
+  ],
+  "summary": "Fresh installations allow workspace members to register dedicated direct engines. Upgrades retain existing registration permissions. Administrators can restrict registration, connection routes and authentication methods.",
+  "userImpact": [
+    "Adding an existing password user to a dedicated engine now applies the manual role in the active workspace. With automatic linking and combined roles, that grant survives SSO sign-in.",
+    "Creating an engine grants ownership of that engine. Access to other engines still requires a grant.",
+    "Users without engine access or registration permission see projects and files on the dashboard. Engine controls and deployment options appear only when applicable.",
+    "The dashboard keeps projects and their file counts visible alongside recent files. Opening a project or file moves its project up the list for this tab. Resume opens the file in Starbase. A change indicator appears when the file differs from its verified deployment on the selected engine.",
+    "The dashboard prioritizes up to three incident groups. Totals open all matches in Processes. A row opens the affected activity or a single verified instance.",
+    "The engine overview shows starts, process states, average duration and success rate for 7, 30 or 90 days. Chart links retain the selected window."
+  ],
+  "upgrade": {
+    "required": true,
+    "instructions": [
+      "Apply the engine connection policy migration before starting the new host. For pooled PostgreSQL use the bounded owner migration through 0138.",
+      "Keep the existing manual, hybrid or external-only policy to retain registration permissions. Review registry administrator grants before adding or repointing gateway targets."
+    ]
+  },
+  "configuration": [
+    "The new self_service and hybrid_self_service modes allow dedicated direct registration. The existing manual_allowed and hybrid modes require explicit permission. External-only continues to block manual creation.",
+    "The deployment setting engineConnectionPolicy lists allowed connectionModes and authTypes. All options are included by default. A single available option appears as a fixed value. Existing connections stay in place."
+  ],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "Platform settings and configuration bundles accept self_service and hybrid_self_service. Partial governance updates preserve an omitted registration policy.",
+      "GET /mission-control-api/incident-groups and its tenant alias return authorized groups with deployment IDs or the members of a selected group. Both accept optional start-time bounds.",
+      "GET /mission-control-api/process-overview and its tenant alias return aggregate start buckets, states and completion duration for authorized instances.",
+      "Route and authentication restrictions apply to new registrations and changes to connection settings. Declare customer_sidecar explicitly under a sidecar-only policy."
+    ]
+  },
+  "database": {
+    "migrations": [
+      "AddEngineConnectionPolicy1700000000138"
+    ],
+    "rollbackSupported": true,
+    "notes": [
+      "The nullable engine_connection_policy column on platform_settings allows all options on upgrade. System role seeding updates Platform User permissions."
+    ]
+  },
+  "security": [
+    "The frontend image upgrades and verifies the separately packaged Wolfi glibc iconv data at 2.44-r34 or later.",
+    "The new permission does not grant registry administration, cross-engine reporting or access to existing engines.",
+    "Manual sidecar-only connections must use the configured self-hosted gateway origin when present. The credentialless policy remains separate.",
+    "New manual gateway targets require registry administration. Direct registration cannot use the configured gateway origin."
+  ],
+  "documentation": [
+    "The authorization model documents the user registration policy and its tenant boundary."
+  ],
+  "customerDocumentation": {
+    "impact": "required",
+    "owner": "documentation-maintainers",
+    "pages": [
+      "engine-registration"
+    ]
+  },
+  "knownLimitations": [
+    "The registration policy applies across the platform.",
+    "Recent files are local to the browser tab. Incident groups refresh from the live engine and may change between pages.",
+    "Average duration uses valid times from the 100 most recently started completed instances. State counts and rates use the full authorized period.",
+    "For shared gateway ownership and upstream identity, use the external registry. Manual registration cannot identify arbitrary aliases of the same upstream."
+  ],
+  "rollback": [
+    "Allow all connection routes and authentication methods before downgrading. Restore the previous registration mode and use an approved compatible schema and host. Registered engines and ownership persist."
+  ],
+  "validation": [
+    "Check default ownership, explicit grants, external-only denial, engine visibility and workspace isolation.",
+    "Run the Entra-compatible browser rehearsal to check the original user and manual assignment IDs before and after mapping revocation."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.33.0",
+      "newVersion": "0.34.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.32.1",
+      "newVersion": "0.33.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.40.0",
+      "newVersion": "0.41.0",
+      "impact": "minor"
+    }
+  ]
+}

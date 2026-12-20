@@ -23,6 +23,7 @@ export const executableImplementationFiles = Object.freeze([
   'packages/shared/src/db/migrations/1700000000133-add-cloud-email-passkeys.ts',
   'packages/shared/src/db/migrations/1700000000134-add-sso-connections.ts',
   'packages/shared/src/db/migrations/1700000000136-add-domain-membership.ts',
+  'packages/shared/src/db/migrations/1700000000138-add-engine-connection-policy.ts',
   'packages/shared/src/infrastructure/persistence/entities/TenantDomainMembership.ts',
   'packages/shared/src/infrastructure/persistence/entities/TenantDiscoveryDomain.ts',
   'packages/shared/src/db/migrations/1700000000135-restore-platform-group-ownership.ts',
@@ -54,7 +55,7 @@ export function implementationInventoryFromSources(sources) {
     .sort((left, right) => left.path.localeCompare(right.path))
   return {
     algorithm: 'sha256-source-v1',
-    purpose: 'owner-transition-1700000000131-to-1700000000136-domain-membership/v1',
+    purpose: 'owner-transition-1700000000131-to-1700000000138-engine-connection-policy/v1',
     count: entries.length,
     sha256: sha256(JSON.stringify(entries)),
   }

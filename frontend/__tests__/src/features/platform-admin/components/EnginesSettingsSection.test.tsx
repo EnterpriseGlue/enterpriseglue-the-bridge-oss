@@ -74,6 +74,7 @@ describe('EnginesSettingsSection', () => {
       onEngineAccessAuthorityChange: vi.fn(),
       onProjectAccessAuthorityChange: vi.fn(),
       onEngineRuntimeAuthorizationModeChange: vi.fn(),
+      onEngineConnectionPolicyChange: vi.fn(),
       onCredentiallessCustomerSidecarsEnabledChange: vi.fn(),
       onDeployRoleToggle: vi.fn(),
       envTags: [],
@@ -97,16 +98,74 @@ describe('EnginesSettingsSection', () => {
   it('renders engine onboarding mode from platform settings', () => {
     renderSection();
 
-    expect(screen.getByText('Changes save automatically.')).toBeInTheDocument();
-    expect(screen.getByText('No pending changes')).toBeInTheDocument();
+    expect(screen.getByText(/Connection changes save automatically/)).toBeVisible();
+    expect(screen.getByText(/Registration changes take effect after/)).toBeVisible();
+    expect(screen.queryByText('Changes save automatically.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Unsaved registration change')).not.toBeInTheDocument();
     expect(screen.getByText('Registration ownership')).toBeInTheDocument();
     expect(screen.getByText('Access ownership')).toBeInTheDocument();
     expect(screen.getByText('Runtime enforcement')).toBeInTheDocument();
     expect(screen.getByText('External registration only')).toBeInTheDocument();
     expect(screen.getByText('Hybrid target ownership')).toBeInTheDocument();
-    expect(screen.getByText('Manual and externally registered engines can coexist. Fields managed by an external system cannot be changed here.')).toBeInTheDocument();
+    expect(screen.getByText('Keep manual registrations alongside external records. Externally managed fields stay read-only.')).toBeInTheDocument();
     expect(screen.getAllByText('Admins can review SSO grants separately when troubleshooting.', { exact: false })).toHaveLength(2);
     expect(screen.getByText('Access granted directly in the engine does not grant access in EnterpriseGlue.', { exact: false })).toBeInTheDocument();
+  });
+
+  it('allows administrators to require explicit permission without switching to external-only registration', async () => {
+    const user = userEvent.setup();
+    const props = renderSection({ settings: { ...baseSettings, engineOnboardingMode: 'self_service' } });
+    expect(screen.getByRole('radio', { name: /Manual and API registration/ })).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: /Require explicit permission/ }));
+    expect(props.onEngineOnboardingModeChange).not.toHaveBeenCalled();
+    expect(screen.getByText(/Existing owners and access grants/)).toBeVisible();
+    expect(screen.getByText('Unsaved registration change')).toBeVisible();
+    expect(screen.getByText(/Current policy · Manual and API registration · All workspace members/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(props.onEngineOnboardingModeChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('radio', { name: /All workspace members/ })).toBeChecked();
+    expect(screen.queryByText('Unsaved registration change')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: /Require explicit permission/ }));
+    await user.click(screen.getByRole('button', { name: 'Save registration' }));
+    expect(props.onEngineOnboardingModeChange).toHaveBeenCalledWith('manual_allowed');
+  });
+
+  it('preserves the hybrid channel when opening registration to members', async () => {
+    const user = userEvent.setup();
+    const props = renderSection({ settings: { ...baseSettings, engineOnboardingMode: 'hybrid' } });
+    expect(screen.getByRole('radio', { name: /Require explicit permission/ })).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: /All workspace members/ }));
+    await user.click(screen.getByRole('button', { name: 'Save registration' }));
+    expect(props.onEngineOnboardingModeChange).toHaveBeenCalledWith('hybrid_self_service');
+  });
+
+  it('starts with all routes and methods checked and lets admins restrict either group', async () => {
+    const user = userEvent.setup();
+    const props = renderSection();
+    const all = { connectionModes: ['direct', 'customer_sidecar'], authTypes: ['basic', 'bearer', 'oauth2-client-credentials', 'none'] };
+    for (const name of ['Direct to engine', 'Customer gateway or sidecar', 'Username and password',
+      'Bearer token', 'OAuth 2.0 client credentials', 'No EnterpriseGlue-managed credentials']) {
+      expect(screen.getByRole('checkbox', { name })).toBeChecked();
+    }
+    await user.click(screen.getByRole('checkbox', { name: 'Direct to engine' }));
+    expect(props.onEngineConnectionPolicyChange).toHaveBeenCalledWith({ ...all, connectionModes: ['customer_sidecar'] });
+    await user.click(screen.getByRole('checkbox', { name: 'Username and password' }));
+    expect(props.onEngineConnectionPolicyChange).toHaveBeenCalledWith({ ...all, authTypes: ['bearer', 'oauth2-client-credentials', 'none'] });
+    expect(props.onCredentiallessCustomerSidecarsEnabledChange).not.toHaveBeenCalled();
+  });
+
+  it('keeps at least one usable choice in each group', () => {
+    renderSection({ settings: { ...baseSettings, engineConnectionPolicy: { connectionModes: ['customer_sidecar'], authTypes: ['basic', 'none'] } } });
+    expect(screen.getByRole('checkbox', { name: 'Customer gateway or sidecar' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'Username and password' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'Bearer token' })).toBeEnabled();
+  });
+
+  it('keeps both groups read-only when deployment settings are locked', () => {
+    renderSection({ canManageDeploymentSettings: false, settings: { ...baseSettings, engineConnectionPolicy: { connectionModes: ['customer_sidecar'], authTypes: ['basic'] } } });
+    expect(screen.getByRole('checkbox', { name: 'Direct to engine' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Direct to engine' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'Bearer token' })).toBeDisabled();
   });
 
   it('announces engine governance save progress and completion', () => {
@@ -141,6 +200,7 @@ describe('EnginesSettingsSection', () => {
     expect(screen.getByText('Engine governance modes are read-only')).toBeInTheDocument();
     expect(screen.getByText('Managed by config_bundle:acme.authz')).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /External registration only/ })).toBeDisabled();
+    expect(screen.queryByRole('radio', { name: /Require explicit permission/ })).not.toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Hybrid target ownership/ })).toBeDisabled();
     expect(screen.getAllByRole('radio', { name: /Manual access/ }).every((control) => control.hasAttribute('disabled'))).toBe(true);
     expect(screen.getByRole('radio', { name: /EnterpriseGlue only/ })).toBeDisabled();

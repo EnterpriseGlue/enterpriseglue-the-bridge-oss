@@ -48,6 +48,7 @@ interface UseProcessesDataProps {
   dateTo: string
   timeFrom: string
   timeTo: string
+  startWindow?: { startedAfter: string; startedBefore: string }
   varName: string
   varType: 'String' | 'Boolean' | 'Long' | 'Double' | 'JSON'
   varOp: 'equals' | 'notEquals' | 'like' | 'greaterThan' | 'lessThan' | 'greaterThanOrEquals' | 'lessThanOrEquals'
@@ -74,6 +75,7 @@ export function useProcessesData({
   dateTo,
   timeFrom,
   timeTo,
+  startWindow,
   varName,
   varType,
   varOp,
@@ -158,8 +160,8 @@ export function useProcessesData({
     enabled: processDefinitionsEnabled && !definitionLinkPending && !!defIdForVersion && !!selectedEngineId,
   })
 
-  const startedAfter = toIso(dateFrom, timeFrom, 'from') ?? undefined
-  const startedBefore = toIso(dateTo, timeTo, 'to') ?? undefined
+  const startedAfter = startWindow?.startedAfter ?? toIso(dateFrom, timeFrom, 'from') ?? undefined
+  const startedBefore = startWindow?.startedBefore ?? toIso(dateTo, timeTo, 'to') ?? undefined
 
   const countsByStateQ = useQuery({
     queryKey: ['mission-control', 'def-counts-by-state', defIdForVersion, selectedEngineId, startedAfter, startedBefore, 'instance'],

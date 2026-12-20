@@ -90,6 +90,126 @@ authorization. A route must request a defined platform permission or evaluate
 the applicable resource scope. Project ownership and engine ownership remain
 resource-scoped responsibilities.
 
+### Manual engine registration
+
+The Platform User system role includes `platform:engine:create-own`. For
+`engine.inventory.create`, this grant permits direct registration in
+`self_service` and `hybrid_self_service` modes. Only bootstrap of an empty
+database selects `self_service`. Schema repair, upgrades and recovery do
+not enable it. Registration creates a dedicated engine in
+the request tenant and atomically assigns its owner role to the caller.
+Pooled requests require an active tenant. Self-hosted requests can use the
+implicit default tenant. The grant supplies no engine inventory, runtime,
+classification report or registry management permissions.
+
+The platform setting `engineOnboardingMode` and the bundle field
+`governance.engineRegistrationPolicy` retain the previous meanings of
+`manual_allowed` and `hybrid`. Both require `platform:engine:create`,
+whether assigned directly or through a group. `external_only` blocks
+manual creation even with the full grant. Registration changes preserve
+ownership and scoped assignments. SSO membership authority is independent.
+
+The browser uses the server action decision for registration. An admitted
+user with project creation permission can work in Starbase independently.
+A registration grant alone does not enable runtime widgets. The write route
+checks current permissions and policy on each request. A new manual gateway
+target also requires registry administration. A successful connection test
+does not authorize a registration or transfer an existing owner.
+
+### Manual engine access across SSO sign-in
+
+`POST /engines-api/engines/{engineId}/members` uses the request workspace
+for the existing member check, role assignment and audit record. The
+`/t/{tenantSlug}` mount selects that workspace by slug. Only a
+single-tenant host can fall back to the default workspace. An unscoped
+pooled request to add an existing password user returns 403.
+
+With automatic linking and combined roles enabled, a verified SSO sign-in
+links to the existing user ID. Direct grants keep their assignment IDs.
+Disabling an identity mapping removes its grants while the manual grants
+remain in effect. The identity protocol rehearsal checks both the engine
+inventory and direct access after a fresh sign-in.
+
+### Dashboard and editor navigation
+
+Live process counts have no start-date cutoff. The running count includes
+active instances with incidents. The dashboard renders up to three incident
+groups in order of impact.
+
+`GET /mission-control-api/incident-groups` and its tenant-prefixed alias use
+`engine.runtime.process-instances.incidents.read`. The host pages through
+active instances with incidents, validates process definition and runtime
+tenant scope, then joins incident details by definition and instance ID.
+It counts distinct affected instances per runtime tenant, process key,
+version and activity. An instance can contribute to multiple groups but
+counts once in the overall affected total. Unavailable timestamps have no
+age. A failed group read falls back to the authorized instance count.
+
+The default order is descending affected count, oldest incident first for
+ties, then a stable group ID. The service applies process, version, activity
+and minimum group age filters before paging. A group ID selects a page of
+members and conveys no authority. Each request rechecks the current engine
+scope. Responses omit incident messages, variables and business keys.
+Each engine request reads at most 100 records. Complete aggregation still
+scans the current affected inventory, so pages can shift as incidents
+change.
+
+A dashboard row with one affected instance and diagram access requests
+up to two members by group ID on click. Only a matching group and definition
+with exactly one authorized member link directly to the existing instance
+page. The instance route independently authorizes the read. A changed group
+or failed lookup falls back to the original filtered Processes overview.
+
+Other dashboard incident links use that overview, its editable filters
+and its paginated instance table. The dashboard sets
+the incident state and passes the engine, process key, version and activity
+to the existing definition resolver. It verifies the version against the
+engine's available definitions before selecting the node. Diagram access
+requires the separate process-definition read action. With no diagram grant,
+the dashboard links to the incident filter without a definition selection.
+
+The live incident count selects affected instances across processes. The
+incident bar applies the same status within the selected start window.
+Only an individual group selects a process, version and activity. Aggregate
+links carry the engine ID, state and optional ISO start bounds. The overview
+ignores duplicate, invalid or mismatched selectors and removes the aggregate
+parameters when the operator changes the selection.
+These actions replace the active browser filters and leave server-side
+saved filters unchanged. Editing a date or time replaces the chart's exact
+millisecond bounds with the overview's normal minute-based filters.
+
+The engine overview requires dashboard metric visibility and instance read
+access to the selected engine. `GET /mission-control-api/process-overview`
+and its tenant-prefixed alias use `engine.runtime.process-instances.read`.
+The host validates runtime tenant and definition scope before accumulating
+the rolling 7, 30 or 90-day start window in batches of up to 100. It returns
+only counts, time bounds and aggregate duration data. Buckets span 1, 5 or
+10 days respectively. Each timestamp belongs to a single bucket. Chart
+links use the same inclusive millisecond bounds as the instance queries.
+Active instances with incidents form a separate category. Suspended
+instances remain suspended even when they have incidents. The success
+rate divides completed instances by all completed and canceled instances.
+The average uses valid durations from the 100 most recently started
+completed instances. Missing or partial measurements are identified.
+The live incident and running totals remain independent of the start window.
+
+The browser keeps up to three recent file references and three visited
+project IDs in tab storage, scoped to the signed-in account, tenant,
+route, session and authorization revision. Opening project contents or
+a file promotes that project. The dashboard ranks only the current
+authorized project list, using creation time for remaining places.
+Project names and counts come from the project list. The authorized
+file endpoint supplies recent file details. Editor selections and
+viewports use the same scope. The instance and file routes authorize
+each read independently.
+
+A recent file can display a change indicator for the selected engine. The
+client requires file and deployment access, a single matching deployment,
+different content hashes and a verified Starbase to Mission Control bridge
+decision. The indicator requires no deployed definition XML. Resume opens
+the file directly in Starbase. A changed hash does not establish a change
+in process behavior.
+
 ## Decision order
 
 The permission service combines applicable system roles, custom roles,

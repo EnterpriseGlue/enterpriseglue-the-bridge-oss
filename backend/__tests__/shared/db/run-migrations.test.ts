@@ -251,6 +251,7 @@ describe('runMigrations bootstrap behavior', () => {
           'EnforceExplicitPostgresContext1700000000132', 'AddCloudEmailPasskeys1700000000133',
           'AddSsoConnections1700000000134', 'RestorePlatformGroupOwnership1700000000135',
           'AddDomainMembership1700000000136',
+          'AddEngineConnectionPolicy1700000000138',
         ][dataSource.runMigrations.mock.calls.length - 1]);
       }),
       transaction: vi.fn(),
@@ -270,13 +271,14 @@ describe('runMigrations bootstrap behavior', () => {
       })
       .mockResolvedValueOnce({ ...loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[3] })
       .mockResolvedValueOnce({ ...loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[4] })
-      .mockResolvedValue({ ...loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[5] });
+      .mockResolvedValueOnce({ ...loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[5] })
+      .mockResolvedValue({ ...loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[6] });
 
     try {
       await runSchemaEpochOwnerMigrations();
-      expect(dataSource.runMigrations).toHaveBeenCalledTimes(5);
+      expect(dataSource.runMigrations).toHaveBeenCalledTimes(6);
       expect(verifyOwnerMigrationStartingEpoch).toHaveBeenCalledOnce();
-      expect(dataSource.migrations[dataSource.migrations.length - 1]?.name).toBe('AddDomainMembership1700000000136');
+      expect(dataSource.migrations[dataSource.migrations.length - 1]?.name).toBe('AddEngineConnectionPolicy1700000000138');
       expect(dataSource.migrations.some((migration: { name?: string }) =>
         migration.name === 'EnforceExplicitPostgresContext1700000000132')).toBe(true);
       expect(dataSource.synchronize).not.toHaveBeenCalled();
@@ -378,11 +380,12 @@ describe('runMigrations bootstrap behavior', () => {
       postgresPolicyProfile: 'explicit-context/v1',
     }).mockResolvedValueOnce(loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[3])
       .mockResolvedValueOnce(loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[4])
-      .mockResolvedValue(loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[5]);
+      .mockResolvedValueOnce(loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[5])
+      .mockResolvedValue(loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[6]);
     try {
       await runSchemaEpochOwnerMigrations();
-      expect(dataSource.runMigrations).toHaveBeenCalledTimes(4);
-      expect(dataSource.migrations[dataSource.migrations.length - 1]?.name).toBe('AddDomainMembership1700000000136');
+      expect(dataSource.runMigrations).toHaveBeenCalledTimes(5);
+      expect(dataSource.migrations[dataSource.migrations.length - 1]?.name).toBe('AddEngineConnectionPolicy1700000000138');
       expect(verifyPostgresTenantRlsForPolicyProfile).toHaveBeenNthCalledWith(1, runner, 'explicit-context/v1');
       expect(verifyPostgresTenantRlsForPolicyProfile).toHaveBeenNthCalledWith(2, runner, 'explicit-context/v1');
       expect(dataSource.synchronize).not.toHaveBeenCalled();
@@ -666,7 +669,9 @@ describe('runMigrations bootstrap behavior', () => {
     const bootstrapRunner = createBootstrapRunner(vi.fn().mockResolvedValue(false));
     const integrityRunner = createIntegrityRunner();
 
+    const insertSettings = vi.fn().mockResolvedValue(undefined);
     const dataSource = {
+      getRepository: vi.fn(() => ({ insert: insertSettings })),
       createQueryRunner: vi.fn()
         .mockReturnValueOnce(bootstrapRunner)
         .mockReturnValueOnce(integrityRunner),
@@ -681,6 +686,7 @@ describe('runMigrations bootstrap behavior', () => {
     (getDataSource as unknown as Mock).mockResolvedValue(dataSource);
 
     await runMigrations();
+    expect(insertSettings).toHaveBeenCalledWith(expect.objectContaining({ id: 'default', engineOnboardingMode: 'self_service' }));
 
     expect(dataSource.synchronize).toHaveBeenCalledTimes(1);
     expect(dataSource.runMigrations).toHaveBeenCalledTimes(1);
@@ -832,13 +838,21 @@ describe('runMigrations bootstrap behavior', () => {
       createTable: vi.fn().mockResolvedValue(undefined),
     };
     const integrityRunner = createIntegrityRunner();
+    const insertSettings = vi.fn().mockResolvedValue(undefined);
     const dataSource = {
+      getRepository: vi.fn(() => ({ insert: insertSettings })),
       createQueryRunner: vi.fn()
         .mockReturnValueOnce(ledgerRunner)
         .mockReturnValueOnce(bootstrapRunner)
         .mockReturnValueOnce(integrityRunner),
       getMetadata: vi.fn((entity: any) => ({
         tablePath: String(entity.name).toLowerCase(),
+        columns: [
+          { propertyName: 'engineOnboardingMode', default: 'manual_allowed' },
+          { propertyName: 'piiRedactionStyle', default: '<TYPE>' },
+          { propertyName: 'syncPullEnabled', default: false },
+          { propertyName: 'titleVerticalOffset', default: 0 },
+        ],
       })),
       synchronize: vi.fn().mockResolvedValue(undefined),
       showMigrations: vi.fn().mockResolvedValue(true),
@@ -858,6 +872,10 @@ describe('runMigrations bootstrap behavior', () => {
     (getDataSource as unknown as Mock).mockResolvedValue(dataSource);
 
     await runMigrations();
+    expect(insertSettings).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'default', engineOnboardingMode: 'self_service', piiRedactionStyle: '<TYPE>',
+      syncPullEnabled: false, titleVerticalOffset: 0,
+    }));
 
     expect(dataSource.runMigrations).not.toHaveBeenCalled();
     expect(ledgerRunner.release).toHaveBeenCalledTimes(1);

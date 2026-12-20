@@ -59,7 +59,8 @@ export function useUpdatePlatformSettings() {
       }
     },
     onSuccess: (_result, changes) => {
-      if (changes.defaultGatewayBaseUrl !== undefined || changes.exampleGatewayEnginePath !== undefined) {
+      if (changes.defaultGatewayBaseUrl !== undefined || changes.exampleGatewayEnginePath !== undefined
+          || changes.engineConnectionPolicy !== undefined || changes.credentiallessCustomerSidecarsEnabled !== undefined) {
         queryClient.invalidateQueries({ queryKey: ['platform', 'sync-settings'] });
         queryClient.invalidateQueries({ queryKey: ['engines'] });
       }

@@ -2,7 +2,10 @@ import React from 'react'
 import { CamundaPlatformModeler as DmnModeler } from 'camunda-dmn-js'
 import 'camunda-dmn-js/dist/assets/camunda-platform-modeler.css'
 
-export default function DMNCanvas({ xml, onModelerReady, onPendingDirty, onDirty, readOnly = false }: { xml: string; onModelerReady?: (modeler: any) => void; onPendingDirty?: () => void; onDirty?: () => void; readOnly?: boolean }) {
+export default function DMNCanvas({ xml, onModelerReady, onPendingDirty, onDirty, readOnly = false, selectionKey }: {
+  xml: string; onModelerReady?: (modeler: any) => void; onPendingDirty?: () => void
+  onDirty?: () => void; readOnly?: boolean; selectionKey?: string | null
+}) {
   const containerRef = React.useRef<HTMLDivElement | null>(null)
   const wrapperRef = React.useRef<HTMLDivElement | null>(null)
   const modelerRef = React.useRef<any | null>(null)
@@ -17,6 +20,28 @@ export default function DMNCanvas({ xml, onModelerReady, onPendingDirty, onDirty
   
   // Block all editing commands when readOnly
   const [dmnReady, setDmnReady] = React.useState(false)
+  React.useEffect(() => {
+    if (!dmnReady || !selectionKey) return
+    const viewer = modelerRef.current?.getActiveViewer?.()
+    const bus = viewer?.get?.('eventBus', false)
+    const selection = viewer?.get?.('selection', false)
+    const registry = viewer?.get?.('elementRegistry', false)
+    if (!bus || !selection || !registry) return
+    const remember = ({ selection: cell }: { selection?: { id?: string } }) => {
+      if (cell?.id) {
+        try { sessionStorage.setItem(selectionKey, cell.id) } catch { /* storage disabled */ }
+      }
+    }
+    bus.on('selection.changed', remember)
+    try {
+      const id = sessionStorage.getItem(selectionKey)
+      if (id && registry.get(id)) {
+        selection.select(registry.get(id))
+        containerRef.current?.querySelector('[data-element-id="' + CSS.escape(id) + '"]')?.scrollIntoView({ block: 'nearest' })
+      }
+    } catch { /* The selected cell may no longer exist. */ }
+    return () => bus.off('selection.changed', remember)
+  }, [dmnReady, selectionKey])
   React.useEffect(() => {
     const modeler = modelerRef.current
     if (!modeler || !dmnReady) return

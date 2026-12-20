@@ -1,22 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
-import { getE2ECredentials, hasE2ECredentials } from '../utils/credentials';
+import { hasE2ECredentials } from '../utils/credentials';
+import { loginForMissionControl } from '../utils/missionControlLogin';
 import { getMockProcessFixture } from '../utils/mockCamundaFixture';
 import { monitorBrowserDiagnostics } from '../utils/browserDiagnostics';
 
 const shouldSkip = !hasE2ECredentials();
 const requireMock = process.env.E2E_REQUIRE_MISSION_CONTROL_MOCK === 'true';
 const fallbackInstanceId = 'a1b2c3d4-e5f6-7890-abcd-ef1234567890';
-
-async function login(page: Page) {
-  const { email, password } = getE2ECredentials();
-  if (!email || !password) throw new Error('Missing E2E credentials');
-
-  await page.goto('/login');
-  await page.getByLabel(/email/i).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Log in', exact: true }).click();
-  await expect(page.getByRole('heading', { name: /dashboard/i })).toBeVisible();
-}
 
 async function enableInstanceCounts(page: Page) {
   await page.evaluate(() => {
@@ -75,7 +65,7 @@ test.describe('Smoke: Mission Control process instance detail', () => {
     const fixture = requireMock ? await getMockProcessFixture() : null;
     const instanceId = fixture?.primaryInstanceId || fallbackInstanceId;
     const instancePath = `/mission-control/processes/instances/${instanceId}`;
-    await login(page);
+    await loginForMissionControl(page);
     await enableInstanceCounts(page);
     await clearPersistedEngineSelection(page);
     const diagnostics = monitorBrowserDiagnostics(page);

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Pool } from 'pg';
-import { getE2EFineGrainedFixture } from '../utils/credentials';
+import { restrictFixtureRegistration } from '../utils/restricted-engine-registration';
+import { getE2EAdminCredentials, getE2EFineGrainedFixture } from '../utils/credentials';
 
 const fixture = getE2EFineGrainedFixture();
 const shouldSkip = !fixture.email || !fixture.password || !fixture.scopedEngineId || !fixture.siblingEngineId || !fixture.crossTenantEngineId;
@@ -80,8 +81,18 @@ test.describe('Smoke: fine-grained local engine access', () => {
   test.describe.configure({ mode: 'serial' });
   test.skip(shouldSkip, 'Fine-grained E2E fixture is unavailable');
 
-  test.beforeAll(() => {
+  let admin: Page | undefined;
+  let restoreRegistration: (() => Promise<void>) | undefined;
+  test.beforeAll(async ({ browser, baseURL }) => {
     expect(coveredActions).toHaveLength(4);
+    const { email, password } = getE2EAdminCredentials();
+    if (!email || !password) throw new Error('Missing disposable admin credentials');
+    admin = await browser.newPage({ baseURL, ignoreHTTPSErrors: true });
+    await loginAs(admin, email, password);
+    restoreRegistration = await restrictFixtureRegistration(admin);
+  });
+  test.afterAll(async () => {
+    try { await restoreRegistration?.(); } finally { await admin?.close(); }
   });
 
   test('limits an operator to its assigned engine and rejects direct escalation attempts', async ({ page }) => {
@@ -99,6 +110,7 @@ test.describe('Smoke: fine-grained local engine access', () => {
     await page.goto('/t/default/engines');
     await expect(page.getByRole('heading', { name: /^engines$/i })).toBeVisible();
     await expect(page.getByText(fixture.scopedEngineName!, { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add engine', exact: true })).toHaveCount(0);
 
     const inventory = await request(page, '/engines-api/engines');
     expect(inventory.status, JSON.stringify(inventory.body)).toBe(200);

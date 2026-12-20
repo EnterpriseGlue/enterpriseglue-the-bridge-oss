@@ -80,7 +80,7 @@ function instancePage(rows, params, sorting = []) {
   const fields = sorting.length ? sorting : [{ sortBy: params.get('sortBy'), sortOrder: params.get('sortOrder') }]
   return rows.sort((a, b) => {
     for (const { sortBy, sortOrder } of fields) {
-      const field = sortBy === 'instanceId' ? 'id' : sortBy
+      const field = sortBy === 'instanceId' || sortBy === 'incidentId' ? 'id' : sortBy
       if (field && a[field] !== b[field]) return (a[field] < b[field] ? -1 : 1) * (sortOrder === 'desc' ? -1 : 1)
     }
     return 0
@@ -414,7 +414,9 @@ export function createMockCamundaHandler() {
       }
 
       if (req.method === 'GET' && pathname === '/engine-rest/incident') {
-        const incidents = filterIncidents(searchParams)
+        const definition = searchParams.get('processDefinitionId')
+        const incidents = instancePage(filterIncidents(searchParams).filter(row => !definition ||
+          (row.processDefinitionId ?? runtimeInstancesById.get(row.processInstanceId)?.definitionId) === definition), searchParams)
         sendJson(
           res,
           200,

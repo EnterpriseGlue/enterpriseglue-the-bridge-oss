@@ -17,7 +17,7 @@ const permissionServiceMock = vi.hoisted(() => ({
   hasPermission: vi.fn().mockResolvedValue(false),
 }));
 const accessAuthorityDecisionMock = vi.hoisted(() => vi.fn().mockResolvedValue(null));
-const authContext = vi.hoisted(() => ({ tenantId: null as string | null }));
+const authContext = vi.hoisted(() => ({ tenantId: null as string | null, tenancyMode: 'single' }));
 
 vi.mock('@enterpriseglue/shared/middleware/auth.js', () => ({
   requireAuth: (req: any, _res: any, next: any) => {
@@ -43,6 +43,7 @@ vi.mock('@enterpriseglue/shared/config/index.js', () => ({
   shouldUseSecureCookies: () => false,
   config: {
     nodeEnv: 'test',
+    get tenancyMode() { return authContext.tenancyMode; },
     frontendUrl: 'http://localhost:5173',
   },
 }));
@@ -174,6 +175,7 @@ describe('engines management routes', () => {
     app.use(errorHandler);
     vi.clearAllMocks();
     authContext.tenantId = null;
+    authContext.tenancyMode = 'single';
     accessAuthorityDecisionMock.mockResolvedValue(null);
     permissionServiceMock.hasPermission.mockResolvedValue(true);
     (engineService.getEngineRole as any).mockResolvedValue(null);
@@ -257,7 +259,13 @@ describe('engines management routes', () => {
     expect(JSON.stringify(response.body)).not.toContain('oauthTokenUrl');
   });
 
-  it('adds existing user as engine member and logs audit', async () => {
+  it.each([
+    ['single', null, 'tenant-default'],
+    ['pooled', 'tenant-a', 'tenant-a'],
+    ['pooled', null, null],
+  ] as const)('scopes an existing user’s manual grant in %s mode with request tenant %s', async (mode, requestTenant, tenantId) => {
+    authContext.tenancyMode = mode;
+    authContext.tenantId = requestTenant;
     const userRepo = {
       createQueryBuilder: vi.fn().mockReturnValue({
         where: vi.fn().mockReturnThis(),
@@ -277,9 +285,18 @@ describe('engines management routes', () => {
       .post('/engines-api/engines/e1/members')
       .send({ email: 'target@example.com', role: 'operator' });
 
+    if (tenantId === null) {
+      expect(response.status).toBe(403);
+      expect(engineService.addEngineMember).not.toHaveBeenCalled();
+      expect(logAudit).not.toHaveBeenCalled();
+      return;
+    }
     expect(response.status).toBe(201);
     expect(response.body.invited).toBe(false);
+    expect(engineService.getEngineRole).toHaveBeenCalledWith('target-1', 'e1', tenantId);
+    expect(engineService.addEngineMember).toHaveBeenCalledWith('e1', 'target-1', 'operator', 'owner-1', undefined, tenantId);
     expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
+      tenantId,
       action: 'engine.member.added',
       resourceType: 'engine',
     }));

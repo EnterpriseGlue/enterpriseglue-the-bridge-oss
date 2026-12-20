@@ -58,6 +58,7 @@ function NewProjectModal({ open, onClose, existingProjectId, existingProjectName
     setSelectedImportEngineId,
     importableEngines,
     importableEnginesQuery,
+    hasImportAccess,
     importPreviewQuery,
     importPreviewErrorMessage,
     importPreviewDeniedReason,
@@ -183,7 +184,7 @@ function NewProjectModal({ open, onClose, existingProjectId, existingProjectName
           />
         )}
 
-        {!isExistingProject && (
+        {hasImportAccess && (
           <>
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)' }}>
               <Toggle

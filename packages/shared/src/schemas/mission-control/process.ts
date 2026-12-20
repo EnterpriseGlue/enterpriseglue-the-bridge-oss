@@ -87,6 +87,56 @@ export const ProcessInstancePageSchema = z.object({
 });
 export type ProcessInstancePage = z.infer<typeof ProcessInstancePageSchema>;
 
+export const ProcessOverviewQuerySchema = z.object({
+  engineId: z.string().min(1),
+  days: z.enum(['7', '30', '90']),
+}).strict();
+export const ProcessOverviewSchema = z.object({
+  startedAfter: z.string().datetime(),
+  startedBefore: z.string().datetime(),
+  starts: z.array(z.number().int().nonnegative()).min(6).max(9),
+  active: z.number().int().nonnegative(),
+  incidents: z.number().int().nonnegative(),
+  suspended: z.number().int().nonnegative(),
+  completed: z.number().int().nonnegative(),
+  canceled: z.number().int().nonnegative(),
+  measured: z.number().int().nonnegative().max(100),
+  averageMs: z.number().nonnegative().nullable(),
+});
+export type ProcessOverview = z.infer<typeof ProcessOverviewSchema>;
+
+export const IncidentGroupQuerySchema = z.object({
+  startedAfter: z.string().datetime().optional(),
+  startedBefore: z.string().datetime().optional(),
+  engineId: z.string().min(1),
+  process: z.string().max(255).optional(),
+  version: z.coerce.number().int().positive().optional(),
+  activity: z.string().max(255).optional(),
+  minAgeMinutes: z.coerce.number().int().nonnegative().optional(),
+  order: z.enum(['impact', 'oldest']).optional(),
+  groupId: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  firstResult: z.coerce.number().int().nonnegative().optional(),
+  maxResults: z.coerce.number().int().min(1).max(50).optional(),
+}).strict();
+export type IncidentGroupQuery = z.infer<typeof IncidentGroupQuerySchema>;
+
+const IncidentGroupSchema = z.object({
+  definitionId: z.string().min(1),
+  id: z.string(),
+  process: z.string(),
+  version: z.number().int(),
+  activity: z.string().optional(),
+  oldest: z.number().optional(),
+  affected: z.number().int().positive(),
+});
+export const IncidentGroupPageSchema = z.object({
+  items: z.array(IncidentGroupSchema),
+  total: z.number().int().nonnegative(),
+  affected: z.number().int().nonnegative(),
+  members: z.array(z.object({ id: z.string(), oldest: z.number().optional() })).optional(),
+});
+export type IncidentGroupPage = z.infer<typeof IncidentGroupPageSchema>;
+
 // Detail reads are engine-native objects as well. Keep their adapter-specific
 // fields while making the identifiers consumed by Instance Detail and its
 // authorization decisions explicit at the shared route boundary.

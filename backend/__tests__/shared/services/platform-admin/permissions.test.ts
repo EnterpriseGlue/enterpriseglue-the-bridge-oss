@@ -1477,13 +1477,16 @@ describe('permissionService', () => {
       permissions: [
         PlatformPermissions.DASHBOARD_VIEW,
         PlatformPermissions.PROJECT_CREATE,
+        PlatformPermissions.ENGINE_CREATE_OWN,
         PlatformPermissions.TENANTS_SELF_CREATE,
       ],
     });
     expect(platformUser?.permissions).not.toContain(PlatformPermissions.TENANTS_VIEW);
     expect(platformUser?.permissions).not.toContain(PlatformPermissions.TENANTS_MANAGE);
+    expect(platformUser?.permissions).not.toContain(PlatformPermissions.ENGINE_CREATE);
+    expect(platformUser?.permissions).not.toContain(PlatformPermissions.ENGINE_REGISTRATION_MANAGE);
     expect(platformUser?.description)
-      .toBe('View the dashboard, create projects, and create your first organization when managed Cloud onboarding is enabled. Engine access is granted separately for each engine.');
+      .toBe('View the dashboard, create projects and register your own engines when allowed. Access to other engines requires a grant. Managed Cloud onboarding also allows creating your first organization.');
     expect(roles.find((role) => role.id === SYSTEM_ROLE_IDS.PLATFORM_ACCESS_ADMIN)).toMatchObject({
       scope: 'platform',
       isAssignable: true,

@@ -1,11 +1,29 @@
 import { z } from 'zod';
+import { ALL_ENGINE_CONNECTIONS, createEngineConnectionPolicySchema, type EngineConnectionPolicy } from '../mission-control/engine-connection-policy.js';
 import { GatewayBaseUrlSchema, GatewayEnginePathSchema } from '../mission-control/engine-gateway.js';
 
 const PiiProviderTypeSchema = z.enum(['presidio', 'gcp_dlp', 'aws_comprehend', 'azure_pii']);
 const PiiScopeSchema = z.enum(['processDetails', 'history', 'logs', 'errors', 'audit']);
 const BrandingHexColorSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/);
-export const EngineOnboardingModeSchema = z.enum(['manual_allowed', 'external_only', 'hybrid'])
-  .describe('Controls manual engine inventory lifecycle operations. Configuration bundles and the external registration API retain their own source-owned paths.');
+export { ALL_ENGINE_CONNECTIONS, type EngineConnectionPolicy };
+export const EngineConnectionPolicySchema = createEngineConnectionPolicySchema();
+
+export function engineConnectionAllowed(policy: EngineConnectionPolicy | null | undefined, mode: string, authType: string) {
+  const { connectionModes, authTypes } = policy ?? ALL_ENGINE_CONNECTIONS;
+  return connectionModes.some(value => value === mode) && authTypes.some(value => value === authType);
+}
+
+export function needsCredentiallessSidecar(policy: EngineConnectionPolicy | null | undefined) {
+  return policy?.authTypes.length === 1 && policy.authTypes[0] === 'none';
+}
+
+export const EngineOnboardingModeSchema = z.enum(['manual_allowed', 'external_only', 'hybrid', 'self_service', 'hybrid_self_service'])
+  .describe('self_service and hybrid_self_service allow dedicated direct connections. manual_allowed and hybrid require platform:engine:create. external_only blocks manual registration. Configuration bundles and the external registration API retain their own source-owned paths.');
+
+export function allowsOwnEngineRegistration(mode: string | null | undefined, policy?: EngineConnectionPolicy | null): boolean {
+  return (mode === 'self_service' || mode === 'hybrid_self_service')
+    && (!policy || policy.connectionModes.includes('direct'));
+}
 export const ProjectEngineTargetPolicyModeSchema = z.enum(['manual_allowed', 'external_only', 'hybrid'])
   .describe('Controls manual project-to-engine deployment-target changes independently from project creation and engine access.');
 export const AccessAuthorityModeSchema = z.enum(['manual', 'transition_to_sso', 'sso_managed'])
@@ -133,6 +151,7 @@ export const PlatformSettingsSchema = z.object({
   accessGovernanceLastAppliedAt: z.number().nullable(),
   accessGovernanceDriftStatus: AccessGovernanceDriftStatusSchema.nullable(),
   governanceBehavior: PlatformGovernanceBehaviorSchema,
+  engineConnectionPolicy: EngineConnectionPolicySchema.optional(),
   credentiallessCustomerSidecarsEnabled: z.boolean(),
   defaultGatewayBaseUrl: GatewayBaseUrlSchema.nullable().optional(),
   exampleGatewayEnginePath: GatewayEnginePathSchema.nullable().optional(),
@@ -175,6 +194,7 @@ export const PublicPlatformSettingsSchema = PlatformSettingsSchema.pick({
   projectAccessAuthority: true,
   engineRuntimeAuthorizationMode: true,
   governanceBehavior: true,
+  engineConnectionPolicy: true,
   credentiallessCustomerSidecarsEnabled: true,
   defaultGatewayBaseUrl: true,
   exampleGatewayEnginePath: true,
@@ -201,6 +221,7 @@ export const UpdatePlatformSettingsRequest = z.object({
   engineAccessAuthority: AccessAuthorityModeSchema.optional(),
   projectAccessAuthority: AccessAuthorityModeSchema.optional(),
   engineRuntimeAuthorizationMode: EngineRuntimeAuthorizationModeSchema.optional(),
+  engineConnectionPolicy: EngineConnectionPolicySchema.optional(),
   credentiallessCustomerSidecarsEnabled: z.boolean().optional(),
   defaultGatewayBaseUrl: GatewayBaseUrlSchema.nullable().optional(),
   exampleGatewayEnginePath: GatewayEnginePathSchema.nullable().optional(),
