@@ -186,16 +186,19 @@ test.describe('Operaton native authorization backstop browser workflow', () => {
         );
 
         await page.goto(`/t/default/mission-control/processes?engineId=${encodeURIComponent(engine.id)}`);
-        const processCombobox = page.getByRole('combobox', { name: 'Process', exact: true });
-        await expect(processCombobox).toBeVisible({ timeout: 30_000 });
-        await processCombobox.click();
-        const processOption = page.getByRole('option', { name: 'EnterpriseGlue authorization fixture', exact: true });
+        const processPicker = page.getByRole('button', { name: 'Select process', exact: true });
+        await expect(processPicker).toBeVisible({ timeout: 30_000 });
+        await processPicker.click();
+        const processOption = page.getByRole('option', { name: /EnterpriseGlue authorization fixture/ })
+          .filter({ has: page.getByText('egprocess', { exact: true }) });
         await expect(processOption).toBeVisible({ timeout: 30_000 });
         await processOption.click();
-        await expect(processCombobox).toHaveValue('EnterpriseGlue authorization fixture');
-        const activeFilter = page.getByRole('checkbox', { name: 'Active', exact: true });
-        const incidentFilter = page.getByRole('checkbox', { name: 'Incidents', exact: true });
-        const completedFilter = page.getByRole('checkbox', { name: 'Completed', exact: true });
+        const selectedProcess = page.locator('#sidebar-process-filter');
+        await expect(selectedProcess.getByText('EnterpriseGlue authorization fixture', { exact: true })).toBeVisible();
+        await expect(selectedProcess.getByText('egprocess', { exact: true })).toBeVisible();
+        const activeFilter = page.getByRole('checkbox', { name: 'Active 0', exact: true });
+        const incidentFilter = page.getByRole('checkbox', { name: 'Incidents 0', exact: true });
+        const completedFilter = page.getByRole('checkbox', { name: 'Completed 1', exact: true });
         await page.locator('label[for="sidebar-status-active"]').click();
         await page.locator('label[for="sidebar-status-incidents"]').click();
         await page.locator('label[for="sidebar-status-completed"]').click();
