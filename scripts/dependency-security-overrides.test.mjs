@@ -355,10 +355,13 @@ test('runtime OS floors invalidate stale zlib and glibc layers and application N
   for (const relative of ['backend/Dockerfile.prod', 'frontend/Dockerfile.prod', 'infra/docker/managed-shard-bootstrap/Dockerfile']) {
     const source = await readFile(new URL(relative, root), 'utf8');
     assert.match(source, /zlib>=1\.3\.2\.1_rc20260921-r0/);
-    assert.match(source, /glibc-2\.44>=2\.44-r31/);
-    assert.match(source, /glibc-2\.44-locale-posix>=2\.44-r31/);
-    assert.match(source, /ld-linux-2\.44>=2\.44-r31/);
-    assert.match(source, /libcrypt1-2\.44>=2\.44-r31/);
+    const installs = source.replace(/\\\r?\n/g, ' ').match(/\bapk\b[^;&\n]*?\badd --no-cache [^;&\n]*/g) ?? [];
+    for (const name of ['glibc-2.44', 'glibc-2.44-locale-posix', 'ld-linux-2.44', 'libcrypt1-2.44']) {
+      assert.ok(
+        installs.some(command => command.includes(`'${name}>=2.44-r34'`)),
+        `${relative} must upgrade ${name} to the patched Wolfi revision`,
+      );
+    }
     assert.match(source, /ca-certificates-bundle>=20260909-r3/);
     assert.match(source, /libcurl-openssl4>=8\.23\.0-r0/);
     assert.ok(source.includes("'libexpat1=2.11.0-r0'"), `${relative} must invalidate the affected Expat layer`);
@@ -372,13 +375,13 @@ test('runtime OS floors invalidate stale zlib and glibc layers and application N
   assert.match(nginx, /apk add --no-cache --upgrade [^&]*'glibc-2\.44-iconv-common>=2\.44-r34'/);
   assert.ok(nginx.includes("apk --no-network info --installed 'glibc-2.44-iconv-common>=2.44-r34'"));
   const backend = await readFile(new URL('backend/Dockerfile.prod', root), 'utf8');
-  assert.match(backend, /glibc-2\.44-dev>=2\.44-r31/);
+  assert.match(backend, /glibc-2\.44-dev>=2\.44-r34/);
   assert.ok(backend.includes("apk --no-network info --installed 'nodejs-24=24.24.0-r1'"));
   assert.ok(backend.includes('apk --keys-dir "$keys" --repository /tmp/eg-node24 add'));
   assert.ok(backend.includes('test "$(node --version)" = v24.24.0'));
   assert.ok(backend.includes('c-ares>=1.34.9-r0'));
   const bootstrap = await readFile(new URL('infra/docker/managed-shard-bootstrap/Dockerfile', root), 'utf8');
-  assert.ok(bootstrap.includes('nodejs-26=26.15.0-r0'));
+  assert.ok(bootstrap.includes('nodejs-26=26.15.1-r0'));
   assert.ok(bootstrap.includes('c-ares>=1.34.9-r0'));
   assert.match(backend, /nodejs\|npm\|node-gyp\|corepack/);
 });

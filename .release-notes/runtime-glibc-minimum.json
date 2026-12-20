@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "id": "runtime-glibc-minimum",
+  "type": "security",
+  "scope": "runtime-images",
+  "breaking": false,
+  "audiences": [
+    "operators",
+    "security"
+  ],
+  "summary": "Require Wolfi glibc 2.44-r34 or later in backend, frontend and managed-shard bootstrap images.",
+  "userImpact": [
+    "Rebuilt runtime images include the patched glibc packages and use the existing deployment configuration."
+  ],
+  "upgrade": {
+    "required": true,
+    "instructions": [
+      "Use the qualified runtime image digests for this release, including the Oracle backend digest for deployments that require Oracle Native Network Encryption."
+    ]
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "The minimum package revision addresses CVE-2026-136270 and CVE-2026-146838. Standard and Oracle backends share this runtime.",
+    "The managed-shard bootstrap image uses Node.js 26.15.1-r0 to address CVE-2026-143945."
+  ],
+  "documentation": [
+    "docs/how-to/deploy-docker.md",
+    "docs/reference/oracle-network-security.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "runtime-maintainers",
+    "pages": [],
+    "reason": "The runtime package update requires the existing image upgrade procedure."
+  },
+  "knownLimitations": [],
+  "rollback": [
+    "Use a previously qualified digest with the patched glibc runtime or a qualified forward build."
+  ],
+  "validation": [
+    "Dockerfile contract tests verify the patched package floors. Protected image qualification scans the exact release digests."
+  ],
+  "packages": []
+}
