@@ -4,6 +4,60 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.48.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.47.0...v0.48.0) (2026-12-20)
+
+
+### ⚠ BREAKING CHANGES
+
+* **voyager:** Remove the saved process filter endpoints, schemas and corresponding authorization actions. Upgrade the host and frontend together. No database migration or row deletion is required.
+
+### Features
+
+* **dashboard:** open incidents on the deployed model and chart engine activity ([b52697d](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/b52697d012ada55dbb04196f9025c7ef8e55e34c))
+* **dashboard:** restore scoped engine metrics without filtering live incidents ([4a7e161](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/4a7e16189e5f5d6b84e79d79ecdeccc53ff47abe))
+* **dashboard:** resume authorized models and investigate incidents on the selected engine ([f576dc3](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/f576dc37b13ef58c51b6ab50af7c8d846e42e3cc))
+* **dashboard:** show the last activity and engine environment in aligned workspace panels ([b83707e](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/b83707e12e04b6f2806caecd722425ef04ecb235))
+* **engines:** allow users to register their own engines and admins to restrict connection options ([5e701b2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/5e701b249037b6671d8fb070c075579c553d3583))
+* **engines:** preserve access on upgrade and resume work from the dashboard ([3612aad](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/3612aada551e8ba4025b183209cb91a6636c2420))
+* **engines:** preserve registration on upgrade and tailor the dashboard to effective access ([334e3e1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/334e3e11ac80e9824f7835b39a3f2b29bfb2180e))
+* **identity:** link verified password accounts and combine SSO roles by default ([baf98f9](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/baf98f9910b62db74b2fa203968c952c68ac735d))
+* **identity:** link verified password accounts and combine SSO roles by default ([3ab19e9](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/3ab19e9b8aec16a1f8785cb350d763a6d974a156))
+* **mission-control:** manage history cleanup, jobs, batches and monitoring ([6f42269](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/6f42269a2f036a568166f3c6525a450ca4c45ba1))
+* **mission-control:** manage history cleanup, jobs, batches and monitoring ([8c26f6f](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/8c26f6f3fc952d7793da283bc2ef341be8402a95))
+* **mission-control:** rank scoped incidents and connect dashboard metrics to paged investigations ([4d85a92](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/4d85a9267068e241c3b9b3f848dd26a556da9532))
+* **voyager:** improve process and decision selection in the filter menu ([8312bdc](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/8312bdc7d4cfd5ce4227b33b8a5fc4a576cd8cd9))
+* **voyager:** improve process and decision selection in the filter menu ([89c8954](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/89c89543f655197dd238ecb0ff04700f6e0faec5))
+* **voyager:** unify process status and time filters and retire saved filters ([81cbb77](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/81cbb770e260de9285e78c2c6d58acea40e87e95))
+
+
+### Bug Fixes
+
+* **backend-host:** drain active requests and background cycles on termination ([9348ec8](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/9348ec8c30c195c933eb2d9545772a83c3d12ee2))
+* **backend-host:** drain requests and background cycles on termination ([2a624a5](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/2a624a599358a84dd81aea3d9da323c864908db6))
+* **backend-host:** keep plugin schedules visible to the tenant ownership inventory ([549ced0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/549ced05958b3f776a81fc387e6b31f067748ea5))
+* **dashboard:** guide empty workspaces with permission-aware setup cards ([3874c2e](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/3874c2e89ffab8ba67fc660ad0309554ac9f7937))
+* **dashboard:** honor the sign-in font fallback and load Medium only when used ([9bb88e6](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/9bb88e6046cad4bb2da4509f119bec49aacb5215))
+* **dashboard:** keep visited projects alongside recent files ([e037b8c](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/e037b8c75238c8626908365f1af03587b059dce5))
+* **dashboard:** open a single affected instance directly from an incident row ([a9b0d4a](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/a9b0d4a51cb5cce657aa853b42de481f3177008b))
+* **dashboard:** open incidents and metrics in the existing Processes overview ([91a5a46](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/91a5a465348f62becba2d2e620fe5e62cd522e91))
+* **dashboard:** simplify navigation and open all matches from incident totals ([b8ab84f](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/b8ab84f353f66054e91c904cd5669b25c653299f))
+* **e2e:** load compiled shared modules natively during test discovery ([0db2f8c](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/0db2f8c3f592ae0a8ad4c70a30b9e247097e3805))
+* **engines:** bind fresh settings defaults and verify upgrade and ownership boundaries ([80b3b7b](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/80b3b7bd14d7d4521bce093de3dad735f0f78374))
+* **engines:** preserve scoped manual access across Entra sign-in ([6951d87](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/6951d8722b44649bd7727da1a1369d876a54c529))
+* **frontend:** require the patched iconv package in the Nginx image ([b1300a8](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/b1300a8305cb6509c7aecafde82043cfd6400301))
+* **frontend:** upgrade and verify Wolfi iconv in the shipped image ([cb8cea7](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/cb8cea76c7e6df049c368ec7b59dae25858e63c9))
+* **mission-control:** preserve process checkbox clicks during row hover ([29a6ae1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/29a6ae123af63c71a373251ce3de874e250ce222))
+* **mission-control:** preserve process checkbox clicks during row hover ([d6ac348](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/d6ac348a4a2284c43e13ed7378450f5ac3495b1e))
+* **mission-control:** restore the original process instance header ([80f1373](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/80f1373df7e56c46cbf28b53d2ae85d2fc7d35cf))
+* **security:** patch Vite dev server for CVE-2026-140097 ([aced121](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/aced1213d44aebfa48cb9c225814cf61b138ec57))
+* **security:** patch Vite dev server for CVE-2026-140097 ([3af97d2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/3af97d2d622f7ea87f7eef9b9b0b3d3899784112))
+* **security:** require patched Wolfi glibc and bootstrap Node.js ([a68a556](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/a68a55640e15d6c1191a93bb89997707cab8aaec))
+* **security:** require patched Wolfi glibc and bootstrap Node.js ([bbbd8f5](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/bbbd8f50ae95f41a5e448039a665bcdb2d7773d7)), closes [#768](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/issues/768)
+* **voyager:** clarify runtime actions and read-only instances ([a9eda20](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/a9eda20ad9d5493608f4d67d0a33d44b9e7f6ffa))
+* **voyager:** clarify runtime actions and read-only instances ([03c1097](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/03c1097e84297ee4c7a72b5fa362b062dd645a76))
+* **voyager:** keep process instance rows on one line ([5a796a3](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/5a796a376cc8bc8d875d238f0e3576da9fb14855))
+* **voyager:** keep process instance rows on one line ([b181413](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/b1814130bea9c04cb442d1d31261ef8e13e0012a))
+
 ## [0.47.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.46.0...v0.47.0) (2026-12-17)
 
 ### Changes
