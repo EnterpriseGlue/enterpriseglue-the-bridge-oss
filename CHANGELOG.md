@@ -4,6 +4,27 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.48.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.47.0...v0.48.0) (2026-12-20)
+
+### Breaking changes
+
+- **voyager:** Show consistent process status and adaptive BPMN badges in Mission Control and remove saved process filters.
+
+### Changes
+
+- **backend-host:** Wait for active HTTP responses, pollers and plugin dispatchers during server shutdown.
+- **engines:** Fresh installations allow workspace members to register dedicated direct engines. Upgrades retain existing registration permissions. Administrators can restrict registration, connection routes and authentication methods.
+- **mission-control:** Monitor and manage process jobs, cleanup and batches on Camunda 7 and Operaton in Mission Control.
+- **runtime-images:** Require Wolfi glibc 2.44-r34 or later in backend, frontend and managed-shard bootstrap images.
+- **identity:** New single-tenant providers default to verified account linking. Providers combine existing access with mapped SSO roles by default and can use existing access only.
+- **frontend:** Update Vite to 7.3.8 to fix remote code execution in network-exposed development servers.
+- **mission-control:** Find process and decision definitions by name or key in the Voyager filter menu and read long names without truncation.
+- **voyager:** Keep Voyager process instances on one line and make long names and identifiers easier to read.
+- **mission-control:** Keep process instance checkboxes mounted when the pointer enters a row in Voyager.
+- **mission-control:** Distinguish retry, suspend, resume and cancel actions in Voyager without changing their permissions.
+
+Full upgrade, compatibility and verification details: [v0.48.0 release notes](docs/releases/v0.48.0.md).
+
 ## [0.47.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.46.0...v0.47.0) (2026-12-17)
 
 ### Changes
