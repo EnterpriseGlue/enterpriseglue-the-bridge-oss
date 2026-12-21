@@ -1,0 +1,81 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "config-bootstrap-replay",
+  "type": "fix",
+  "scope": "config-bundles",
+  "breaking": false,
+  "audiences": [
+    "operators",
+    "developers",
+    "security"
+  ],
+  "summary": "Fix backend startup failures when an upgrade changes the preview of an unchanged configuration bundle.",
+  "userImpact": [
+    "The backend keeps the existing identity provider and engine registration settings when it recognizes a previously applied bundle."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": [
+      "Keep the reviewed bundle, its expected SHA-256 and the original database receipts in place."
+    ]
+  },
+  "configuration": [
+    "Startup still validates the mounted bundle and checks secret availability. No new settings are required."
+  ],
+  "api": {
+    "compatibility": "none",
+    "changes": [
+      "API and CLI requests still require a matching preview and reject reuse of an idempotency key with a different preview."
+    ]
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": [
+      "Startup retains the original apply record and its canonical hash."
+    ]
+  },
+  "security": [
+    "Only system startup can replay a completed receipt for the same file, scope and bundle across different preview hashes. SAML signature requirements are unchanged."
+  ],
+  "documentation": [
+    "docs/how-to/deploy-authorization-config.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "EnterpriseGlue",
+    "pages": [],
+    "reason": "Restores the existing restart behavior without introducing new settings or changing the configuration format."
+  },
+  "knownLimitations": [
+    "Bundles rejected by current validation still block startup. A missing or inconsistent receipt cannot establish a successful previous startup."
+  ],
+  "rollback": [
+    "Restoring the previous backend can bring back the startup failure when preview hashes differ. Preserve the original receipts."
+  ],
+  "validation": [
+    "A local upgrade from the 0.47.0 backend image and a second restart on PostgreSQL preserved the original receipt and SAML provider, including requireSignedResponse set to false.",
+    "Regression tests reject mismatched receipts, stale previews, unavailable secrets and attempts to supply a startup file digest through the API. PostgreSQL isolation tests verify that other scopes cannot read the receipt."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.34.1",
+      "newVersion": "0.34.2",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.33.1",
+      "newVersion": "0.33.2",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.41.1",
+      "newVersion": "0.41.2",
+      "impact": "patch"
+    }
+  ]
+}

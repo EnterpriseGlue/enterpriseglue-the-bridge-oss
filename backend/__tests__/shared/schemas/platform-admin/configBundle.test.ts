@@ -598,6 +598,10 @@ describe('EnterpriseGlue configuration bundle contracts', () => {
       ciProvenance: { repository: 'EnterpriseGlue/enterpriseglue-the-bridge-oss', revision: 'a'.repeat(40), workflowRunId: '123456', workflow: 'Configuration Bundle' },
     };
     expect(ConfigBundleApplyRequestSchema.safeParse(request).success).toBe(true);
+    // File identity belongs to startup ingress, even if a client knows the file digest.
+    expect(ConfigBundleApplyRequestSchema.safeParse({
+      ...request, idempotencyKey: `bootstrap:${'f'.repeat(64)}`, bootstrapFileHash: 'f'.repeat(64),
+    }).success).toBe(false);
     expect(ConfigBundleApplyRequestSchema.safeParse({
       ...request,
       ciProvenance: { ...request.ciProvenance, revision: 'main' },

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { EngineGatewaySettings } from '@enterpriseglue/shared/infrastructure/persistence/entities/EngineGatewaySettings.js';
 import { TenantLoginPolicy } from '@enterpriseglue/shared/infrastructure/persistence/entities/TenantLoginPolicy.js';
 import { ssoConnectionService } from '@enterpriseglue/shared/services/platform-admin/SsoConnectionService.js';
@@ -1293,6 +1294,89 @@ describe('configBundleApplyService', () => {
       actorId: 'admin-1',
     })).rejects.toMatchObject({ statusCode: 409 });
     expect(dataSource.transaction).not.toHaveBeenCalled();
+  });
+
+  it('replays the original 0.47.0 SAML startup receipt after provider defaults change', async () => {
+    const { configRunRepo, providerRepo, dataSource } = setupDataSource();
+    const path = './identity-providers.json';
+    const payload = {
+      bundle: { ...bundle, imports: [path] },
+      files: { [path]: { identityProviders: [{
+        key: 'customer-saml', type: 'saml', authenticationMode: 'direct', sync: { triggers: ['login'] },
+        saml: {
+          entityId: 'enterpriseglue-ai', idpEntityId: 'https://idp.example.test',
+          callbackUrl: 'http://localhost:5173/api/auth/providers/saml/callback',
+          ssoUrl: 'https://idp.example.test/sso', nameIdAttribute: 'nameID',
+          signingCertificateRef: 'EG_SYNTHETIC_CERT', requireSignedResponse: false,
+        },
+      }] } },
+    };
+    // Frozen values from the v0.47.0 bootstrap. Do not regenerate with the current compiler.
+    const hash = 'e91d992e22e06db666025e16fc95e47adef9c9daa367b1dda29e61106de912f1';
+    const canonicalHash = '6d50a2c50f811f3b139d0844f19d797f6aa1d2881bc8c80ba9343745cb8cdc8e';
+    expect(createHash('sha256').update(JSON.stringify(payload)).digest('hex')).toBe(hash);
+    const actorId = 'system:config-bootstrap';
+    const idempotencyKey = `bootstrap:${hash}`;
+    const bootstrap = { mode: 'apply', status: 'applied', hash, message: null, reconciliation: 'completed', secretPreflight: 'passed', issueCode: null };
+    const counts = { engineSetCount: 0, runtimeResourceSetCount: 0, engineCount: 0 };
+    const receipt = {
+      canonicalHash, applyRunId: 'prior-run', created: 1, updated: 0, archived: 0, changes: [], bootstrap,
+      reconciliation: {
+        status: 'completed', ...counts,
+        identitySnapshot: { mode: 'apply', status: 'not_needed', providerCount: 0, scanned: 0, created: 0, removed: 0, failed: 0 },
+        runtimeReconciliation: { status: 'not_needed', taskId: null, ...counts },
+      },
+    };
+    await configRunRepo.insert({
+      id: receipt.applyRunId, actorId, idempotencyKey, tenantScopeKey: 'platform', tenantId: null,
+      bundleApiVersion: bundle.apiVersion, bundleKey: bundle.metadata.key, canonicalHash,
+      status: 'succeeded', resultJson: JSON.stringify(receipt),
+    });
+    const policy = {
+      credentiallessCustomerSidecarsEnabled: false, tenantReferencePrincipalType: 'system' as const,
+      tenantReferencePrincipalId: actorId, bootstrapFileHash: hash,
+    };
+    const input = {
+      ...payload, actorId, idempotencyKey, expectedTenantScope: 'platform',
+      expectedPreviewHash: configBundlePreviewService.preview(payload).canonicalHash!,
+    };
+    vi.stubEnv('EG_SYNTHETIC_CERT', 'fixture');
+    try {
+      await expect(configBundleApplyService.apply(input, policy)).resolves.toMatchObject({
+        idempotent: true, applyRunId: receipt.applyRunId, canonicalHash,
+      });
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+      expect(providerRepo.insert).not.toHaveBeenCalled();
+      expect(providerRepo.update).not.toHaveBeenCalled();
+      expect(configRunRepo.insert).toHaveBeenCalledTimes(1);
+      expect(configRunRepo.update).not.toHaveBeenCalled();
+
+      // The public API can supply a key, but it cannot attest to the mounted file.
+      await expect(configBundleApplyService.apply({ ...input, actorId: 'admin-1' })).rejects.toMatchObject({ statusCode: 409 });
+      await expect(configBundleApplyService.apply({ ...input, actorId: 'admin-1' }, policy)).rejects.toMatchObject({ statusCode: 409 });
+      await expect(configBundleApplyService.apply(input, { ...policy, tenantReferencePrincipalType: 'user' })).rejects.toMatchObject({ statusCode: 409 });
+      await expect(configBundleApplyService.apply({ ...input, expectedTenantScope: 'other' }, policy)).rejects.toMatchObject({ statusCode: 409 });
+      await expect(configBundleApplyService.apply({ ...input, expectedPreviewHash: 'stale' }, policy)).rejects.toMatchObject({ statusCode: 409 });
+      await expect(configBundleApplyService.apply(input, { ...policy, bootstrapFileHash: 'a'.repeat(64) })).rejects.toMatchObject({ statusCode: 409 });
+      vi.stubEnv('EG_SYNTHETIC_CERT', undefined);
+      await expect(configBundleApplyService.apply(input, policy)).rejects.toThrow('secret preflight failed');
+      vi.stubEnv('EG_SYNTHETIC_CERT', 'fixture');
+      const row = await configRunRepo.findOne({ where: { id: receipt.applyRunId } });
+      for (const patch of [
+        { actorId: 'admin-1' }, { bundleKey: 'other' }, { tenantId: 'other' }, { bundleApiVersion: 'other' },
+        { status: 'pending' }, { status: 'failed' },
+        { canonicalHash: 'b'.repeat(64) }, { resultJson: null }, { resultJson: '{' },
+        { resultJson: JSON.stringify({ ...receipt, reconciliation: null }) },
+        { resultJson: JSON.stringify({ ...receipt, bootstrap: undefined }) },
+        { resultJson: JSON.stringify({ ...receipt, bootstrap: { ...bootstrap, secretPreflight: 'failed' } }) },
+        { resultJson: JSON.stringify({ ...receipt, bootstrap: { ...bootstrap, reconciliation: 'pending' } }) },
+        { resultJson: JSON.stringify({ ...receipt, bootstrap: { ...bootstrap, status: 'failed' } }) },
+        { resultJson: JSON.stringify({ ...receipt, bootstrap: { ...bootstrap, hash: 'c'.repeat(64) } }) },
+      ]) {
+        configRunRepo.findOne.mockResolvedValueOnce({ ...row, ...patch });
+        await expect(configBundleApplyService.apply(input, policy), JSON.stringify(patch)).rejects.toMatchObject({ statusCode: 409 });
+      }
+    } finally { vi.unstubAllEnvs(); }
   });
 
   it('replays a completed idempotent apply and rejects the key for different bundle input', async () => {

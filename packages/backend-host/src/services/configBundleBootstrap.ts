@@ -177,6 +177,7 @@ async function runBundle(
             actorId: 'system:config-bootstrap',
           }, {
             ...settings,
+            bootstrapFileHash: hash,
             tenantReferenceResolver: options.tenantReferenceResolver || null,
             tenantReferencePrincipalType: 'system',
             tenantReferencePrincipalId: 'system:config-bootstrap',
