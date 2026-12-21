@@ -1,4 +1,5 @@
 import type { Request, RequestHandler, Response } from 'express';
+import { javaObjectView } from './java-object-view.js';
 import { Errors } from '@enterpriseglue/shared/middleware/errorHandler.js';
 import { EnginePermissions, permissionService } from '@enterpriseglue/shared/services/platform-admin/permissions.js';
 import { piiRedactionService } from '@enterpriseglue/shared/services/pii/PiiRedactionService.js';
@@ -115,12 +116,25 @@ function metadataVariableHistory(input: unknown): VariableRecord {
   return result;
 }
 
+export function prefersJavaFields(req: Request): boolean {
+  return req.method === 'GET' && req.headers.prefer === 'java-object-view=fields';
+}
+
+async function redactVisibleHistory(req: Request, entries: unknown[]) {
+  const values = prefersJavaFields(req) ? entries.map(javaObjectView()) : entries;
+  return piiRedactionService.redactPayload(req, values, 'history');
+}
+
 export async function presentRuntimeVariables(
   req: Request,
   variables: Record<string, unknown>,
   piiScope: Extract<PiiScope, 'processDetails' | 'history'> = 'processDetails',
 ): Promise<Record<string, unknown>> {
   if (await canViewVariableValues(req)) {
+    if (prefersJavaFields(req)) {
+      const view = javaObjectView();
+      variables = Object.fromEntries(Object.entries(variables).map(([name, entry]) => [name, view(entry)]));
+    }
     return piiRedactionService.redactPayload(req, variables, piiScope);
   }
   return Object.fromEntries(Object.entries(variables || {}).map(([name, value]) => [name, metadataValue(value)]));
@@ -131,7 +145,7 @@ export async function presentVariableHistory(
   entries: unknown[],
 ): Promise<unknown[]> {
   if (await canViewVariableValues(req)) {
-    return piiRedactionService.redactPayload(req, entries, 'history');
+    return redactVisibleHistory(req, entries);
   }
   return (entries || []).map(metadataVariableHistory);
 }
@@ -179,11 +193,11 @@ export async function presentHistoricVariables(
   // that exact grant even when a historic adapter omits process-definition
   // lineage on an individual row.
   if (await canViewVariableValues(req)) {
-    return piiRedactionService.redactPayload(req, entries || [], 'history');
+    return redactVisibleHistory(req, entries || []);
   }
   const access = await collectionValueAccess(req);
   const allowedEntries = (entries || []).filter((entry) => valueVisibleForHistoricEntry(entry, access));
-  const redactedAllowedEntries = await piiRedactionService.redactPayload(req, allowedEntries, 'history') as unknown[];
+  const redactedAllowedEntries = await redactVisibleHistory(req, allowedEntries) as unknown[];
   const redactedById = new Map(redactedAllowedEntries.map((entry: any) => [entry?.id, entry]));
   return (entries || []).map((entry: any) => valueVisibleForHistoricEntry(entry, access)
     ? redactedById.get(entry?.id) || metadataHistoricVariable(entry)

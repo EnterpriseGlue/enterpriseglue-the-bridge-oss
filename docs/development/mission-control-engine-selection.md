@@ -85,8 +85,9 @@ checked against their original JSON number text before it can be rounded.
 Browsers without JSON source-text reviver support must provide typed bulk
 integers as strings so they can be validated exactly. Nullable values remain
 supported. Native JSON also rejects non-finite numbers before serialization can
-turn them into null. Serialized Java `Object` payloads pass through unchanged. This internal adapter does not change the
-engine-compatible external HTTP API.
+turn them into null. The write adapter passes serialized Java `Object` payloads
+through unchanged. The engine-compatible write API stays the same.
+
 Variable maps retain supported names such as `constructor` and `toString` as
 own fields, including bulk writes and completed-history snapshots. The write
 adapter rejects `__proto__` before submitting the entire request because the API
@@ -98,11 +99,44 @@ applied to the new instance on the same engine. Unmounting invalidates local
 completion callbacks for edits, retries and modifications. Already issued
 operations still settle against their original target; their late responses
 cannot refetch data or show action notifications under a different route.
-Java `Object` values remain serialized; the client does not instantiate engine
-classes. Malformed JSON rejects with a sanitized engine-response error. Other
-engine endpoints retain their existing query parameters and response values.
-This follows the [Operaton REST variable contract](https://docs.operaton.org/docs/documentation/reference/rest/overview/variables/).
 
+### Read-only Java object fields
+
+The engine transport retains serialized Java `Object` values, including when
+the same response contains native `Json`. Malformed native JSON still produces
+a sanitized engine-response error. This follows the
+[Operaton REST variable contract](https://docs.operaton.org/docs/documentation/reference/rest/overview/variables/).
+
+Mission Control sends `Prefer: java-object-view=fields` on variable GETs for
+the process overview, instance details, execution details and history. The
+backend also supports this preference on task variable reads. The preference
+ends at the host. Without it, API clients continue receiving serialized values.
+The backend checks variable-value permissions and historic tenant scope before
+rendering any fields. It applies the configured PII policy to the resulting
+structure, then returns the existing non-cacheable variable response.
+Metadata-only readers receive neither the stream nor the preview.
+
+Only an `Object` with `valueInfo.serializationDataFormat` equal to
+`application/x-java-serialized-object` takes this path. Its `value` becomes a
+read-only JSON representation of stored fields. The host never loads consumer
+classes or invokes Java code. The result reflects the
+[Java serialization stream](https://docs.oracle.com/en/java/javase/17/docs/specs/serialization/protocol.html)
+and may differ from computed Java getter properties. Supported values include
+default-serialized records, primitives, arrays, enums, common JDK lists, sets
+and string-keyed maps. Large longs and decimal values use strings for precision.
+The UI disables editing for these binary object previews. Native `Json` and
+JSON-backed `Object` variables retain their existing write paths.
+
+Each stream is limited to 512 KiB of Base64, 32 nesting levels and 10,000
+items. Expanded results share a limit of 25,000 items and 1,048,576 UTF-16
+code units per batch. Cyclic graphs, unknown custom serialization layouts,
+invalid streams and over-limit values show `Java object preview unavailable`.
+No engine re-read or stored data conversion occurs.
+
+### Verification
+
+The PR Mission Control regression suite checks the Java fixtures, permission
+and PII boundaries, request headers and read-only UI alongside native JSON.
 The focused real-engine check requires an independently started disposable,
 loopback Operaton fixture and removes only its own deployment:
 
@@ -113,8 +147,10 @@ OPERATON_VARIABLE_FIXTURE_URL=http://127.0.0.1:18080/engine-rest \
 
 The required release-candidate Operaton browser job runs the same check against
 its existing pinned loopback fixture before browser acceptance. It exercises
-the actual frontend write adapter and shared read transport against real engine
-persistence; the host HTTP hop is stubbed, so API authorization and live tenant
+the frontend write adapter and shared read transport against real engine
+persistence. A BPMN output creates a Java list alongside native JSON. The
+browser test verifies both values on a completed instance. The transport
+fixture stubs the host HTTP hop, so API authorization and live tenant
 isolation still require their own gates. Failure blocks candidate qualification.
 
 ## Process instance table

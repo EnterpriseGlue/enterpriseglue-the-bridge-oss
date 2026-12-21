@@ -82,6 +82,14 @@ test('Mission Control engine, database, and diagram regressions remain explicit 
   const regressionCommand = packageManifest.scripts?.['test:mission-control-regressions'];
   assert.equal(typeof regressionCommand, 'string');
   for (const requiredTest of [
+    'shared/java-object-view.test.ts',
+    'shared/schemas/mission-control/variableViewOpenApi.test.ts',
+    'shared/mission_control.test.ts',
+    'shared/services/bpmn-engine-client.test.ts',
+    'process-instance-detail/api/processInstances.test.ts',
+    'process-instance-detail/components/TableComponents.test.tsx',
+    'processes-overview/api/processDefinitions.test.ts',
+    'processes-overview/components/modals/InstanceDetailsModal.test.tsx',
     'engineHealthBigintTransformer.test.ts',
     'postgres-adapter.test.ts',
     'mysql-adapter.test.ts',

@@ -612,6 +612,23 @@ describe('mission-control shared mission_control routes', () => {
     expect(getProcessInstanceVariableHistory).toHaveBeenCalledWith('engine-77', 'pi-1', 'var-1');
   });
 
+  it('opts into authorized Java fields without changing native JSON on the mounted variables route', async () => {
+    vi.mocked(getProcessInstanceVariables).mockResolvedValueOnce({
+      statuses: { type: 'Object', valueInfo: { serializationDataFormat: 'application/x-java-serialized-object' },
+        value: 'rO0ABXNyABNqYXZhLnV0aWwuQXJyYXlMaXN0eIHSHZnHYZ0DAAFJAARzaXpleHAAAAACdwQAAAACdAAGSVNTVUVEdAAGTEFQU0VEeA==' },
+      details: { type: 'Json', value: { approved: true } },
+    });
+    const response = await request(app).get('/mission-control-api/process-instances/pi-1/variables')
+      .query({ engineId: 'engine-77' }).set('Prefer', 'java-object-view=fields').expect(200);
+    expect(getProcessInstanceVariables).toHaveBeenCalledWith('engine-77', 'pi-1', true);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.body).toEqual({
+      statuses: { type: 'Object', valueInfo: { serializationDataFormat: 'application/x-java-serialized-object' },
+        value: ['ISSUED', 'LAPSED'] },
+      details: { type: 'Json', value: { approved: true } },
+    });
+  });
+
   it('serializes process variables through the shared passthrough contract', async () => {
     vi.mocked(getProcessInstanceVariables).mockResolvedValueOnce({
       approvalReason: {
@@ -634,7 +651,7 @@ describe('mission-control shared mission_control routes', () => {
         adapterDiagnostic: { retained: true },
       }),
     });
-    expect(getProcessInstanceVariables).toHaveBeenCalledWith('engine-77', 'pi-1');
+    expect(getProcessInstanceVariables).toHaveBeenCalledWith('engine-77', 'pi-1', false);
   });
 
   it('redacts process-variable history and execution-detail values without value access', async () => {

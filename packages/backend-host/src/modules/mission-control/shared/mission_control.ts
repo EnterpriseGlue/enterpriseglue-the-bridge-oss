@@ -34,7 +34,7 @@ import { requireAuth } from '@enterpriseglue/shared/middleware/auth.js'
 import { requireAction, requireRuntimeCollectionAction, requireRuntimeDefinitionAction } from '@enterpriseglue/shared/middleware/requireAction.js'
 import { piiRedactionService } from '@enterpriseglue/shared/services/pii/PiiRedactionService.js'
 import { processInstanceLookupError, withProcessInstanceLookupError } from './process-instance-lookup-error.js'
-import { presentHistoricVariables, presentRuntimeVariables, presentVariableHistory, preventVariableResponseCaching, requireVariableValueFilterAccess } from './variable-visibility.js'
+import { prefersJavaFields, presentHistoricVariables, presentRuntimeVariables, presentVariableHistory, preventVariableResponseCaching, requireVariableValueFilterAccess } from './variable-visibility.js'
 import {
   filterRuntimeItemsByProcessDefinitionKeys,
   filterRuntimeItemsByResourceKey,
@@ -298,7 +298,7 @@ r.get('/mission-control-api/process-instances/:id/variables', requireProcessInst
   try {
     const engineId = (req as any).engineId as string
     const instanceId = String(req.params.id)
-    const data = await getProcessInstanceVariables(engineId, instanceId)
+    const data = await getProcessInstanceVariables(engineId, instanceId, prefersJavaFields(req))
     preventVariableResponseCaching(res)
     res.json(VariablesSchema.parse(await presentRuntimeVariables(req, data)))
   } catch (error) {
@@ -328,11 +328,13 @@ r.get('/mission-control-api/process-instances/:id/execution-details', requirePro
     const instanceId = String(req.params.id)
     const query = req.query as z.infer<typeof executionDetailsQuerySchema>
     const data = await getProcessInstanceExecutionDetails(engineId, instanceId, query)
-    const redacted = await piiRedactionService.redactPayload(req, data, 'history')
+    // Variables have their own permission and redaction boundary below.
+    const { variables, ...details } = data
+    const redacted = await piiRedactionService.redactPayload(req, details, 'history')
     preventVariableResponseCaching(res)
     res.json(ProcessInstanceExecutionDetailsSchema.parse({
       ...redacted,
-      variables: await presentHistoricVariables(req, data.variables),
+      variables: await presentHistoricVariables(req, variables),
     }))
   } catch (error) {
     const normalized = processInstanceLookupError(error)

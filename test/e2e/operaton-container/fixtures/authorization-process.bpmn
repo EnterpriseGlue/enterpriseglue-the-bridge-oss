@@ -8,20 +8,37 @@
   targetNamespace="https://enterpriseglue.test/authorization-fixture">
   <bpmn:process id="egprocess" name="EnterpriseGlue authorization fixture" isExecutable="true" operaton:historyTimeToLive="180">
     <bpmn:startEvent id="StartEvent_1" />
+    <bpmn:manualTask id="PrepareStatuses" name="Prepare statuses">
+      <bpmn:extensionElements>
+        <operaton:inputOutput>
+          <operaton:outputParameter name="statuses">
+            <operaton:list><operaton:value>ISSUED</operaton:value><operaton:value>LAPSED</operaton:value></operaton:list>
+          </operaton:outputParameter>
+        </operaton:inputOutput>
+      </bpmn:extensionElements>
+    </bpmn:manualTask>
     <bpmn:endEvent id="EndEvent_1" />
-    <bpmn:sequenceFlow id="Flow_1" sourceRef="StartEvent_1" targetRef="EndEvent_1" />
+    <bpmn:sequenceFlow id="Flow_1" sourceRef="StartEvent_1" targetRef="PrepareStatuses" />
+    <bpmn:sequenceFlow id="Flow_2" sourceRef="PrepareStatuses" targetRef="EndEvent_1" />
   </bpmn:process>
   <bpmndi:BPMNDiagram id="BPMNDiagram_AuthorizationFixture">
     <bpmndi:BPMNPlane id="BPMNPlane_AuthorizationFixture" bpmnElement="egprocess">
       <bpmndi:BPMNShape id="StartEvent_1_di" bpmnElement="StartEvent_1">
         <dc:Bounds x="160" y="102" width="36" height="36" />
       </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="PrepareStatuses_di" bpmnElement="PrepareStatuses">
+        <dc:Bounds x="250" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="EndEvent_1_di" bpmnElement="EndEvent_1">
-        <dc:Bounds x="320" y="102" width="36" height="36" />
+        <dc:Bounds x="404" y="102" width="36" height="36" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="Flow_1_di" bpmnElement="Flow_1">
         <di:waypoint x="196" y="120" />
-        <di:waypoint x="320" y="120" />
+        <di:waypoint x="250" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_2_di" bpmnElement="Flow_2">
+        <di:waypoint x="350" y="120" />
+        <di:waypoint x="404" y="120" />
       </bpmndi:BPMNEdge>
     </bpmndi:BPMNPlane>
   </bpmndi:BPMNDiagram>

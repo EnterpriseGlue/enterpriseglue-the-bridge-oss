@@ -52,7 +52,11 @@ export function InstanceDetailsModal({
               </thead>
               <tbody>
                 {Object.entries(varsQData).map(([k, v]) => (
-                  <tr key={k}><td>{k}</td><td>{String(v.value)}</td><td>{v.type}</td></tr>
+                  <tr key={k}>
+                    <td>{k}</td>
+                    <td>{v.valueRedacted ? 'Restricted' : typeof v.value === 'object' ? JSON.stringify(v.value) : String(v.value)}</td>
+                    <td>{v.type}</td>
+                  </tr>
                 ))}
               </tbody>
             </table>

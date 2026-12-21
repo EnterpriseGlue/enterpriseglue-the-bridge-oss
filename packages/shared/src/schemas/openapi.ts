@@ -1148,7 +1148,7 @@ const processInstanceErrorResponse = (description: string, code?: string) => ({
     : AppErrorSchema } },
 });
 // These guarded reads share explicit tenant and tenant-host compatibility mounts.
-function registerProcessInstanceRead(config: Parameters<typeof registry.registerPath>[0]) {
+function registerRuntimeRead(config: Parameters<typeof registry.registerPath>[0]) {
   const query = config.request?.query as z.ZodObject<any> | undefined;
   const params = config.path.includes('{id}') ? z.object({ id: z.string().min(1) }) : z.object({});
   for (const tenantScoped of [false, true]) {
@@ -1174,7 +1174,7 @@ function registerProcessInstanceRead(config: Parameters<typeof registry.register
         },
         401: processInstanceErrorResponse('Authentication required or invalid credentials'),
         403: processInstanceErrorResponse('Tenant, engine or runtime-resource access denied', 'FORBIDDEN'),
-        404: processInstanceErrorResponse('Tenant, engine or process not found; missing process IDs return a generic message', 'NOT_FOUND'),
+        404: processInstanceErrorResponse('Tenant, engine or runtime resource not found', 'NOT_FOUND'),
         500: processInstanceErrorResponse('Internal failure; unknown lookup errors are sanitized'),
         502: processInstanceErrorResponse('Typed engine operation, transport or malformed-response failure'),
       },
@@ -1182,7 +1182,7 @@ function registerProcessInstanceRead(config: Parameters<typeof registry.register
   }
 }
 
-registerProcessInstanceRead({
+registerRuntimeRead({
   method: 'get',
   path: '/mission-control-api/process-overview',
   ...authzExtension('engine.runtime.process-instances.read', 'GET', '/mission-control-api/process-overview'),
@@ -1192,7 +1192,7 @@ registerProcessInstanceRead({
   },
 });
 
-registerProcessInstanceRead({
+registerRuntimeRead({
   method: 'get',
   path: '/mission-control-api/incident-groups',
   ...authzExtension('engine.runtime.process-instances.incidents.read', 'GET', '/mission-control-api/incident-groups'),
@@ -1203,7 +1203,7 @@ registerProcessInstanceRead({
 });
 
 // GET /mission-control-api/process-instances and its mounted tenant alias.
-registerProcessInstanceRead({
+registerRuntimeRead({
   method: 'get',
   path: '/mission-control-api/process-instances',
   ...authzExtension('engine.runtime.process-instances.read', 'GET', '/mission-control-api/process-instances'),
@@ -1214,7 +1214,7 @@ registerProcessInstanceRead({
 });
 
 // GET /mission-control-api/process-instances/{id}
-registerProcessInstanceRead({
+registerRuntimeRead({
   method: 'get',
   path: '/mission-control-api/process-instances/{id}',
   ...authzExtension('engine.runtime.process-instances.read', 'GET', '/mission-control-api/process-instances/{id}'),
@@ -1225,33 +1225,44 @@ registerProcessInstanceRead({
   },
 });
 
-// GET /mission-control-api/process-instances/{id}/variables
-registerProcessInstanceRead({
-  method: 'get',
-  path: '/mission-control-api/process-instances/{id}/variables',
-  ...authzExtension('engine.runtime.process-instances.variables.read', 'GET', '/mission-control-api/process-instances/{id}/variables'),
-  request: { params: z.object({ id: z.string() }) },
-  responses: {
-    200: { description: 'Process instance variables', content: { 'application/json': { schema: MissionControlVariablesSchema } } },
-  },
-});
+function registerVariableRead(
+  path: string, actionId: string, description: string, schema: z.ZodType,
+  query: z.ZodObject<any> = z.object({}),
+) {
+  registerRuntimeRead({
+    method: 'get', path,
+    ...authzExtension(actionId, 'GET', path),
+    request: {
+      query,
+      headers: z.object({
+        Prefer: z.string().optional().openapi({
+          example: 'java-object-view=fields',
+          description: 'Set exactly java-object-view=fields to request a read-only view of supported Java Object values. Omit for serialized values. Native JSON is unchanged.',
+        }),
+      }),
+    },
+    responses: {
+      200: {
+        description: description + '. Values require engine:variables:value:view. With the preference, Java values contain decoded fields, arrays, scalars or “Java object preview unavailable”.',
+        headers: { 'Cache-Control': { schema: { type: 'string', enum: ['no-store'] } } },
+        content: { 'application/json': { schema } },
+      },
+    },
+  });
+}
 
-registerProcessInstanceRead({
-  method: 'get',
-  path: '/mission-control-api/process-instances/{id}/variable-history',
-  ...authzExtension('engine.runtime.process-instances.variable-history.read', 'GET', '/mission-control-api/process-instances/{id}/variable-history'),
-  request: {
-    params: z.object({ id: z.string() }),
-    query: VariableHistoryQueryParams,
-  },
-  responses: {
-    200: { description: 'Variable history timeline for a process instance variable', content: { 'application/json': { schema: z.array(VariableHistoryEntrySchema) } } },
-    400: { description: 'Invalid query parameters', content: { 'application/json': { schema: InvalidQueryParametersResponseSchema } } },
-  },
-});
+registerVariableRead(
+  '/mission-control-api/process-instances/{id}/variables', 'engine.runtime.process-instances.variables.read',
+  'Process instance variables', MissionControlVariablesSchema,
+);
+registerVariableRead(
+  '/mission-control-api/process-instances/{id}/variable-history', 'engine.runtime.process-instances.variable-history.read',
+  'Variable history timeline', z.array(VariableHistoryEntrySchema),
+  VariableHistoryQueryParams.extend({ variableInstanceId: z.string().min(1) }),
+);
 
 // GET /mission-control-api/process-instances/{id}/history/activity-instances
-registerProcessInstanceRead({
+registerRuntimeRead({
   method: 'get',
   path: '/mission-control-api/process-instances/{id}/history/activity-instances',
   ...authzExtension('engine.runtime.process-instances.activity-history.read', 'GET', '/mission-control-api/process-instances/{id}/history/activity-instances'),
@@ -1261,27 +1272,18 @@ registerProcessInstanceRead({
   },
 });
 
-// GET /mission-control-api/process-instances/{id}/execution-details
-registerProcessInstanceRead({
-  method: 'get',
-  path: '/mission-control-api/process-instances/{id}/execution-details',
-  ...authzExtension('engine.runtime.process-instances.execution-details.read', 'GET', '/mission-control-api/process-instances/{id}/execution-details'),
-  request: {
-    params: z.object({ id: z.string() }),
-    query: z.object({
-      activityInstanceId: z.string(),
-      executionId: z.string().optional(),
-      taskId: z.string().optional(),
-    }),
-  },
-  responses: {
-    200: { description: 'Lazy execution details for a process instance activity', content: { 'application/json': { schema: ProcessInstanceExecutionDetailsSchema } } },
-    400: { description: 'Invalid query parameters', content: { 'application/json': { schema: InvalidQueryParametersResponseSchema } } },
-  },
-});
+registerVariableRead(
+  '/mission-control-api/process-instances/{id}/execution-details', 'engine.runtime.process-instances.execution-details.read',
+  'Lazy execution details for a process instance activity', ProcessInstanceExecutionDetailsSchema,
+  z.object({
+    activityInstanceId: z.string().min(1),
+    executionId: z.string().optional(),
+    taskId: z.string().optional(),
+  }),
+);
 
 // GET /mission-control-api/process-instances/{id}/incidents
-registerProcessInstanceRead({
+registerRuntimeRead({
   method: 'get',
   path: '/mission-control-api/process-instances/{id}/incidents',
   ...authzExtension('engine.runtime.process-instances.incidents.read', 'GET', '/mission-control-api/process-instances/{id}/incidents'),
@@ -1806,24 +1808,15 @@ for (const tenantScoped of [false, true]) {
   });
 }
 
-// GET /mission-control-api/history/variable-instances (historic variables)
-registry.registerPath({
-  method: 'get',
-  path: '/mission-control-api/history/variable-instances',
-  ...authzExtension('engine.runtime.history.variables.read', 'GET', '/mission-control-api/history/variable-instances'),
-  request: {
-    query: z.object({
-      processInstanceId: z.string().optional(),
-      variableName: z.string().optional(),
-    }).passthrough(),
-  },
-  responses: {
-    200: {
-      description: 'Historic variable instances',
-      content: { 'application/json': { schema: HistoricVariableInstanceListSchema } },
-    },
-  },
-});
+registerVariableRead(
+  '/mission-control-api/history/variable-instances', 'engine.runtime.history.variables.read',
+  'Historic variable instances', HistoricVariableInstanceListSchema,
+  z.object({
+    processInstanceId: z.string().optional(),
+    processDefinitionKey: z.string().optional(),
+    variableName: z.string().optional(),
+  }).passthrough(),
+);
 
 // -----------------------------
 // Engines API: Engines
@@ -2496,7 +2489,10 @@ registry.register('Task', TaskSchema);
 registry.registerPath({ method: 'get', path: '/mission-control-api/tasks', ...authzExtension('engine.runtime.tasks.read', 'GET', '/mission-control-api/tasks'), request: { query: TaskQueryParams.partial() }, responses: { 200: { description: 'Query tasks', content: { 'application/json': { schema: z.array(TaskSchema) } } } } });
 registry.registerPath({ method: 'get', path: '/mission-control-api/tasks/count', ...authzExtension('engine.runtime.tasks.read', 'GET', '/mission-control-api/tasks/count'), request: { query: TaskQueryParams.partial() }, responses: { 200: { description: 'Count tasks', content: { 'application/json': { schema: TaskCountResponseSchema } } } } });
 registry.registerPath({ method: 'get', path: '/mission-control-api/tasks/{id}', ...authzExtension('engine.runtime.tasks.read', 'GET', '/mission-control-api/tasks/{id}'), request: { params: z.object({ id: z.string() }) }, responses: { 200: { description: 'Get task', content: { 'application/json': { schema: TaskSchema } } }, 404: { description: 'Not found' } } });
-registry.registerPath({ method: 'get', path: '/mission-control-api/tasks/{id}/variables', ...authzExtension('engine.runtime.tasks.variables.read', 'GET', '/mission-control-api/tasks/{id}/variables'), request: { params: z.object({ id: z.string() }) }, responses: { 200: { description: 'Task variables', content: { 'application/json': { schema: MissionControlVariablesSchema } } } } });
+registerVariableRead(
+  '/mission-control-api/tasks/{id}/variables', 'engine.runtime.tasks.variables.read',
+  'Task variables', MissionControlVariablesSchema,
+);
 registry.registerPath({ method: 'put', path: '/mission-control-api/tasks/{id}/variables', ...authzExtension('engine.runtime.tasks.variables.update', 'PUT', '/mission-control-api/tasks/{id}/variables'), request: { params: z.object({ id: z.string() }), body: { content: { 'application/json': { schema: TaskVariablesRequest } } } }, responses: { 200: { description: 'Variables updated', content: { 'application/json': { schema: MissionControlVariablesSchema } } } } });
 registry.registerPath({ method: 'get', path: '/mission-control-api/tasks/{id}/form', ...authzExtension('engine.runtime.tasks.read', 'GET', '/mission-control-api/tasks/{id}/form'), request: { params: z.object({ id: z.string() }) }, responses: { 200: { description: 'Task form', content: { 'application/json': { schema: TaskFormSchema } } } } });
 registry.registerPath({ method: 'post', path: '/mission-control-api/tasks/{id}/claim', ...authzExtension('engine.runtime.tasks.assignment.update', 'POST', '/mission-control-api/tasks/{id}/claim'), request: { params: z.object({ id: z.string() }), body: { content: { 'application/json': { schema: ClaimTaskRequest } } } }, responses: { 204: { description: 'Claimed' } } });
@@ -2575,7 +2571,10 @@ registry.register('HistoricDecisionIoList', HistoricDecisionIoListSchema);
 registry.register('UserOperationLogEntry', UserOperationLogEntrySchema);
 registry.register('UserOperationLogEntryList', UserOperationLogEntryListSchema);
 registry.registerPath({ method: 'get', path: '/mission-control-api/history/tasks', ...authzExtension('engine.runtime.history.tasks.read', 'GET', '/mission-control-api/history/tasks'), request: { query: HistoricTaskQueryParams.partial() }, responses: { 200: { description: 'Historic task instances', content: { 'application/json': { schema: HistoricTaskInstanceListSchema } } } } });
-registry.registerPath({ method: 'get', path: '/mission-control-api/history/variables', ...authzExtension('engine.runtime.history.variables.read', 'GET', '/mission-control-api/history/variables'), request: { query: HistoricVariableQueryParams.partial() }, responses: { 200: { description: 'Historic variable instances', content: { 'application/json': { schema: HistoricVariableInstanceListSchema } } } } });
+registerVariableRead(
+  '/mission-control-api/history/variables', 'engine.runtime.history.variables.read',
+  'Historic variable instances', HistoricVariableInstanceListSchema, HistoricVariableQueryParams.partial(),
+);
 registry.registerPath({ method: 'get', path: '/mission-control-api/history/decisions', ...authzExtension('engine.runtime.history.decisions.read', 'GET', '/mission-control-api/history/decisions'), request: { query: HistoricDecisionQueryParams.partial() }, responses: { 200: { description: 'Historic decision instances', content: { 'application/json': { schema: HistoricDecisionInstanceListSchema } } } } });
 registry.registerPath({ method: 'get', path: '/mission-control-api/history/decisions/{id}/inputs', ...authzExtension('engine.runtime.history.decisions.inputs.read', 'GET', '/mission-control-api/history/decisions/{id}/inputs'), request: { params: z.object({ id: z.string() }) }, responses: { 200: { description: 'Inputs for a historic decision instance', content: { 'application/json': { schema: HistoricDecisionIoListSchema } } }, 404: { description: 'Not found' } } });
 registry.registerPath({ method: 'get', path: '/mission-control-api/history/decisions/{id}/outputs', ...authzExtension('engine.runtime.history.decisions.outputs.read', 'GET', '/mission-control-api/history/decisions/{id}/outputs'), request: { params: z.object({ id: z.string() }) }, responses: { 200: { description: 'Outputs for a historic decision instance', content: { 'application/json': { schema: HistoricDecisionIoListSchema } } }, 404: { description: 'Not found' } } });
@@ -4603,7 +4602,7 @@ registry.registerPath({
 // -----------------------------
 
 // GET /mission-control-api/process-definitions/{id}/activity-counts-by-state
-registerProcessInstanceRead({
+registerRuntimeRead({
   method: 'get',
   path: '/mission-control-api/process-definitions/{id}/activity-counts-by-state',
   ...authzExtension('engine.runtime.process-definitions.read', 'GET', '/mission-control-api/process-definitions/{id}/activity-counts-by-state'),
@@ -4650,7 +4649,7 @@ const RuntimeActivityInstanceTreeOpenApiSchema = z.object({
   childActivityInstances: z.array(z.object({ id: z.string().nullable().optional(), activityId: z.string().nullable().optional() }).passthrough()).nullable().optional(),
   childTransitionInstances: z.array(z.object({ id: z.string().nullable().optional(), activityId: z.string().nullable().optional() }).passthrough()).nullable().optional(),
 }).passthrough();
-registerProcessInstanceRead({
+registerRuntimeRead({
   method: 'get',
   path: '/mission-control-api/process-instances/{id}/activity-instances',
   ...authzExtension('engine.runtime.process-instances.activity-tree.read', 'GET', '/mission-control-api/process-instances/{id}/activity-instances'),
@@ -4659,7 +4658,7 @@ registerProcessInstanceRead({
 });
 
 // GET /mission-control-api/process-instances/{id}/jobs
-registerProcessInstanceRead({
+registerRuntimeRead({
   method: 'get',
   path: '/mission-control-api/process-instances/{id}/jobs',
   ...authzExtension('engine.runtime.jobs.read', 'GET', '/mission-control-api/process-instances/{id}/jobs'),
@@ -4668,7 +4667,7 @@ registerProcessInstanceRead({
 });
 
 // GET /mission-control-api/process-instances/{id}/failed-external-tasks
-registerProcessInstanceRead({
+registerRuntimeRead({
   method: 'get',
   path: '/mission-control-api/process-instances/{id}/failed-external-tasks',
   ...authzExtension('engine.runtime.external-tasks.read', 'GET', '/mission-control-api/process-instances/{id}/failed-external-tasks'),

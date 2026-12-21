@@ -248,6 +248,8 @@ export function GlobalVariablesTable({
                     {row.cells.map((cell: any) => {
                       if (cell.info.header === 'actions') {
                         const rawVar = (data as any)?.[row.id]
+                        const javaPreview = rawVar?.type === 'Object'
+                          && rawVar.valueInfo?.serializationDataFormat === 'application/x-java-serialized-object'
                         const rawValue = rawVar?.value
                         const valueToCopy = stringifyValue(rawValue)
                         const configuredHistoryTarget = historyTargetsByName?.[row.id]
@@ -277,8 +279,9 @@ export function GlobalVariablesTable({
                               {canAttemptEdit ? (
                                 <GuardedOverflowMenuItem
                                   itemText="Edit"
-                                  unavailableReason={!canEdit ? editUnavailableReason || 'Action unavailable' : null}
-                                  onClick={() => openVariableEditor?.(row.id, (data as any)?.[row.id])}
+                                  unavailableReason={!canEdit ? editUnavailableReason || 'Action unavailable'
+                                    : javaPreview ? 'Java object previews are read-only' : null}
+                                  onClick={() => { if (canEdit && !javaPreview) openVariableEditor?.(row.id, rawVar) }}
                                 />
                               ) : null}
                               <GuardedOverflowMenuItem

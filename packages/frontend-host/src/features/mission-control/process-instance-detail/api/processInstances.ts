@@ -1,3 +1,4 @@
+import { variableViewOptions } from '../../shared/api/variableView.js'
 import { validateNumericVariableValue } from '../components/variableValues.js'
 import { apiClient } from '../../../../shared/api/client.js'
 import { fetchList } from '../../../../shared/api/fetchList.js';
@@ -34,7 +35,7 @@ export async function getProcessInstance(instanceId: string, engineId?: string):
 }
 
 export async function getProcessInstanceVariables(instanceId: string, engineId?: string): Promise<Variables> {
-  return apiClient.get<Variables>(withEngineId(`/mission-control-api/process-instances/${instanceId}/variables`, engineId), undefined, { credentials: 'include' })
+  return apiClient.get<Variables>(withEngineId(`/mission-control-api/process-instances/${instanceId}/variables`, engineId), undefined, variableViewOptions)
 }
 
 export async function modifyProcessInstanceVariables(instanceId: string, body: ProcessInstanceVariablesModifyRequest): Promise<void> {
@@ -66,7 +67,7 @@ export async function retryProcessInstance(instanceId: string, body: ProcessInst
 }
 
 export async function getProcessInstanceVariableHistory(instanceId: string, variableInstanceId: string, engineId?: string): Promise<VariableHistoryEntry[]> {
-  return fetchList<VariableHistoryEntry>(withEngineId(`/mission-control-api/process-instances/${instanceId}/variable-history?variableInstanceId=${encodeURIComponent(variableInstanceId)}`, engineId), undefined, { credentials: 'include' })
+  return fetchList<VariableHistoryEntry>(withEngineId(`/mission-control-api/process-instances/${instanceId}/variable-history?variableInstanceId=${encodeURIComponent(variableInstanceId)}`, engineId), undefined, variableViewOptions)
 }
 
 export async function getProcessInstanceActivityHistory(instanceId: string, engineId?: string): Promise<ActivityInstance[]> {
@@ -91,7 +92,7 @@ export async function getProcessInstanceExecutionDetails(
   if (params.executionId) searchParams.set('executionId', params.executionId)
   if (params.taskId) searchParams.set('taskId', params.taskId)
   const basePath = `/mission-control-api/process-instances/${instanceId}/execution-details?${searchParams.toString()}`
-  return apiClient.get<ExecutionDetails>(withEngineId(basePath, engineId), undefined, { credentials: 'include' })
+  return apiClient.get<ExecutionDetails>(withEngineId(basePath, engineId), undefined, variableViewOptions)
 }
 
 export async function getProcessInstanceIncidents(instanceId: string, engineId?: string): Promise<Incident[]> {
@@ -112,7 +113,7 @@ export async function getHistoricalProcessInstance(instanceId: string, engineId?
 }
 
 export async function getHistoricalVariableInstances(instanceId: string, engineId?: string): Promise<HistoricVariableInstance[]> {
-  return fetchList<HistoricVariableInstance>(withEngineId(`/mission-control-api/history/variable-instances?processInstanceId=${encodeURIComponent(instanceId)}`, engineId), undefined, { credentials: 'include' })
+  return fetchList<HistoricVariableInstance>(withEngineId(`/mission-control-api/history/variable-instances?processInstanceId=${encodeURIComponent(instanceId)}`, engineId), undefined, variableViewOptions)
 }
 
 export async function listProcessDefinitions(engineId?: string): Promise<ProcessDefinition[]> {
