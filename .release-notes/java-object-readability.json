@@ -54,7 +54,7 @@
     "Restore the previous host images. Stored variables remain unchanged."
   ],
   "validation": [
-    "The Mission Control CI suite covers JDK streams, malformed inputs, metadata permissions, tenant scopes, PII masking and read-only rendering.",
+    "The Mission Control CI suite covers JDK streams, malformed inputs, metadata permissions, tenant scopes, PII masking, read-only rendering and generated OpenAPI coverage for tenant and compatibility routes.",
     "The Operaton qualification checks a process-created Java list alongside native JSON during runtime, task and history reads. The browser test checks the completed process."
   ],
   "packages": [
@@ -68,6 +68,12 @@
       "name": "@enterpriseglue/frontend-host",
       "previousVersion": "0.33.0",
       "newVersion": "0.33.1",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.41.0",
+      "newVersion": "0.41.1",
       "impact": "patch"
     }
   ]

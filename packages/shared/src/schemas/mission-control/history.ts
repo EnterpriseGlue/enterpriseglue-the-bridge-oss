@@ -38,6 +38,7 @@ export const HistoricVariableInstanceSchema = z.object({
   name: z.string(),
   type: z.string().optional().nullable(),
   value: z.any().optional(),
+  valueInfo: z.unknown().optional(),
   valueRedacted: z.boolean().optional(),
   processDefinitionKey: z.string().optional().nullable(),
   processDefinitionId: z.string().optional().nullable(),

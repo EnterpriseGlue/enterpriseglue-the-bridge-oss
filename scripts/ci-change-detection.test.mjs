@@ -83,6 +83,7 @@ test('Mission Control engine, database, and diagram regressions remain explicit 
   assert.equal(typeof regressionCommand, 'string');
   for (const requiredTest of [
     'shared/java-object-view.test.ts',
+    'shared/schemas/mission-control/variableViewOpenApi.test.ts',
     'shared/mission_control.test.ts',
     'shared/services/bpmn-engine-client.test.ts',
     'process-instance-detail/api/processInstances.test.ts',

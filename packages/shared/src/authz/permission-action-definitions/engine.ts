@@ -1608,6 +1608,12 @@ export const ENGINE_AUTHZ_ACTIONS = [
           resourceResolver: 'engine.byId',
           additionalChecks: ['engineId is resolved from query string by action middleware', 'variable values require engine:variables:value:view and are never sent when denied'],
         },
+        {
+          method: 'GET',
+          route: '/t/{tenantSlug}/mission-control-api/tasks/{id}/variables',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['engineId is resolved from query string by action middleware', 'variable values require engine:variables:value:view and are never sent when denied'],
+        },
       ],
     },
   {
@@ -1915,7 +1921,25 @@ export const ENGINE_AUTHZ_ACTIONS = [
         },
         {
           method: 'GET',
+          route: '/t/{tenantSlug}/mission-control-api/history/variables',
+          resourceResolver: 'engine.byId',
+          additionalChecks: [
+            'engineId is resolved from query string by action middleware',
+            'values require engine:variables:value:view; permitted values are passed through the PII redaction service',
+          ],
+        },
+        {
+          method: 'GET',
           route: '/mission-control-api/history/variable-instances',
+          resourceResolver: 'engine.byId',
+          additionalChecks: [
+            'engineId is resolved from query string by action middleware',
+            'values require engine:variables:value:view; permitted values are passed through the PII redaction service',
+          ],
+        },
+        {
+          method: 'GET',
+          route: '/t/{tenantSlug}/mission-control-api/history/variable-instances',
           resourceResolver: 'engine.byId',
           additionalChecks: [
             'engineId is resolved from query string by action middleware',
