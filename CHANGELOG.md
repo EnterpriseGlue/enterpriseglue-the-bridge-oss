@@ -6,11 +6,11 @@ This project follows [Semantic Versioning](https://semver.org/) and uses [Releas
 
 ## [0.48.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.48.0...v0.48.1) (2026-12-21)
 
+### Changes
 
-### Bug Fixes
+- **mission-control:** Restore readable Java object fields in Mission Control while preserving native JSON reads and edits.
 
-* **mission-control:** restore readable Java object variables alongside native JSON ([0f5abbb](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/0f5abbb90b78d17b2dfa8038e5dfd32a07202b93))
-* **mission-control:** restore readable Java object variables alongside native JSON ([bb7ac3e](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/bb7ac3e6e80f1b20237bbe1e0c65ba763a7a54a9))
+Full upgrade, compatibility and verification details: [v0.48.1 release notes](docs/releases/v0.48.1.md).
 
 ## [0.48.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.47.0...v0.48.0) (2026-12-20)
 
