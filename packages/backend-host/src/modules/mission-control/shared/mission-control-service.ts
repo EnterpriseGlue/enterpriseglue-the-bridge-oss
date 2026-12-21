@@ -702,13 +702,13 @@ export async function getProcessInstanceById(engineId: string, id: string) {
   return camundaGet<any>(engineId, `/process-instance/${encodeURIComponent(id)}`)
 }
 
-export async function getProcessInstanceVariables(engineId: string, id: string) {
+export async function getProcessInstanceVariables(engineId: string, id: string, includeFormat = false) {
   // This compatibility handler is mounted before the newer process-instance
   // router. Its endpoint must therefore read the same live state that the
   // variable editor updates. History is an audit trail and can legitimately
   // lag a runtime write; using it here made an accepted edit appear lost.
   const runtimeVariables = await readLiveProcessVariables(engineId, id)
-  const out: Record<string, { value: any; type: string }> = {}
+  const out: Record<string, { value: any; type: string; valueInfo?: unknown }> = Object.create(null)
   for (const [name, variable] of Object.entries(runtimeVariables || {})) {
     if (!name || variable === undefined) continue
     if (variable && typeof variable === 'object' && !Array.isArray(variable)) {
@@ -716,6 +716,9 @@ export async function getProcessInstanceVariables(engineId: string, id: string) 
       out[name] = {
         value,
         type: variable.type || (value !== null && value !== undefined ? typeof value : 'Unknown'),
+        ...(variable.valueRedacted === true ? { valueRedacted: true } : {}),
+        ...(includeFormat && variable.type === 'Object' && variable.valueInfo?.serializationDataFormat
+          ? { valueInfo: { serializationDataFormat: variable.valueInfo.serializationDataFormat } } : {}),
       }
     } else {
       out[name] = {
@@ -829,6 +832,8 @@ export async function getProcessInstanceVariableHistory(engineId: string, proces
           variableInstanceId: String(entry?.variableInstanceId || variableInstanceId),
           variableName: String(entry?.variableName || ''),
           value: entry?.value,
+          ...(entry?.valueRedacted === true ? { valueRedacted: true } : {}),
+          valueInfo: entry?.valueInfo,
           type: entry?.variableType || entry?.type || null,
           time: entry?.time || null,
           activityInstanceId: entry?.activityInstanceId || null,
@@ -860,6 +865,8 @@ export async function getProcessInstanceVariableHistory(engineId: string, proces
     variableInstanceId: String(snapshot.id),
     variableName: String(snapshot.name || ''),
     value: snapshot.value,
+    ...(snapshot.valueRedacted === true ? { valueRedacted: true } : {}),
+    valueInfo: snapshot.valueInfo,
     type: snapshot.type || null,
     time: snapshot.createTime || null,
     activityInstanceId: snapshot.activityInstanceId || null,

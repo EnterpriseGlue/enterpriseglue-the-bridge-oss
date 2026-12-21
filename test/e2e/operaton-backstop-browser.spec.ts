@@ -178,6 +178,7 @@ test.describe('Operaton native authorization backstop browser workflow', () => {
             data: {
               variables: {
                 amount: { value: 84, type: 'Integer' },
+                details: { type: 'Json', value: JSON.stringify({ approved: true }) },
                 completionNote: { value: 'completed by Operaton 2.1 browser qualification', type: 'String' },
               },
             },
@@ -212,6 +213,8 @@ test.describe('Operaton native authorization backstop browser workflow', () => {
         await expect(page).toHaveURL(new RegExp(`/mission-control/processes/instances/${started.id}(?:\\?|$)`));
         await expect(page.getByText(/Variables|Instance History/i).first()).toBeVisible({ timeout: 30_000 });
         await expect(page.getByText('completionNote', { exact: true })).toBeVisible();
+        await expect(page.getByRole('row').filter({ hasText: 'statuses' })).toContainText('["ISSUED","LAPSED"]');
+        await expect(page.getByRole('row').filter({ hasText: 'details' })).toContainText('{"approved":true}');
         await expect(page.getByText('completed by Operaton 2.1 browser qualification', { exact: true })).toBeVisible();
         await expect(page.locator('.djs-container svg[data-element-id]')).toBeVisible();
         await expect(page.locator('body')).not.toContainText(/Failed to load|Error loading XML|No diagram XML/i);

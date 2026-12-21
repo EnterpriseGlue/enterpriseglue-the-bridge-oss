@@ -1,0 +1,74 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "java-object-readability",
+  "type": "fix",
+  "scope": "mission-control",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "developers",
+    "operators",
+    "security"
+  ],
+  "summary": "Restore readable Java object fields in Mission Control while preserving native JSON reads and edits.",
+  "userImpact": [
+    "Mission Control shows supported Java objects as read-only fields in active processes and history. Native JSON variables remain editable."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": [
+      "Deploy the matching frontend and backend hosts."
+    ]
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "Mission Control requests a read-only Java object view with Prefer: java-object-view=fields. Other clients retain the serialized response."
+    ]
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": [
+      "No schema or process variable changes."
+    ]
+  },
+  "security": [
+    "Only authorized values are interpreted. A bounded reader extracts fields without loading Java classes or invoking serialization hooks. Field values pass through existing PII redaction."
+  ],
+  "documentation": [
+    "docs/development/mission-control-engine-selection.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "EnterpriseGlue",
+    "pages": [],
+    "reason": "Restores the existing process inspection workflow without requiring changes to consumer applications or engine settings."
+  },
+  "knownLimitations": [
+    "Unsupported custom serialization formats, malformed data and values beyond the display limits show an unavailable preview."
+  ],
+  "rollback": [
+    "Restore the previous host images. Stored variables remain unchanged."
+  ],
+  "validation": [
+    "The Mission Control CI suite covers JDK streams, malformed inputs, metadata permissions, tenant scopes, PII masking and read-only rendering.",
+    "The Operaton qualification checks a process-created Java list alongside native JSON during runtime, task and history reads. The browser test checks the completed process."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.34.0",
+      "newVersion": "0.34.1",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.33.0",
+      "newVersion": "0.33.1",
+      "impact": "patch"
+    }
+  ]
+}

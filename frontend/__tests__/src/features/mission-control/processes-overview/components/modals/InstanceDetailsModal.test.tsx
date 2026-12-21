@@ -17,6 +17,17 @@ vi.mock('@carbon/react', async () => {
 });
 
 describe('InstanceDetailsModal', () => {
+  it('renders object fields and hides restricted values', () => {
+    render(<InstanceDetailsModal open instanceId="inst-1" onClose={vi.fn()} histQLoading={false}
+      histQData={[]} varsQLoading={false} varsQData={{
+        request: { type: 'Object', value: { statuses: ['ISSUED'] } },
+        hidden: { type: 'Object', value: { private: true }, valueRedacted: true },
+      }} />);
+    expect(screen.getByText('{"statuses":["ISSUED"]}')).toBeInTheDocument();
+    expect(screen.getByText('Restricted')).toBeInTheDocument();
+    expect(screen.queryByText(/private/)).not.toBeInTheDocument();
+  });
+
   it('renders empty history and variables messages', () => {
     render(
       <InstanceDetailsModal

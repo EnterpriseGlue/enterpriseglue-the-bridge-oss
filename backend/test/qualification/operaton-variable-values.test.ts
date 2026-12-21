@@ -1,5 +1,6 @@
 /// <reference path="../../../packages/frontend-host/src/vite-env.d.ts" />
 import { randomUUID } from 'node:crypto';
+import { javaObjectView } from '../../../packages/backend-host/src/modules/mission-control/shared/java-object-view.js';
 import { describe, expect, it, vi } from 'vitest';
 import { camundaGetWithConnection } from '@enterpriseglue/shared/services/bpmn-engine-client.js';
 import { modifyProcessInstanceVariables } from '../../../packages/frontend-host/src/features/mission-control/process-instance-detail/api/processInstances.js';
@@ -111,7 +112,7 @@ describe('real Operaton serialized variable values', () => {
     }
   }, 60000);
 
-  it('preserves JSON and scalar values through runtime, task and completed history reads', async () => {
+  it('shows engine-created Java objects alongside native JSON through runtime, task and completed history reads', async () => {
     const baseUrl = process.env.OPERATON_VARIABLE_FIXTURE_URL;
     if (!baseUrl) throw Error('A disposable OPERATON_VARIABLE_FIXTURE_URL is required');
     const url = new URL(baseUrl);
@@ -133,7 +134,15 @@ describe('real Operaton serialized variable values', () => {
       form.set('process.bpmn', new Blob([`<?xml version="1.0" encoding="UTF-8"?>
         <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="fixture">
           <bpmn:process id="${key}" isExecutable="true" camunda:historyTimeToLive="1">
-            <bpmn:startEvent id="start"/><bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="review"/>
+            <bpmn:startEvent id="start"/><bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="prepare"/>
+            <bpmn:manualTask id="prepare">
+              <bpmn:extensionElements><camunda:inputOutput>
+                <camunda:outputParameter name="statuses"><camunda:list>
+                  <camunda:value>ISSUED</camunda:value><camunda:value>LAPSED</camunda:value>
+                </camunda:list></camunda:outputParameter>
+              </camunda:inputOutput></bpmn:extensionElements>
+            </bpmn:manualTask>
+            <bpmn:sequenceFlow id="prepared" sourceRef="prepare" targetRef="review"/>
             <bpmn:userTask id="review" name="Review typed values"/><bpmn:sequenceFlow id="f2" sourceRef="review" targetRef="end"/><bpmn:endEvent id="end"/>
           </bpmn:process>
         </bpmn:definitions>`], { type: 'application/xml' }), 'process.bpmn');
@@ -146,11 +155,20 @@ describe('real Operaton serialized variable values', () => {
         count: { type: 'Integer', value: 42 }, approved: { type: 'Boolean', value: true }, amount: { type: 'Double', value: 12.5 },
       } });
       const runtime = await camundaGetWithConnection<Record<string, unknown>>(connection, `/process-instance/${instance.id}/variables`);
+      // A BPMN output creates a real Java ArrayList without enabling binary REST writes.
+      const checkStatuses = (wire: unknown) => {
+        expect(wire).toMatchObject({ type: 'Object', value: expect.stringMatching(/^rO0AB/),
+          valueInfo: { serializationDataFormat: 'application/x-java-serialized-object' } });
+        expect(javaObjectView()(wire)).toMatchObject({ type: 'Object', value: ['ISSUED', 'LAPSED'] });
+      };
+      checkStatuses(runtime.statuses);
       expect(runtime).toMatchObject({ details: { type: 'Json', value: expected }, text: { type: 'String', value: '{plain text}' },
         count: { type: 'Integer', value: 42 }, approved: { type: 'Boolean', value: true }, amount: { type: 'Double', value: 12.5 } });
       const tasks = await json(`/task?processInstanceId=${instance.id}`);
       expect(tasks).toHaveLength(1);
-      expect(await camundaGetWithConnection(connection, `/task/${tasks[0].id}/variables`)).toMatchObject({ details: { type: 'Json', value: expected } });
+      const taskValues = await camundaGetWithConnection<Record<string, unknown>>(connection, `/task/${tasks[0].id}/variables`);
+      expect(taskValues).toMatchObject({ details: { type: 'Json', value: expected } });
+      checkStatuses(taskValues.statuses);
       const edited = { ...expected, stage: 'reviewed' };
       frontendApi.post.mockImplementation(async (path: string, body: { engineId: string; modifications: Record<string, unknown> }) => {
         expect(path).toBe(`/mission-control-api/process-instances/${instance.id}/variables`);
@@ -176,9 +194,10 @@ describe('real Operaton serialized variable values', () => {
       const activities = await camundaGetWithConnection<unknown[]>(connection, '/history/activity-instance', {
         processInstanceId: instance.id, sortBy: 'startTime', sortOrder: 'asc', firstResult: 0, maxResults: 200,
       });
-      expect(activities).toHaveLength(3);
+      expect(activities).toHaveLength(4);
       const historic = await camundaGetWithConnection<Array<{ name: string; type: string; value: unknown }>>(connection,
         '/history/variable-instance', { processInstanceId: instance.id });
+      checkStatuses(historic.find(variable => variable.name === 'statuses'));
       expect(historic.find(variable => variable.name === 'details')).toMatchObject({ type: 'Json', value: edited });
       expect(historic.find(variable => variable.name === 'added')).toMatchObject({ type: 'Json', value: modifications.added.value });
     } finally {

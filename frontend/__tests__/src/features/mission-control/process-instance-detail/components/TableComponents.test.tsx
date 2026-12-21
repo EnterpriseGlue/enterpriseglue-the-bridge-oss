@@ -31,6 +31,26 @@ vi.mock('@carbon/react', () => ({
 }));
 
 describe('TableComponents', () => {
+  it('shows Java fields read-only alongside editable native JSON', () => {
+    const openVariableEditor = vi.fn();
+    const openVariableHistory = vi.fn();
+    const details = { type: 'Json', value: { approved: true } };
+    render(<GlobalVariablesTable status="ACTIVE" openVariableEditor={openVariableEditor}
+      openVariableHistory={openVariableHistory} data={{
+        statuses: { type: 'Object', value: ['ISSUED', 'LAPSED'], valueInfo: { serializationDataFormat: 'application/x-java-serialized-object' } },
+        details,
+      }} />);
+    expect(screen.getByText('["ISSUED","LAPSED"]')).toBeInTheDocument();
+    expect(screen.getByText('{"approved":true}')).toBeInTheDocument();
+    const [previewEdit, jsonEdit] = screen.getAllByRole('button', { name: 'Edit' });
+    expect(previewEdit).toBeDisabled();
+    fireEvent.click(previewEdit);
+    fireEvent.click(jsonEdit);
+    expect(openVariableEditor).toHaveBeenCalledExactlyOnceWith('details', details);
+    fireEvent.click(screen.getAllByRole('button', { name: 'History' })[0]);
+    expect(openVariableHistory).toHaveBeenCalledWith(expect.objectContaining({ currentValue: ['ISSUED', 'LAPSED'] }));
+  });
+
   it('renders empty state for local variables', () => {
     render(<LocalVariablesTable data={[]} />);
     expect(screen.getByText('No variables.')).toBeInTheDocument();

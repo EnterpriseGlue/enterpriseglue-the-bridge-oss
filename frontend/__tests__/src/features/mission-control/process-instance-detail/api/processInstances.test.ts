@@ -4,6 +4,7 @@ import {
   getProcessInstanceVariables,
   modifyProcessInstanceVariables,
   getProcessInstanceVariableHistory,
+  getProcessInstanceExecutionDetails,
   getProcessInstanceActivityHistory,
   getProcessInstanceActivityTree,
   getProcessInstanceIncidents,
@@ -88,7 +89,7 @@ describe('processInstances API', () => {
       expect(apiClient.get).toHaveBeenCalledWith(
         '/mission-control-api/process-instances/pi1/variables',
         undefined,
-        { credentials: 'include' }
+        { credentials: 'include', headers: { Prefer: 'java-object-view=fields' } }
       );
       expect(result).toEqual(mockVariables);
     });
@@ -175,10 +176,19 @@ describe('processInstances API', () => {
       expect(apiClient.get).toHaveBeenCalledWith(
         '/mission-control-api/process-instances/pi1/variable-history?variableInstanceId=var-1&engineId=engine-1',
         undefined,
-        { credentials: 'include' }
+        { credentials: 'include', headers: { Prefer: 'java-object-view=fields' } }
       );
       expect(result).toEqual(mockHistory);
     });
+  });
+
+  it('requests readable Java values for execution-local variables', async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ variables: [] });
+    await getProcessInstanceExecutionDetails('pi1', { activityInstanceId: 'act1' }, 'engine-1');
+    expect(apiClient.get).toHaveBeenCalledWith(
+      '/mission-control-api/process-instances/pi1/execution-details?activityInstanceId=act1&engineId=engine-1',
+      undefined, { credentials: 'include', headers: { Prefer: 'java-object-view=fields' } },
+    );
   });
 
   describe('getProcessInstanceActivityHistory', () => {
@@ -338,7 +348,7 @@ describe('processInstances API', () => {
       expect(apiClient.get).toHaveBeenCalledWith(
         '/mission-control-api/history/variable-instances?processInstanceId=pi1',
         undefined,
-        { credentials: 'include' }
+        { credentials: 'include', headers: { Prefer: 'java-object-view=fields' } }
       );
       expect(result).toEqual(mockVariables);
     });

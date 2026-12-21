@@ -210,7 +210,7 @@ describe('processDefinitions api', () => {
       expect(apiClient.get).toHaveBeenCalledWith(
         '/mission-control-api/process-instances/pi-1/variables',
         undefined,
-        { credentials: 'include' }
+        { credentials: 'include', headers: { Prefer: 'java-object-view=fields' } }
       );
       expect(result).toEqual(mockVariables);
     });
