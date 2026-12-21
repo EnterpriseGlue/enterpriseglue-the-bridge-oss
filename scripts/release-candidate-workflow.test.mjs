@@ -350,11 +350,30 @@ test('charts and packages consume the signed candidate with a legacy recovery bo
   assert.match(packages, /New package publications require the signed candidate release_tag/)
 })
 
+test('the previous published upgrade gates signing and is rechecked before publication', () => {
+  const job = stage.slice(stage.indexOf('\n  qualify-application-images:\n'), stage.indexOf('\n  stage-toolchain:\n'))
+  const check = job.match(/      - name: Upgrade from the previous published release[^]*?run: node scripts\/release-upgrade\.mjs qualify/)[0]
+  assert.match(check, /id: upgrade/)
+  assert.doesNotMatch(check, /if:|continue-on-error:/)
+  assert.ok(check.includes('BACKEND_REF: ${{ needs.stage-application-images.outputs.backend_image }}@${{ needs.stage-application-images.outputs.backend_digest }}'))
+  assert.ok(job.includes('upgrade: ${{ steps.upgrade.outputs.upgrade }}'))
+  const signing = stage.slice(stage.indexOf('\n  publish-receipt:\n'), stage.indexOf('\n  finalize:\n'))
+  assert.match(signing, /needs: \[.*qualify-application-images/)
+  assert.ok(signing.includes('UPGRADE: ${{ needs.qualify-application-images.outputs.upgrade }}'))
+  assert.match(signing, /release-candidate-receipt\.mjs create[^]*?--upgrade "\$UPGRADE"[^]*?release-candidate-sign\.sh/)
+  const recheck = releasePlease.indexOf('node scripts/release-upgrade.mjs recheck "$candidate/release-candidate.json" .artifacts/release-publication/authorization.json')
+  assert.ok(recheck > releasePlease.indexOf('bash scripts/fetch-release-candidate.sh'))
+  assert.ok(recheck < releasePlease.indexOf('node scripts/release-publication-record.mjs create'))
+})
+
 test('candidate pipeline changes always re-run release readiness', () => {
   assert.match(detect, /node scripts\/ci-change-classifier\.mjs/)
   for (const changedPath of [
     '.github/workflows/release-candidate-stage.yml',
     'scripts/release-candidate-receipt.mjs',
+    'scripts/release-upgrade.mjs',
+    'scripts/release-upgrade-postgres.mjs',
+    'scripts/release-upgrade-bundle.json',
     'scripts/release-candidate-artifacts.sh',
     'scripts/fetch-release-candidate.sh',
   ]) {

@@ -314,6 +314,13 @@ jobs:
               "$subject" >/dev/null
           done
 
+      - name: Rehearse the previous published upgrade against the scratch backend
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BACKEND_REF: ${{ needs.scratch-images.outputs.backend_image }}@${{ needs.scratch-images.outputs.backend_digest }}
+        run: node scripts/release-upgrade.mjs canary
+
       - name: Run complete non-publishing package, chart, image, and receipt drill
         run: pnpm run test:release-readiness
         env:

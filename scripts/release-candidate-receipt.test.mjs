@@ -5,12 +5,26 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { createReceipt, verifyReceipt } from './release-candidate-receipt.mjs'
+import { checkPublication, publishedBaseline, qualify } from './release-upgrade.mjs'
+import { bundleSha256, postgres, rehearseUpgrade, verifyState } from './release-upgrade-postgres.mjs'
 
 const sourceRevision = '1'.repeat(40)
-const releaseTag = 'v0.20.0'
+const releaseTag = 'v0.48.2'
 const digest = `sha256:${'a'.repeat(64)}`
+const image = 'ghcr.io/enterpriseglue/enterpriseglue-the-bridge-oss-backend@sha256:'
+const previous = {
+  releaseTag: 'v0.19.9', sourceRevision: '2'.repeat(40),
+  subject: image + 'b'.repeat(64), distributionDigest: 'sha256:' + 'c'.repeat(64),
+}
+const candidate = { releaseTag, sourceRevision, subject: image + 'a'.repeat(64) }
+const authorization = { releaseTag, sourceRef: sourceRevision, previousTag: previous.releaseTag }
+const upgrade = await qualify(previous, candidate, {
+  prepare() {},
+  async rehearse(from, to) { assert.deepEqual([from, to], [previous.subject, candidate.subject]) },
+})
 const subjectArgs = {
-  backend: `ghcr.io/enterpriseglue/backend@${digest}`,
+  backend: candidate.subject,
+  upgrade: JSON.stringify(upgrade),
   frontend: `ghcr.io/enterpriseglue/frontend@${digest}`,
   managedShardBootstrap: `ghcr.io/enterpriseglue/managed-shard-bootstrap@${digest}`,
   pluginInstaller: `ghcr.io/enterpriseglue/plugin-installer@${digest}`,
@@ -64,6 +78,8 @@ test('creates and verifies an exact immutable candidate receipt', async () => {
     ...subjectArgs,
   }
   const created = await createReceipt(args)
+  assert.deepEqual(created.upgrade, upgrade)
+  checkPublication(created, authorization, previous)
   assert.equal(created.schemaVersion, 'enterpriseglue-release-candidate/v1')
   assert.equal(created.publicationPerformed, false)
   assert.equal(created.artifacts.length, 14)
@@ -117,6 +133,107 @@ test('creates and verifies an exact immutable candidate receipt', async () => {
     'source-ref': sourceRevision,
     'release-tag': releaseTag,
   }), created)
+})
+
+test('only the published stable release and its matching signed distribution qualify', async () => {
+  const release = { tag_name: previous.releaseTag, published_at: '2026-01-01T12:00:00Z', draft: false, prerelease: false }
+  const lock = {
+    schemaVersion: 'enterpriseglue-distribution-lock/v1', version: previous.releaseTag.slice(1),
+    sourceRevision: previous.sourceRevision, application: { backend: { subject: previous.subject } },
+  }
+  const api = endpoint => {
+    if (endpoint === 'releases/latest') return release
+    assert.equal(endpoint, 'commits/' + previous.releaseTag)
+    return { sha: previous.sourceRevision }
+  }
+  const distribution = async tag => {
+    assert.equal(tag, previous.releaseTag)
+    return { digest: previous.distributionDigest, lock }
+  }
+  assert.deepEqual(await publishedBaseline({ api, distribution }), previous)
+  for (const invalid of [{ draft: true }, { prerelease: true }, { tag_name: 'latest' }, { published_at: null }]) {
+    await assert.rejects(publishedBaseline({ api: () => ({ ...release, ...invalid }), distribution }))
+  }
+  await assert.rejects(publishedBaseline({ api, distribution: async () => null }), /Missing signed distribution/)
+  await assert.rejects(publishedBaseline({ api, distribution: async () => ({ lock: { ...lock, sourceRevision } }) }), /disagree/)
+  const retryApi = endpoint => ({
+    'releases/latest': { ...release, tag_name: releaseTag },
+    ['commits/' + releaseTag]: { sha: sourceRevision },
+    ['releases/tags/' + previous.releaseTag]: release,
+    ['commits/' + previous.releaseTag]: { sha: previous.sourceRevision },
+  })[endpoint]
+  assert.deepEqual(await publishedBaseline({ api: retryApi, distribution, authorization }), previous)
+  await assert.rejects(publishedBaseline({ api: retryApi, distribution, authorization: { ...authorization, sourceRef: '3'.repeat(40) } }))
+})
+
+test('the drill switches images on the original database and cleans up after a failed second start', async () => {
+  const starts = []
+  const removed = []
+  const execute = (command, args) => {
+    assert.equal(command, 'docker')
+    if (args[0] === 'run' && args.at(-1) === postgres) {
+      assert.equal(args[args.indexOf('--network') + 1], 'none')
+      return 'db'
+    }
+    if (args[0] === 'run') {
+      assert.equal(args[args.indexOf('--network') + 1], 'container:db')
+      assert.match(args[args.indexOf('--mount') + 1], /release-upgrade-bundle\.json,target=.+,readonly$/)
+      assert.ok(args.includes('EG_CONFIG_EXPECTED_SHA256=' + bundleSha256))
+      starts.push(args.at(-1))
+      return 'api' + starts.length
+    }
+    if (args[0] === 'rm') removed.push(args.at(-1))
+    if (args[0] !== 'exec') return ''
+    if (args[2] === 'pg_isready') return 'accepting connections'
+    if (args[2] === '/usr/bin/node') return JSON.stringify({
+      mode: 'apply', status: 'applied', hash: bundleSha256, secretPreflight: 'passed', reconciliation: 'completed', issueCode: null,
+    })
+    assert.equal(args[2], 'psql')
+    return JSON.stringify({ runs: starts.length === 3 ? 2 : 1, providers: 1, receipt: ['id', 'hash', 1], provider: ['id', {}, 1] })
+  }
+  await assert.rejects(rehearseUpgrade(previous.subject, candidate.subject, execute), /Expected one bundle application/)
+  assert.deepEqual(starts, [previous.subject, candidate.subject, candidate.subject])
+  assert.deepEqual(removed, ['api1', 'api2', 'api3', 'db'])
+})
+
+test('a failed upgrade or restarted backend cannot emit evidence', async () => {
+  const checks = { prepare() {}, rehearse: async () => { throw new Error('restart failed') } }
+  await assert.rejects(qualify(previous, candidate, checks), /restart failed/)
+  for (const releaseTag of ['v0.48.2', 'v0.49.0', 'v0.48.1-rc.1']) {
+    await assert.rejects(qualify({ ...previous, releaseTag }, candidate, checks), assert.AssertionError)
+  }
+  const original = { runs: 1, providers: 1, receipt: ['id', 'hash', 1], provider: ['id', {}, 1] }
+  verifyState(structuredClone(original), original)
+  for (const change of [{ runs: 2 }, { providers: 0 }, { receipt: null }, { receipt: ['other', 'hash', 1] },
+    { provider: ['id', {}, 2] }, { provider: ['id', { requireSignedResponse: true }, 1] }]) {
+    assert.throws(() => verifyState({ ...original, ...change }, original))
+  }
+})
+
+test('missing, skipped, stale or substituted upgrade evidence blocks signing and publication', async () => {
+  const { artifacts, output } = await fixture()
+  const args = { artifacts, output, 'source-ref': sourceRevision, 'release-tag': releaseTag, ...subjectArgs }
+  await assert.rejects(createReceipt({ ...args, upgrade: '' }), /Missing --upgrade/)
+  const receipt = await createReceipt(args)
+  for (const invalid of [undefined, { ...upgrade, restartReady: false }, { ...upgrade, bundleSha256: 'invalid' },
+    { ...upgrade, candidate: { ...candidate, subject: image + 'd'.repeat(64) } },
+    { ...upgrade, candidate: { ...candidate, sourceRevision: 'f'.repeat(40) } },
+    { ...upgrade, previous: { ...previous, subject: 'backend:latest' } }]) {
+    await writeFile(output, JSON.stringify({ ...receipt, upgrade: invalid }))
+    await assert.rejects(verifyReceipt({ receipt: output, artifacts }))
+    await assert.rejects(createReceipt({ ...args, upgrade: JSON.stringify(invalid) }))
+  }
+  assert.throws(() => checkPublication(receipt, { ...authorization, previousTag: 'v0.19.8' }, previous), /baseline changed/)
+  assert.throws(() => checkPublication(receipt, authorization, { ...previous, subject: image + 'e'.repeat(64) }), /release changed/)
+  const archived = { ...receipt, upgrade: { ...upgrade, bundleSha256: '0'.repeat(64) } }
+  await writeFile(output, JSON.stringify(archived))
+  assert.deepEqual(await verifyReceipt({ receipt: output, artifacts }), archived)
+  assert.throws(() => checkPublication(archived, authorization, previous), /mismatched upgrade/)
+  const legacy = { ...receipt, releaseTag: 'v0.48.1' }
+  delete legacy.upgrade
+  await writeFile(output, JSON.stringify(legacy))
+  assert.deepEqual(await verifyReceipt({ receipt: output, artifacts }), legacy)
+  assert.throws(() => checkPublication(legacy, authorization, previous), /Missing previous-release/)
 })
 
 test('rejects changed candidate bytes', async () => {

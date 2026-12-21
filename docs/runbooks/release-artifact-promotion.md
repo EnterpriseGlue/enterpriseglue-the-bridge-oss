@@ -38,7 +38,8 @@ to create another patch version.
    matching canonical schema fingerprints, and passing service behavior.
    Exposed-backend, authentication, vulnerability, package, chart, and
    plugin-toolchain checks run against the staged payload as well. The exact
-   PostgreSQL candidate images also run the Mission Control mock-engine browser
+   backend must pass the [previous release upgrade](#previous-release-upgrade).
+   The PostgreSQL candidate images run the Mission Control mock-engine browser
    journey, including process overview, detail, BPMN, variables, execution
    markers, API responses, and strict console diagnostics.
 5. A pinned supported Operaton image qualifies engine version and health,
@@ -124,6 +125,41 @@ in the dedicated canary repositories. It creates a deliberate partial alias
 update, requires the mismatch to be visible, restores the baseline digest
 pair, and verifies unavailable candidate/registry inputs fail closed. It never
 writes an application release tag or production `latest` alias.
+
+## Previous release upgrade
+
+Every release candidate must upgrade the latest published stable GitHub
+release on PostgreSQL. The qualification job resolves its versioned distribution
+in GHCR, verifies the publisher signature and lock bytes, and matches the Git
+tag to the source revision. It pulls both backends by digest and checks their
+revision and version labels. A draft, a prerelease, an unsigned distribution,
+or an unavailable baseline blocks qualification.
+
+The job starts the previous backend with a synthetic SAML bundle and an
+isolated PostgreSQL database. It then replaces the backend with the candidate
+and starts the candidate a second time. All three starts use the same database,
+read-only file, expected SHA-256 and generated secrets. Each must reach
+`/ready` with successful secret checks and completed reconciliation. The
+original apply receipt, canonical hash, provider configuration and provider
+timestamp must survive both starts. The fixture explicitly sets
+`requireSignedResponse` to `false` and omits `allowVerifiedEmailLinking`
+to expose changes in defaults. The drill exercises startup and persistence.
+Protocol sign-in and the five-database matrix have separate checks.
+
+Inspect `upgrade` in the signed candidate receipt for the two image identities,
+previous distribution digest, PostgreSQL image, fixture hash and results.
+Before tag creation the publisher resolves the signed baseline again and
+compares it with the approved previous tag and the receipt. If the baseline
+advanced, qualify a new candidate against it. If startup failed, identify the
+failing stage in the qualification log and reproduce it with
+`scripts/release-upgrade-bundle.json`. Preserve the original receipts and
+fix the compatibility issue before retrying.
+
+The non-publishing release canary runs the same upgrade and restart with its
+scratch backend. A successful canary is required before enabling changes to
+this gate. Only the exact release candidate can produce publication evidence.
+Reconciliation can still read signed receipts from before 0.48.2 that lack
+the upgrade field. New signing and publication always require the check.
 
 ## Checking the application release
 

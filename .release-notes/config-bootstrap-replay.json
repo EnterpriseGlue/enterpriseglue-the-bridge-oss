@@ -40,7 +40,8 @@
     "Only system startup can replay a completed receipt for the same file, scope and bundle across different preview hashes. SAML signature requirements are unchanged."
   ],
   "documentation": [
-    "docs/how-to/deploy-authorization-config.md"
+    "docs/how-to/deploy-authorization-config.md",
+    "docs/runbooks/release-artifact-promotion.md"
   ],
   "customerDocumentation": {
     "impact": "none",
@@ -55,6 +56,7 @@
     "Restoring the previous backend can bring back the startup failure when preview hashes differ. Preserve the original receipts."
   ],
   "validation": [
+    "Release qualification now upgrades the previous published backend on PostgreSQL and restarts the candidate with the same configuration. Publication requires signed evidence that both starts preserved the original receipt and provider.",
     "A local upgrade from the 0.47.0 backend image and a second restart on PostgreSQL preserved the original receipt and SAML provider, including requireSignedResponse set to false.",
     "Regression tests reject mismatched receipts, stale previews, unavailable secrets and attempts to supply a startup file digest through the API. PostgreSQL isolation tests verify that other scopes cannot read the receipt."
   ],
