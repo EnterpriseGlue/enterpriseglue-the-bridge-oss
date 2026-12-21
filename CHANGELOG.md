@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.48.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.48.0...v0.48.1) (2026-12-21)
+
+### Changes
+
+- **mission-control:** Restore readable Java object fields in Mission Control while preserving native JSON reads and edits.
+
+Full upgrade, compatibility and verification details: [v0.48.1 release notes](docs/releases/v0.48.1.md).
+
 ## [0.48.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.47.0...v0.48.0) (2026-12-20)
 
 ### Breaking changes
