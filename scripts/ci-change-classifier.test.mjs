@@ -654,6 +654,7 @@ test('Oracle native encryption selects its required acceptance without broad unk
     'scripts/run-ci-playwright.sh', 'scripts/check-rehearsal-chromium.sh',
     'scripts/run-local-oidc-rehearsal-test.sh', 'scripts/run-local-saml-rehearsal-test.sh',
     'scripts/run-local-ldap-rehearsal-test.sh',
+    'scripts/oracle-image-upload.py', 'scripts/test-oracle-image-upload.py',
     'test/e2e/playwright.config.ts', '.github/workflows/oracle-image-release.yml']) {
     const result = classifyChangedFiles([path]);
     assert.equal(result.run_oracle_nne, true, path);

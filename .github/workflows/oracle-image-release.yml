@@ -122,6 +122,22 @@ jobs:
         with:
           ref: ${{ needs.validate.outputs.source_ref }}
           persist-credentials: false
+      - name: Check out the protected upload helpers
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: publisher-control
+          sparse-checkout: |
+            /scripts/oracle-image-upload.py
+            /scripts/release-publication-registry.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Verify the released source and the protected publisher separately
+        env:
+          SOURCE_REF: ${{ needs.validate.outputs.source_ref }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_REF"
+          test "$(git -C publisher-control rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           pattern: oracle-nne-acceptance-*-${{ needs.validate.outputs.qualification_run_id || github.run_id }}
@@ -147,16 +163,18 @@ jobs:
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/enterpriseglue-the-bridge-oss-backend-oracle"
           # Recovery is limited to an absent stable image tag. Unknown registry
           # state or an existing immutable version must not authorize an overwrite.
-          registry_error=$(mktemp)
-          if oras resolve "$image:$RELEASE_TAG" > /dev/null 2> "$registry_error"; then
-            echo 'The stable Oracle image tag already exists; inspect its signed publication before recovery.' >&2
-            exit 1
-          elif ! grep -Eqi 'manifest unknown|MANIFEST_UNKNOWN|404 Not Found|NAME_UNKNOWN' "$registry_error" &&
-               ! grep -Fxq "Error response from registry: failed to resolve digest: $image:$RELEASE_TAG: not found" "$registry_error"; then
-            cat "$registry_error" >&2
-            exit 1
-          fi
-          rm -f "$registry_error"
+          require_absent_tag() {
+            registry_error=$(mktemp)
+            if oras resolve "$image:$RELEASE_TAG" > /dev/null 2> "$registry_error"; then
+              echo 'The stable Oracle image tag already exists; inspect its signed publication before recovery.' >&2
+              exit 1
+            elif ! grep -Fxq "Error response from registry: failed to resolve digest: $image:$RELEASE_TAG: not found" "$registry_error"; then
+              cat "$registry_error" >&2
+              exit 1
+            fi
+            rm -f "$registry_error"
+          }
+          require_absent_tag
           refs=()
           for arch in amd64 arm64; do
             directory="qualification/oracle-nne-acceptance-${arch}-${QUALIFICATION_RUN_ID}/oracle-nne-sso"
@@ -168,22 +186,28 @@ jobs:
             id="$(jq -r .Id "$directory/qualified-image.json")"
             test "$(docker image inspect "$id" --format '{{.Id}}')" = "$id"
             scripts/scan-oracle-image.sh "$id" "oracle-${arch}-security"
-            ref="$image:${RELEASE_TAG}-${arch}-${GITHUB_RUN_ID}"
-            docker tag "$id" "$ref"
-            refs+=("$ref")
-          done
-          for ref in "${refs[@]}"; do
-            docker push "$ref"
-            cosign sign --yes --registry-referrers-mode=oci-1-1 "$ref"
           done
           for arch in amd64 arm64; do
-            ref="$image:${RELEASE_TAG}-${arch}-${GITHUB_RUN_ID}"
-            digest="$(oras resolve "$ref")"
+            directory="qualification/oracle-nne-acceptance-$arch-$QUALIFICATION_RUN_ID/oracle-nne-sso"
+            id="$(jq -er .Id "oracle-$arch-security/image.json")"
+            test "$id" = "$(jq -er .Id "$directory/qualified-image.json")"
+            target="$image:$RELEASE_TAG-$arch-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            ref="$(python3 publisher-control/scripts/oracle-image-upload.py \
+              "$directory/qualified-backend-image.tar.gz" "$id" "$arch" "$target")"
+            test "$ref" = "$image@$(oras resolve "$target")"
+            refs+=("$ref")
+            cosign sign --yes --registry-referrers-mode=oci-1-1 "$ref"
             cosign attest --yes --type cyclonedx \
-              --predicate "oracle-${arch}-security/sbom.cdx.json" "$image@$digest"
+              --predicate "oracle-${arch}-security/sbom.cdx.json" "$ref"
           done
-          docker buildx imagetools create -t "$image:$RELEASE_TAG" "${refs[@]}"
-          digest="$(oras resolve "$image:$RELEASE_TAG")"
+          index="$RUNNER_TEMP/oracle-index.json"
+          docker buildx imagetools create --dry-run "${refs[@]}" > "$index"
+          jq -e --arg amd64 "${refs[0]#*@}" --arg arm64 "${refs[1]#*@}" '
+            (.manifests | map([.platform.os, .platform.architecture, .digest]) | sort)
+              == [["linux","amd64",$amd64],["linux","arm64",$arm64]]' "$index"
+          require_absent_tag
+          oras manifest push --descriptor "$image:$RELEASE_TAG" "$index"
+          digest="$(node publisher-control/scripts/release-publication-registry.mjs confirm "$image:$RELEASE_TAG" "$index")"
           cosign sign --yes --registry-referrers-mode=oci-1-1 "$image@$digest"
           printf '%s\n' "$image@$digest" > oracle-image-digest.txt
           jq -n --arg image "$image" --arg digest "$digest" --arg source "$SOURCE_REF" \

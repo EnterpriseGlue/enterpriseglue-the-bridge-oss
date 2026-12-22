@@ -40,7 +40,7 @@ jobs:
     name: Verify Oracle publisher controls without publication
     needs: [resolve-canary-source, scratch-images]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     permissions:
       contents: read
       packages: write
@@ -59,6 +59,40 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: oras-project/setup-oras@1d808f7d7f6995cc68b7bf507bfe5c5446e1dc9d
+      - uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e
+      - name: Verify Oracle layer publication on both scratch architectures
+        env:
+          BACKEND: ${{ needs.scratch-images.outputs.backend_image }}
+          DIGEST: ${{ needs.scratch-images.outputs.backend_digest }}
+        run: |
+          set -euo pipefail
+          test "$BACKEND" = ghcr.io/enterpriseglue/enterpriseglue-release-canary-backend
+          refs=()
+          oras manifest fetch "$BACKEND@$DIGEST" > "$RUNNER_TEMP/index.json"
+          for arch in amd64 arm64; do
+            digest="$(jq -er --arg a "$arch" '[.manifests[] | select(.platform.os=="linux" and .platform.architecture==$a)] |
+              if length==1 then .[0].digest else error("Expected one scratch manifest") end' "$RUNNER_TEMP/index.json")"
+            image="$BACKEND@$digest"
+            id="$(oras manifest fetch "$image" | jq -er .config.digest)"
+            docker pull --platform "linux/$arch" "$image"
+            local_id="$(docker image inspect "$image" --format '{{.Id}}')"
+            docker image save "$local_id" | gzip > "$RUNNER_TEMP/oracle-scratch.tar.gz"
+            target="$BACKEND:oracle-upload-$arch-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            ref="$(python3 scripts/oracle-image-upload.py "$RUNNER_TEMP/oracle-scratch.tar.gz" "$id" "$arch" "$target")"
+            test "$ref" = "$BACKEND@$(oras resolve "$target")"
+            oras manifest fetch "$ref" | jq -e --arg id "$id" '.config.digest==$id'
+            docker pull --platform "linux/$arch" "$ref"
+            refs+=("$ref")
+          done
+          index="$RUNNER_TEMP/oracle-scratch-index.json"
+          docker buildx imagetools create --dry-run "${refs[@]}" > "$index"
+          target="$BACKEND:oracle-upload-index-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          oras manifest push --descriptor "$target" "$index"
+          digest="$(node scripts/release-publication-registry.mjs confirm "$target" "$index")"
+          oras manifest fetch "$BACKEND@$digest" | jq -e --arg amd64 "${refs[0]#*@}" --arg arm64 "${refs[1]#*@}" '
+            (.manifests | map([.platform.os, .platform.architecture, .digest]) | sort)
+              == [["linux","amd64",$amd64],["linux","arm64",$arm64]]'
       - run: node --test scripts/oracle-native-encryption-contract.test.mjs
         env:
           ORACLE_COSIGN_MODE_CANARY: 'true'

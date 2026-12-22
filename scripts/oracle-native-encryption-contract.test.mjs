@@ -154,6 +154,10 @@ test('default and Oracle production image flavors share the compiled application
 });
 
 
+test('Oracle uploader verifies archive identity and tolerates only confirmed missing blobs', () => {
+  execFileSync('python3', ['-B', 'scripts/test-oracle-image-upload.py'], { stdio: 'pipe' });
+});
+
 test('Oracle publication requires a released SHA and retained security-qualified bytes', () => {
   const publish = readFileSync('.github/workflows/oracle-image-release.yml', 'utf8');
   assert.match(publish, /workflow_dispatch:/);
@@ -162,7 +166,14 @@ test('Oracle publication requires a released SHA and retained security-qualified
   assert.match(publish, /ref: \$\{\{ needs.validate.outputs.source_ref \}\}/);
   assert.doesNotMatch(publish, /ref: \$\{\{ inputs.source_ref \}\}/);
   assert.match(publish, /gzip -dc "\$directory\/qualified-backend-image.tar.gz" \| docker load/);
-  assert.ok(publish.indexOf('scripts/scan-oracle-image.sh') < publish.indexOf('docker push'));
+  assert.match(publish, /ref: \$\{\{ github.sha \}\}\s+path: publisher-control/);
+  assert.match(publish, /scripts\/scan-oracle-image.sh[\s\S]*python3 publisher-control\/scripts\/oracle-image-upload.py/);
+  assert.doesNotMatch(publish, /docker push/);
+  assert.match(publish, /test "\$ref" = "\$image@\$\(oras resolve "\$target"\)"\s+refs\+=\("\$ref"\)/);
+  assert.match(publish, /docker buildx imagetools create --dry-run "\$\{refs\[@\]\}"[\s\S]+require_absent_tag\s+oras manifest push --descriptor/);
+  assert.match(publish, /publisher-control\/scripts\/release-publication-registry\.mjs confirm "\$image:\$RELEASE_TAG" "\$index"/);
+  const canary = readFileSync('.github/workflows/release-canary.yml', 'utf8');
+  assert.match(canary, /for arch in amd64 arm64; do[\s\S]+python3 scripts\/oracle-image-upload.py[\s\S]+docker pull --platform "linux\/\$arch" "\$ref"/);
   assert.match(publish, /--type cyclonedx/);
   assert.match(publish, /actions\/attest-build-provenance@/);
   const receipt = publish.slice(publish.indexOf('      - name: Sign and verify the publication receipt'), publish.indexOf('      - uses: actions/upload-artifact@'));
@@ -343,7 +354,7 @@ test('Oracle stable-tag preflight rejects existing tags and unknown registry sta
   const step = workflow.slice(workflow.indexOf('      - name: Scan and publish'), workflow.indexOf('      - uses: actions/attest'));
   const shell = step.slice(step.indexOf('        run: |\n') + '        run: |\n'.length)
     .split('\n').map(line => line.slice(10)).join('\n');
-  const preflight = shell.slice(shell.indexOf('registry_error=$(mktemp)'), shell.indexOf('refs=()'));
+  const preflight = shell.slice(shell.indexOf('require_absent_tag()'), shell.indexOf('refs=()'));
   const fixture = `set -euo pipefail\nimage=ghcr.io/enterpriseglue/enterpriseglue-the-bridge-oss-backend-oracle\ntrap 'rm -f "$registry_error"' EXIT\noras() { if [[ "$REGISTRY_CASE" == existing ]]; then echo sha256:fixture; return 0; fi; if [[ "$REGISTRY_CASE" == missing ]]; then echo 'Error response from registry: failed to resolve digest: ghcr.io/enterpriseglue/enterpriseglue-the-bridge-oss-backend-oracle:v0.31.0: not found' >&2; else echo 'registry authentication or transport failed' >&2; fi; return 1; }\n${preflight}`;
   for (const registryCase of ['existing', 'unknown', 'missing']) {
     const execute = () => execFileSync('bash', ['-c', fixture], { env: { ...process.env, GITHUB_REPOSITORY_OWNER: 'EnterpriseGlue', RELEASE_TAG: 'v0.31.0', REGISTRY_CASE: registryCase }, stdio: 'pipe' });
@@ -397,7 +408,7 @@ if (process.env.ORACLE_COSIGN_SCRATCH_SUBJECT) {
     try {
       execFileSync('bash', ['-c', `set -euo pipefail\n${command.replace('"oracle-${arch}-security/sbom.cdx.json"', '"$CANARY_PREDICATE"')}`], {
         env: { ...process.env, COSIGN_EXPERIMENTAL: '1', CANARY_PREDICATE: predicate,
-          image: subject.split('@')[0], digest: subject.split('@')[1], arch: 'amd64' },
+          image: subject.split('@')[0], digest: subject.split('@')[1], ref: subject, arch: 'amd64' },
         stdio: 'pipe', timeout: 180000,
       });
       const verified = execFileSync('cosign', ['verify-attestation', '--type', 'cyclonedx',
