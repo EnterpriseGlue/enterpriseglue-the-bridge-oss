@@ -19,7 +19,10 @@ concurrency:
 
 jobs:
   enable-automerge:
-    if: github.event.pull_request.state == 'open'
+    if: >-
+      github.event.pull_request.state == 'open' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.id == github.event.repository.id
     runs-on: ubuntu-latest
     steps:
       - name: Check auto-merge label
@@ -28,7 +31,13 @@ jobs:
         with:
           script: |
             const pull = context.payload.pull_request;
-            const labels = (context.payload.pull_request.labels || []).map(label => label.name);
+            if (pull.state !== 'open' || pull.draft || !pull.head?.repo?.id ||
+                pull.head.repo.id !== context.payload.repository.id) {
+              core.notice('Automatic merging requires an open, ready pull request from this repository.');
+              core.setOutput('should_enable', 'false');
+              return;
+            }
+            const labels = (pull.labels || []).map(label => label.name);
             if (String(pull.head?.ref || '').startsWith('release-please--branches--') ||
                 labels.some(label => ['autorelease: pending', 'autorelease: triggered'].includes(label))) {
               core.setOutput('should_enable', 'false');
@@ -36,7 +45,7 @@ jobs:
               return;
             }
             const hasLabel = labels.includes('auto-merge');
-            const author = context.payload.pull_request.user?.login;
+            const author = pull.user?.login;
             const allowedAuthors = new Set(['haryselman', 'dependabot[bot]']);
             const isAllowedAuthor = author && allowedAuthors.has(author);
             core.setOutput('should_enable', hasLabel && isAllowedAuthor ? 'true' : 'false');

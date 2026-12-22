@@ -18,7 +18,10 @@ concurrency:
 
 jobs:
   enable-automerge:
-    if: github.event.pull_request.state == 'open'
+    if: >-
+      github.event.pull_request.state == 'open' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.id == github.event.repository.id
     uses: ./.github/workflows/release-autopilot-reusable.yml
     with:
       ai_autopilot_enabled: ${{ vars.AI_AUTOPILOT_ENABLED || 'false' }}

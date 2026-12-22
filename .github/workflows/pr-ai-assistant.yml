@@ -9,7 +9,6 @@ on:
       - ready_for_review
 
 permissions:
-  contents: read
   pull-requests: write
   issues: write
 
@@ -26,7 +25,8 @@ jobs:
         id: suggest
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          # Forks get deterministic suggestions without using a paid API key.
+          OPENAI_API_KEY: ${{ github.event.pull_request.head.repo.id == github.event.repository.id && secrets.OPENAI_API_KEY || '' }}
           OPENAI_MODEL: ${{ vars.OPENAI_MODEL || 'gpt-4o-mini' }}
         with:
           script: |
@@ -236,7 +236,7 @@ jobs:
             const scopeInsight = analyzeChangeScope(changedPaths);
 
             if (!process.env.OPENAI_API_KEY) {
-              core.notice('OPENAI_API_KEY is not configured. Using deterministic fallback suggestions.');
+              core.notice('Using deterministic suggestions without an API key.');
               const fallback = deterministicFallback(pr.title, pr.body || '', changedPaths);
               core.setOutput('status', 'fallback');
               core.setOutput('suggested_title', fallback.title);
@@ -295,8 +295,7 @@ jobs:
               });
 
               if (!response.ok) {
-                const err = await response.text();
-                throw new Error(`OpenAI API error ${response.status}: ${err}`);
+                throw new Error(`OpenAI API error ${response.status}`);
               }
 
               const payload = await response.json();
@@ -526,7 +525,7 @@ jobs:
             const shouldApplyTitle = autofixEnabled || hasApplyLabel;
             const allowForkAutofix = String(process.env.AUTOFIX_ALLOW_FORKS || 'false').toLowerCase() === 'true';
 
-            const isFork = Boolean(freshPR.head?.repo?.fork);
+            const isFork = freshPR.head?.repo?.id !== context.payload.repository.id;
             const trustedAssociations = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
             const authorAssociation = String(freshPR.author_association || '').toUpperCase();
 

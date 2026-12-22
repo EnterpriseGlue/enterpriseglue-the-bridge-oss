@@ -10,7 +10,6 @@ on:
       - ready_for_review
 
 permissions:
-  contents: read
   pull-requests: write
   issues: write
 
@@ -26,7 +25,8 @@ jobs:
       - name: Ensure baseline release label exists
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
-          github-token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          # Forks only need the job's PR and issue permissions.
+          github-token: ${{ github.event.pull_request.head.repo.id == github.event.repository.id && secrets.RELEASE_PLEASE_TOKEN || github.token }}
           script: |
             const pr = context.payload.pull_request;
             const releaseLabels = new Set([
@@ -46,7 +46,8 @@ jobs:
               pull_number: pr.number,
             });
 
-            const isReleasePleaseBranch = String(freshPR.head?.ref || '').startsWith('release-please--branches--');
+            const isReleasePleaseBranch = freshPR.head?.repo?.id === context.payload.repository.id &&
+              String(freshPR.head?.ref || '').startsWith('release-please--branches--');
             const labels = (freshPR.labels || []).map((l) => l.name);
             const existingReleaseLabels = labels.filter((label) => releaseLabels.has(label));
             const autoReleasePendingLabel = 'autorelease: pending';

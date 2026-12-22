@@ -220,7 +220,9 @@ async function eligibility(file, stepName, pull) {
   const outputs = {}
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
   await new AsyncFunction('context', 'core', 'process', githubScript(file, stepName))(
-    { payload: { pull_request: pull } }, { setOutput: (key, value) => { outputs[key] = value }, notice() {} },
+    { payload: { repository: { id: 1 }, pull_request: {
+      state: 'open', ...pull, head: { repo: { id: 1 }, ...pull.head },
+    } } }, { setOutput: (key, value) => { outputs[key] = value }, notice() {} },
     { env: { AI_AUTOPILOT_ENABLED: 'true', RELEASE_AUTOPILOT_ENABLED: 'true', ALLOWED_AUTHOR: 'haryselman' } },
   )
   return outputs.should_enable
@@ -241,6 +243,23 @@ test('authorized code PR auto-merge remains available', async () => {
     title: 'fix: example', labels: [{ name: 'auto-merge' }, { name: 'release:fix' }] }
   assert.equal(await eligibility('release-autopilot-reusable.yml', 'Evaluate autopilot eligibility', code), 'true')
   assert.equal(await eligibility('auto-merge-label.yml', 'Check auto-merge label', code), 'true')
+})
+
+test('both merge paths reject drafts, forks, missing origins and Dependabot lookalikes', async () => {
+  const change = { number: 902, draft: false, user: { login: 'dependabot[bot]' }, head: { ref: 'deps' },
+    title: 'build: bump aquasecurity/setup-trivy', labels: [{ name: 'auto-merge' }, { name: 'release:internal' }] }
+  for (const [file, step] of [
+    ['release-autopilot-reusable.yml', 'Evaluate autopilot eligibility'],
+    ['auto-merge-label.yml', 'Check auto-merge label'],
+  ]) {
+    assert.equal(await eligibility(file, step, change), 'true')
+    for (const override of [
+      { draft: true }, { state: 'closed' }, { head: { ref: 'deps', repo: { id: 2 } } },
+      { head: { ref: 'deps', repo: null } }, { user: { login: 'dependabot-helper' } },
+    ]) {
+      assert.equal(await eligibility(file, step, { ...change, ...override }), 'false', file)
+    }
+  }
 })
 
 test('actual publication verification accepts only the approved tag source', async () => {
@@ -318,4 +337,22 @@ test('Oracle handoff retries link to the existing run and surface failures witho
 test('Oracle handoff rejects mutable releases and dispatch responses without a run ID', async () => {
   await assert.rejects(runOracleHandoff({ sourceRef: 'main' }), /verified release tag and source SHA/)
   await assert.rejects(runOracleHandoff({ response: {} }), /did not return an Oracle publisher run ID/)
+})
+
+test('only same-repository release branches receive the Release Please pending label', async () => {
+  const script = githubScript('pr-release-labeler.yml', 'Ensure baseline release label exists')
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
+  for (const id of [1, 2]) {
+    const pull = { number: 903, head: { ref: 'release-please--branches--main', repo: { id } },
+      title: 'chore(main): release 0.30.0', labels: [] }
+    const labels = []
+    await new AsyncFunction('context', 'core', 'github', script)(
+      { repo: {}, payload: { repository: { id: 1 }, pull_request: pull } }, { notice() {} },
+      { paginate: async () => [], rest: {
+        pulls: { get: async () => ({ data: pull }) },
+        issues: { async getLabel() {}, async addLabels(input) { labels.push(...input.labels) } },
+      } },
+    )
+    assert.deepEqual(labels, id === 1 ? ['autorelease: pending', 'release:internal'] : ['release:internal'])
+  }
 })

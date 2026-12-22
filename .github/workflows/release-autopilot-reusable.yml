@@ -39,14 +39,19 @@ jobs:
         with:
           script: |
             const pr = context.payload.pull_request;
+            if (pr.state !== 'open' || pr.draft || !pr.head?.repo?.id ||
+                pr.head.repo.id !== context.payload.repository.id) {
+              core.notice('Automatic merging requires an open, ready pull request from this repository.');
+              core.setOutput('should_enable', 'false');
+              return;
+            }
             const autopilotEnabled = String(process.env.AI_AUTOPILOT_ENABLED || 'false').toLowerCase() === 'true';
             const authorLogin = String(pr.user?.login || '').toLowerCase();
             const prTitle = String(pr.title || '').toLowerCase();
             const prHeadRef = String(pr.head?.ref || '').toLowerCase();
             const allowedAuthor = String(process.env.ALLOWED_AUTHOR || 'haryselman').toLowerCase();
             const isReleasePleaseBranch = (pr.head.ref || '').startsWith('release-please--branches--');
-            const isAllowedBotReleasePR = isReleasePleaseBranch && authorLogin.endsWith('[bot]');
-            const isDependabotAuthor = authorLogin.includes('dependabot');
+            const isDependabotAuthor = authorLogin === 'dependabot[bot]';
             const isTrivyActionBumpPR = prTitle.includes('aquasecurity/setup-trivy') || prHeadRef.includes('aquasecurity/setup-trivy');
             const isAllowedDependabotTrivyPR = isDependabotAuthor && isTrivyActionBumpPR;
             if (!autopilotEnabled) {
@@ -55,14 +60,8 @@ jobs:
               return;
             }
 
-            if (authorLogin !== allowedAuthor && !isAllowedBotReleasePR && !isAllowedDependabotTrivyPR) {
-              core.notice(`PR author is not ${allowedAuthor}, not an allowed release bot PR, and not a Dependabot Trivy-action bump PR. Skipping auto-merge.`);
-              core.setOutput('should_enable', 'false');
-              return;
-            }
-
-            if (pr.draft) {
-              core.notice('PR is still draft. Skipping auto-merge.');
+            if (authorLogin !== allowedAuthor && !isAllowedDependabotTrivyPR) {
+              core.notice(`PR author is not ${allowedAuthor}, and this is not a Dependabot Trivy-action bump PR. Skipping auto-merge.`);
               core.setOutput('should_enable', 'false');
               return;
             }
@@ -87,16 +86,15 @@ jobs:
             ]);
             const hasReleaseLabel = labels.some((l) => releaseLabels.has(l));
 
-            if (!isReleasePR && !hasReleaseLabel) {
+            if (!hasReleaseLabel) {
               core.notice('PR has no release label yet. Auto-merge will activate once labeled.');
               core.setOutput('should_enable', 'false');
               return;
             }
 
-            const prType = isReleasePR ? 'release' : 'feature';
             core.setOutput('should_enable', 'true');
             core.setOutput('pull_number', String(pr.number));
-            core.notice(`Autopilot enabled for ${prType} PR #${pr.number}. GitHub auto-merge will activate once all checks pass.`);
+            core.notice(`Autopilot enabled for code PR #${pr.number}. GitHub auto-merge will activate once all checks pass.`);
 
       - name: Enable GitHub auto-merge
         if: steps.evaluate.outputs.should_enable == 'true'
