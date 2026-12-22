@@ -187,7 +187,8 @@ jobs:
           fi
           if [[ -z "$existing" ]]; then
             if [[ -n "${CANDIDATE_RECEIPT:-}" ]]; then
-              oras cp -r "$candidate_subject" "$CHART_REPOSITORY:$CHART_VERSION"
+              copy_chart_by_digest "$candidate_subject" "$CHART_REPOSITORY" "$CHART_VERSION" \
+                "$CANDIDATE_PAYLOAD/charts/$(basename "$CHART_ARCHIVE")"
               [[ "$(oras resolve "$CHART_REPOSITORY:$CHART_VERSION")" == "$candidate_digest" ]]
             else
               helm push "$CHART_ARCHIVE" oci://ghcr.io/enterpriseglue/charts

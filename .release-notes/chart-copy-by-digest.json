@@ -1,0 +1,27 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "chart-copy-by-digest",
+  "type": "fix",
+  "scope": "release",
+  "breaking": false,
+  "audiences": ["operators", "developers"],
+  "summary": "Copy Helm charts and their attached artifacts by digest before assigning the version tag during staging and publication.",
+  "userImpact": [],
+  "upgrade": {"required": false, "instructions": []},
+  "configuration": [],
+  "api": {"compatibility": "none", "changes": []},
+  "database": {"migrations": [], "rollbackSupported": true, "notes": []},
+  "security": ["A failed transfer, a conflicting tag or an unverifiable chart stops the release. Promotion still requires the signed candidate and its exact digest."],
+  "documentation": ["docs/runbooks/release-artifact-promotion.md"],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "Engineering",
+    "pages": [],
+    "reason": "The change affects the release pipeline only."
+  },
+  "knownLimitations": ["Persistent registry visibility failures require investigation before another release attempt."],
+  "rollback": ["Revert the copy workflow and requalify the candidate. Never replace a published tag."],
+  "validation": ["The disposable registry rehearsal checks chart and attachment transfers. Regression tests cover delayed reads, incomplete copies and conflicting tags."],
+  "packages": []
+}

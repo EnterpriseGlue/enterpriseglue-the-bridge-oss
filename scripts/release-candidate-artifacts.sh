@@ -27,8 +27,7 @@ candidate_resolve_optional() {
   fi
 }
 
-# Only retry an explicit missing manifest after a write. Unknown state never
-# authorizes a second upload or tag operation.
+# Only retry an explicit missing manifest after a write.
 candidate_wait_for_chart() {
   local reference="$1" delay found
   for delay in 0 1 2 4; do
@@ -53,7 +52,7 @@ candidate_compare_chart() {
   manifest="$(oras manifest fetch "$repository@$digest")" || return 1
   layer="$(jq -er '[.layers[] | select(.mediaType == "application/vnd.cncf.helm.chart.content.v1.tar+gzip") | .digest] | if length == 1 then .[0] else error("expected one chart layer") end' <<<"$manifest")" || return 1
   [[ "$layer" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
-  # A failed fresh upload must match the exact bytes from this invocation.
+  # Before tagging, require the exact upload or retained source archive bytes.
   # Ordinary reuse still allows equivalent archives with different timestamps.
   if [[ -n "$version" ]]; then
     jq -e --arg name "${repository##*/}" --arg version "$version" '
@@ -75,25 +74,83 @@ candidate_compare_chart() {
   rm -- "$pulled" || return 1
 }
 
-candidate_recover_chart_tag() {
+candidate_verify_and_tag_chart() {
   local archive="$1" repository="$2" version="$3" expected="$4" found
-  echo "Verifying interrupted Helm upload for $repository:$version at $expected" >&2
+  echo "Verifying chart $repository:$version at $expected" >&2
   found="$(candidate_wait_for_chart "$repository@$expected")" || return 1
   [[ "$found" == "$expected" ]] || return 1
   candidate_compare_chart "$archive" "$repository" "$expected" false "$version" || {
     echo "Cannot verify the exact uploaded chart for $repository:$version" >&2
     return 1
   }
-  # The workflow serializes writers by source revision. Recheck the tag after
-  # verification in case Helm's original tag has since become visible.
+  # Recheck after verification. Never replace a different version binding.
   found="$(candidate_resolve_optional "$repository:$version")" || return 1
   if [[ -z "$found" ]]; then
-    echo "Restoring missing candidate chart tag $repository:$version" >&2
+    echo "Assigning missing chart tag $repository:$version" >&2
     oras tag "$repository@$expected" "$version" >&2 || return 1
   elif [[ "$found" != "$expected" ]]; then
     echo "Conflicting chart tag $repository:$version points to $found" >&2
     return 1
   fi
+}
+
+# A recursive copy can fail after uploading the chart but before transferring
+# signatures. Keep the root and all attached manifests bound to the source.
+chart_manifest_digests() {
+  local subject="$1" graph
+  graph="$(oras discover --format json "$subject")" || return 1
+  jq -ec --arg expected "${subject##*@}" '
+    select(.digest == $expected) |
+    [recurse(.referrers[])] |
+    select(all(.[]; (.referrers | type) == "array" and
+      (.digest | test("^sha256:[0-9a-f]{64}$")))) |
+    map(.digest) | unique' <<<"$graph" || return 1
+}
+
+copy_chart_by_digest() {
+  local source="$1" repository="$2" version="$3" archive="$4"
+  local expected="${source##*@}" origin="${source%@*}" required observed error missing found delay
+  local not_found='^Error response from registry: (sha256:[0-9a-f]{64}): not found$'
+  local resumed=" " attempts=0
+  [[ "$expected" =~ ^sha256:[a-f0-9]{64}$ && "${origin##*/}" == "${repository##*/}" ]] || return 1
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || return 1
+  required="$(chart_manifest_digests "$source")" || return 1
+
+  # Copy without a tag. ORAS reads back each uploaded manifest immediately.
+  # Only resume when the exact missing source digest becomes visible at the
+  # destination. Each digest allows one resume, with a fixed overall bound.
+  # FD 3 routes progress to the log while keeping stderr alone for matching.
+  while true; do
+    if error="$(oras cp -r "$source" "$repository" 2>&1 >&3)"; then
+      if [[ -n "$error" ]]; then printf '%s\n' "$error" >&2; fi
+      break
+    fi
+    printf '%s\n' "$error" >&2
+    [[ "$attempts" -lt 7 && "$error" =~ $not_found ]] || return 1
+    missing="${BASH_REMATCH[1]}"
+    [[ "$resumed" != *" $missing "* ]] || return 1
+    jq -e --arg d "$missing" 'index($d) != null' <<<"$required" >/dev/null || return 1
+    resumed+="$missing "
+    attempts=$((attempts + 1))
+    echo "Checking delayed manifest $repository@$missing before resuming the copy" >&2
+    sleep 1 || return 1
+    found="$(candidate_wait_for_chart "$repository@$missing")" || return 1
+    [[ "$found" == "$missing" ]] || return 1
+  done 3>&2
+
+  # A successful root lookup alone cannot prove recursive copy completion.
+  for delay in 0 1 2 4; do
+    if [[ "$delay" != 0 ]]; then sleep "$delay" || return 1; fi
+    observed="$(chart_manifest_digests "$repository@$expected")" || return 1
+    if jq -e --argjson required "$required" '($required - .) == []' <<<"$observed" >/dev/null; then
+      candidate_verify_and_tag_chart "$archive" "$repository" "$version" "$expected" || return 1
+      found="$(candidate_wait_for_chart "$repository:$version")" || return 1
+      [[ "$found" == "$expected" ]] || return 1
+      return 0
+    fi
+  done
+  echo "Incomplete chart attachments at $repository@$expected" >&2
+  return 1
 }
 
 stage_chart() {
@@ -118,14 +175,14 @@ stage_chart() {
       # Preserve the public digest of an unchanged semantic version, including
       # its original archive metadata, rather than repacking a different digest.
       candidate_compare_chart "$archive" "$public_repository" "$expected" true || return 1
-      oras cp -r "$public_repository@$expected" "$repository:$version" >&2 || return 1
+      copy_chart_by_digest "$public_repository@$expected" "$repository" "$version" "$archive" || return 1
     elif output="$(helm push "$archive" "oci://${repository%/*}" 2>&1)"; then
       printf '%s\n' "$output" >&2
     else
       printf '%s\n' "$output" >&2
       [[ "$output" =~ $missing_tag ]] || return 1
       expected="${BASH_REMATCH[1]}"
-      candidate_recover_chart_tag "$archive" "$repository" "$version" "$expected" || return 1
+      candidate_verify_and_tag_chart "$archive" "$repository" "$version" "$expected" || return 1
     fi
     digest="$(candidate_wait_for_chart "$repository:$version")" || return 1
     if [[ -n "$expected" && "$digest" != "$expected" ]]; then
