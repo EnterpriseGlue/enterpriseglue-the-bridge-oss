@@ -113,6 +113,13 @@ Starbase is the project and artifact management domain.
 - `packages/backend-host/src/modules/starbase/`
 - `packages/frontend-host/src/features/starbase/`
 
+The modeler checks project locks every 30 seconds. Separately, read-only
+collaborators follow saved draft changes through server-sent events. While the
+stream is connecting or unavailable, the editor reads the file over HTTP every
+10 seconds and imports only changed XML. Polling stops when the stream opens.
+The editor checks for missed changes after reconnection. Editable drafts,
+unsaved local changes and historical snapshots are excluded from this refresh.
+
 ### 4. Mission Control
 Mission Control is the workflow and decision operations domain.
 
