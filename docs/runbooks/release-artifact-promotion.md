@@ -465,6 +465,19 @@ distribution and archives, and successful publisher workflow acceptance.
 Missing, pending, failed, unknown and conflicting destinations remain visible.
 Automatic observations never dispatch publishers.
 
+For a newly pushed candidate receipt, publication identity, observation or
+distribution lock, the publisher hashes the exact OCI manifest exported by ORAS.
+It checks the tag immediately and waits 1, 2, 4 and 8 seconds between reads
+only if ORAS reports that exact reference missing. The read budget is 30 seconds.
+The tag must resolve to the exported manifest digest before signing. The
+scratch canary uses the same check, including its unsigned test fixture.
+
+If the tag stays missing, inspect the reported digest and the tag with
+`oras resolve` using read-only access. A conflicting digest, malformed response,
+access failure or uncertain upload stops the step. The check never repeats
+an upload or a signing request. Preserve the failed run and follow the
+authenticated recovery procedure above for an unsigned identity.
+
 Automatic image-to-chart/toolchain handoffs identify the upstream workflow by
 the exact `.github/workflows/docker-images.yml` path and first-party repository
 bindings, not by its display name. GitHub may place a configured `run-name`

@@ -53,6 +53,14 @@ test('candidate staging is downstream of successful exact merge-queue CI', () =>
   assert.match(stage, /commit\.parents\?\.\[0\]\?\.sha !== baseRef/)
 })
 
+test('the candidate receipt only signs a confirmed upload or the identical existing manifest', () => {
+  const receipt = stage.slice(stage.indexOf('\n  publish-receipt:\n'), stage.indexOf('\n  finalize:\n'))
+  assert.match(receipt, /registry=scripts\/release-publication-registry\.mjs\n\s+existing="\$\(node "\$registry" lookup "\$repository:\$tag"\)"/)
+  assert.doesNotMatch(receipt, /oras resolve .*\|\| true/)
+  assert.match(receipt, /oras push --export-manifest "\$manifest"[^]*?digest="\$\(node "\$registry" confirm "\$repository:\$tag" "\$manifest"\)"\n\s+else/)
+  assert.match(receipt, /oras pull "\$repository@\$existing"[^]*?diff -qr "\$payload" "\$comparison"[^]*?\[\[ "\$digest" == "\$existing" \]\][^]*?subject="\$repository@\$digest"\n\s+bash scripts\/release-candidate-sign\.sh "\$subject"/)
+})
+
 test('the Operaton download is built from approved release source and immutable on retry', () => {
   const publication = releasePlease.slice(
     releasePlease.indexOf('      - name: Publish the versioned Operaton Compose download'),

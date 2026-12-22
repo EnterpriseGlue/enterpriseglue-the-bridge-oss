@@ -11,6 +11,7 @@ import { createSecurityProof, SECURITY_ROLES, validateSecurityProof } from './li
 import { productionObservers, missingDistributionAssets } from './release-publication-observe.mjs'
 import { selectOriginalReceipt, retainedReceipt, verifyDistributionSignature } from './release-publication-toolchain-receipt.mjs'
 import { createHash } from 'node:crypto'
+import { confirmUpload } from './release-publication-registry.mjs'
 import { verifyFailedIdentityArtifact, readIdentityArchive, verifyUnsignedIdentityManifest } from './release-publication-signature-recovery.mjs'
 
 export function recordFixture() {
@@ -187,6 +188,8 @@ test('actual workflow extracts new protected controls from a shallow frozen chec
     git(origin,['init','-b','main']);writeFileSync(join(origin,'payload.txt'),'frozen payload\n');git(origin,['add','.']);git(origin,['commit','-m','fixture source'])
     const source=git(origin,['rev-parse','HEAD']);git(origin,['branch','frozen'])
     mkdirSync(join(origin,'scripts'));const control=readFileSync(new URL('./release-publication-toolchain-receipt.mjs',import.meta.url));writeFileSync(join(origin,'scripts/release-publication-toolchain-receipt.mjs'),control)
+    const registry=readFileSync(new URL('./release-publication-registry.mjs',import.meta.url))
+    writeFileSync(join(origin,'scripts/release-publication-registry.mjs'),registry)
     git(origin,['add','.']);git(origin,['commit','-m','fixture protected control']);const revision=git(origin,['rev-parse','HEAD'])
     git(directory,['clone','--no-local','--depth=1','--branch','frozen','file://'+origin,checkout])
     assert.equal(existsSync(join(checkout,'scripts/release-publication-toolchain-receipt.mjs')),false)
@@ -198,6 +201,7 @@ test('actual workflow extracts new protected controls from a shallow frozen chec
     assert.equal(result.status,0,result.stderr);assert.equal(git(checkout,['rev-parse','HEAD']),source)
     assert.equal(readFileSync(join(checkout,'payload.txt'),'utf8'),'frozen payload\n')
     assert.deepEqual(readFileSync(join(temp,'release-publication-toolchain-receipt.mjs')),control)
+    assert.deepEqual(readFileSync(join(temp,'release-publication-registry.mjs')),registry)
   } finally { rmSync(directory,{recursive:true,force:true}) }
 })
 
@@ -286,10 +290,13 @@ if [[ "$1" == resolve ]]; then
  if [[ "$2" == *:attempt-* && ! -f "$FIXTURE_STATE/attempt" ]]; then
   printf 'Error response from registry: failed to resolve digest: %s: not found\\n' "$2" >&2;exit 1
  fi
- printf 'sha256:%064d\\n' 0
+ if [[ "$2" == *:attempt-* ]]; then printf '%s\\n' "$MANIFEST_DIGEST"; else printf 'sha256:%064d\\n' 0; fi
 elif [[ "$1" == manifest ]]; then cat "$FIXTURE_STATE/manifest.json"
 elif [[ "$1" == pull ]]; then cp "$FIXTURE_STATE/original.json" "$4/publication.json"
-elif [[ "$1" == push ]]; then : > "$FIXTURE_STATE/attempt"
+elif [[ "$1" == push ]]; then
+ [[ "$3" == --export-manifest ]]
+ cp "$FIXTURE_STATE/manifest.json" "$4"
+ : > "$FIXTURE_STATE/attempt"
 else exit 93
 fi
 `,{mode:0o755})
@@ -310,7 +317,8 @@ fi
       for(const file of ['attempt','signed','sign-calls'])rmSync(join(directory,file),{force:true})
       writeFileSync(expected,expectedBytes)
       const result=spawnSync('/bin/bash',['scripts/release-publication-record-store.sh','save',proposed,'pre-tag',...(recovery?[expected]:[])],{
-        env:{PATH:bin,FIXTURE_STATE:directory,FIXTURE_ERROR:error,FIXTURE_SIGN_FAILURE:String(signFailure),GITHUB_SERVER_URL:'https://github.com',
+        env:{PATH:bin,MANIFEST_DIGEST:'sha256:'+createHash('sha256').update(readFileSync(join(directory,'manifest.json'))).digest('hex'),
+          FIXTURE_STATE:directory,FIXTURE_ERROR:error,FIXTURE_SIGN_FAILURE:String(signFailure),GITHUB_SERVER_URL:'https://github.com',
           GITHUB_REPOSITORY:'EnterpriseGlue/enterpriseglue-the-bridge-oss',GITHUB_WORKFLOW:'Release Canary',GITHUB_REF:'refs/heads/fixture',
           GITHUB_RUN_ID:'1',GITHUB_RUN_ATTEMPT:'1',EG_PUBLICATION_CANARY:'true',EG_PUBLICATION_REPOSITORY:'ghcr.io/enterpriseglue/enterpriseglue-release-canary-publication'},encoding:'utf8'})
       const calls=join(directory,'sign-calls')
@@ -472,36 +480,73 @@ test('production signature observation matches exact protected producer identiti
 test('record storage recognizes the real ORAS missing-manifest response without optional runner tools and stops on unknown registry errors', () => {
   const directory = mkdtempSync(join(tmpdir(), 'eg-ledger-runner-'))
   try {
-    // Reproduce the minimal hosted runner PATH instead of letting local rg mask
-    // an undeclared dependency. Execute the production resolver, not a copy.
-    for (const command of ['mktemp', 'rm', 'cat', 'grep']) {
-      const resolved = spawnSync('sh', ['-c', `command -v ${command}`], {encoding: 'utf8'})
-      assert.equal(resolved.status, 0)
-      symlinkSync(resolved.stdout.trim(), join(directory, command))
-    }
     writeFileSync(join(directory, 'oras'), '#!/bin/bash\nprintf "%s\\n" "$ORAS_ERROR" >&2\nexit 1\n', {mode: 0o755})
-    const source = readFileSync(new URL('./release-publication-record-store.sh', import.meta.url), 'utf8')
-    const resolver = source.slice(source.indexOf('resolve_existing() {'), source.indexOf('verify_subject() {'))
     const reference = `ghcr.io/enterpriseglue/enterpriseglue-release-canary-publication:identity-sha-${'a'.repeat(40)}`
-    const run = error => spawnSync('/bin/bash', ['-c', `set -euo pipefail\n${resolver}\nresolve_existing "$REFERENCE"`], {
-      env: {PATH: directory, REFERENCE: reference, ORAS_ERROR: error}, encoding: 'utf8',
+    const run = error => spawnSync(process.execPath, ['scripts/release-publication-registry.mjs', 'lookup', reference], {
+      env: {PATH: directory, ORAS_ERROR: error}, encoding: 'utf8',
     })
     const missing = run(`Error response from registry: failed to resolve digest: ${reference}: not found`)
     assert.equal(missing.status, 0, missing.stderr)
-    assert.equal(missing.stdout, '')
-    for (const error of ['unauthorized: authentication required', 'dial tcp: i/o timeout', 'proxy endpoint: not found',
+    assert.equal(missing.stdout.trim(), '')
+    for (const error of ['unauthorized: authentication required', 'dial tcp: i/o timeout', 'proxy endpoint: not found', 'proxy: 404 Not Found', 'MANIFEST_UNKNOWN',
+      'authentication required\nError response from registry: failed to resolve digest: ' + reference + ': not found',
       'Error response from registry: failed to resolve digest: ghcr.io/other/image:tag: not found']) {
       const unknown = run(error)
       assert.notEqual(unknown.status, 0, error)
       assert.equal(unknown.stdout, '')
-      assert.match(unknown.stderr, /authentication|timeout|not found/)
+      assert.ok(unknown.stderr.includes(error))
     }
   } finally {
     rmSync(directory, {recursive: true, force: true})
   }
 })
 
-test('the production record store configures OCI signing and verifies both immutable writes on a minimal runner', () => {
+test('a new OCI tag must expose the exact exported bytes within five reads and 30 seconds', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'eg-registry-'))
+  try {
+    const manifest = join(directory, 'manifest.json')
+    const bytes = JSON.stringify(unsignedManifest(Buffer.from('payload')), null, 2) + '\n'
+    writeFileSync(manifest, bytes)
+    const expected = 'sha256:' + createHash('sha256').update(bytes).digest('hex')
+    const tag = 'ghcr.io/enterpriseglue/fixture:tag'
+    const fixture = (results, duration = 0) => {
+      let time = 0
+      const calls = []
+      const promise = confirmUpload(tag, manifest, {
+        now: () => time, pause: ms => { time += ms },
+        resolve(ref, timeout) {
+          assert.equal(ref, tag)
+          calls.push(timeout)
+          time += duration
+          const next = results.shift()
+          if (next instanceof Error) throw next
+          return next
+        },
+      })
+      return { promise, calls }
+    }
+    const delayed = fixture([null, null, null, null, expected])
+    assert.equal(await delayed.promise, expected)
+    assert.deepEqual(delayed.calls, [30000, 29000, 27000, 23000, 15000])
+    const exhausted = fixture([null, null, null, null, null, expected])
+    await assert.rejects(exhausted.promise, /still missing/)
+    assert.equal(exhausted.calls.length, 5)
+    const slow = fixture([null, expected], 29500)
+    await assert.rejects(slow.promise, /still missing/)
+    assert.equal(slow.calls.length, 1)
+    for (const problem of ['sha256:' + 'f'.repeat(64), new Error('registry unavailable')]) {
+      const bad = fixture([problem, expected])
+      await assert.rejects(bad.promise, /Conflicting digest|registry unavailable/)
+      assert.equal(bad.calls.length, 1)
+    }
+    writeFileSync(manifest, '')
+    await assert.rejects(fixture([expected]).promise, SyntaxError)
+  } finally {
+    rmSync(directory, {recursive: true, force: true})
+  }
+})
+
+test('the production store confirms both immutable writes before signing, without replaying a write', () => {
   const directory = mkdtempSync(join(tmpdir(), 'eg-ledger-storage-'))
   try {
     const bin = join(directory, 'bin')
@@ -515,16 +560,26 @@ test('the production record store configures OCI signing and verifies both immut
     writeFileSync(join(bin, 'oras'), `#!/bin/bash
 set -euo pipefail
 tag="\${2##*:}"
+kind="\${tag%%-*}"
+printf '%s %s\\n' "$1" "$kind" >> "$FIXTURE_STATE/calls"
 if [[ "$1" == resolve ]]; then
   if [[ -f "$FIXTURE_STATE/$tag" ]]; then
-    printf 'sha256:%064d\\n' 0
-  else
-    printf 'Error response from registry: failed to resolve digest: %s: not found\\n' "$2" >&2
-    exit 1
+    case "$SCENARIO-$kind" in
+      delayed-*) if [[ -f "$FIXTURE_STATE/$kind-seen" ]]; then cat "$FIXTURE_STATE/$kind-digest"; exit 0; fi
+                 : > "$FIXTURE_STATE/$kind-seen" ;;
+      conflict-attempt) printf 'sha256:%064d\\n' 0; exit 0 ;;
+      denied-identity) echo 'unauthorized' >&2; exit 1 ;;
+      invalid-identity) echo 'invalid'; exit 0 ;;
+      *) cat "$FIXTURE_STATE/$kind-digest"; exit 0 ;;
+    esac
   fi
+  printf 'Error response from registry: failed to resolve digest: %s: not found\\n' "$2" >&2
+  exit 1
 elif [[ "$1" == push ]]; then
-  [[ "$2" == ghcr.io/enterpriseglue/enterpriseglue-release-canary-publication:* ]]
+  [[ "$2" == ghcr.io/enterpriseglue/enterpriseglue-release-canary-publication:* && "$3" == --export-manifest ]]
+  cp "$FIXTURE_STATE/$kind-manifest" "$4"
   : > "$FIXTURE_STATE/$tag"
+  [[ "$SCENARIO" != uncertain ]]
 else
   exit 93
 fi
@@ -533,22 +588,50 @@ fi
 set -euo pipefail
 [[ "$COSIGN_EXPERIMENTAL" == 1 ]]
 if [[ "$1" == sign ]]; then [[ "$*" == *--registry-referrers-mode=oci-1-1* ]]; fi
-printf '%s\\n' "$1" >> "$FIXTURE_STATE/cosign-calls"
+printf '%s %s\\n' "$1" "\${@: -1}" >> "$FIXTURE_STATE/calls"
 `, {mode: 0o755})
     const {record} = recordFixture()
     record.canary = {fixture: true, publicationPerformed: false}
     const file = join(directory, 'publication.json')
     writeFileSync(file, JSON.stringify(record))
-    const result = spawnSync('/bin/bash', ['scripts/release-publication-record-store.sh', 'save', file, 'fixture'], {
-      env: {PATH: bin, FIXTURE_STATE: directory, GITHUB_SERVER_URL: 'https://github.com',
-        GITHUB_REPOSITORY: 'EnterpriseGlue/enterpriseglue-the-bridge-oss', GITHUB_WORKFLOW: 'Release Canary',
-        GITHUB_REF: 'refs/heads/fixture', GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1',
-        EG_PUBLICATION_CANARY: 'true', EG_PUBLICATION_REPOSITORY: 'ghcr.io/enterpriseglue/enterpriseglue-release-canary-publication'},
-      encoding: 'utf8',
-    })
-    assert.equal(result.status, 0, result.stderr)
-    assert.deepEqual(readFileSync(join(directory, 'cosign-calls'), 'utf8').trim().split('\n'), ['sign', 'verify', 'sign', 'verify'])
-    assert.match(result.stdout, /enterpriseglue-release-canary-publication@sha256:/)
+    const repo = 'ghcr.io/enterpriseglue/enterpriseglue-release-canary-publication'
+    for (const scenario of ['normal', 'delayed', 'conflict', 'denied', 'invalid', 'uncertain']) {
+      const state = join(directory, scenario)
+      mkdirSync(state)
+      const subjects = {}
+      for (const kind of ['identity', 'attempt']) {
+        const bytes = JSON.stringify(unsignedManifest(Buffer.from(kind)))
+        const digest = 'sha256:' + createHash('sha256').update(bytes).digest('hex')
+        writeFileSync(join(state, kind + '-manifest'), bytes)
+        writeFileSync(join(state, kind + '-digest'), digest + '\n')
+        subjects[kind] = repo + '@' + digest
+      }
+      const result = spawnSync('/bin/bash', ['scripts/release-publication-record-store.sh', 'save', file, 'fixture'], {
+        env: {PATH: bin, FIXTURE_STATE: state, SCENARIO: scenario, GITHUB_SERVER_URL: 'https://github.com',
+          GITHUB_REPOSITORY: 'EnterpriseGlue/enterpriseglue-the-bridge-oss', GITHUB_WORKFLOW: 'Release Canary',
+          GITHUB_REF: 'refs/heads/fixture', GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1',
+          EG_PUBLICATION_CANARY: 'true', EG_PUBLICATION_REPOSITORY: repo},
+        encoding: 'utf8', timeout: 15000,
+      })
+      const calls = readFileSync(join(state, 'calls'), 'utf8').trim().split('\n')
+      const expected = []
+      for (const kind of ['identity', 'attempt']) {
+        expected.push('resolve ' + kind, 'push ' + kind)
+        if (scenario === 'uncertain') break
+        expected.push('resolve ' + kind)
+        if (scenario === 'delayed') expected.push('resolve ' + kind)
+        if (['denied', 'invalid'].includes(scenario) || (kind === 'attempt' && scenario === 'conflict')) break
+        expected.push('sign ' + subjects[kind], 'verify ' + subjects[kind])
+      }
+      assert.deepEqual(calls, expected, scenario + ': ' + result.stderr)
+      if (['normal', 'delayed'].includes(scenario)) {
+        assert.equal(result.status, 0, result.stderr)
+        assert.equal(result.stdout.trim(), subjects.attempt)
+      } else {
+        assert.equal(result.status, 1, scenario)
+        assert.equal(result.stdout, '')
+      }
+    }
   } finally {
     rmSync(directory, {recursive: true, force: true})
   }

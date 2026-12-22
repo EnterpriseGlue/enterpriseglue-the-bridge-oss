@@ -350,6 +350,8 @@ assert.match(workflow, /release-publication-toolchain-receipt\.mjs" resolve-dist
 assert.match(workflow, /if \[\[ "\$distribution_digest" == absent \]\]/);
 assert.doesNotMatch(workflow.slice(workflow.indexOf('          distribution_tag=')), /oras resolve .*\|\| true/);
 assert.match(workflow, /git show "\$GITHUB_WORKFLOW_SHA:scripts\/release-publication-toolchain-receipt\.mjs"/);
+assert.ok(workflow.includes('git show "$GITHUB_WORKFLOW_SHA:scripts/release-publication-registry.mjs" > "$RUNNER_TEMP/release-publication-registry.mjs"'));
+assert.match(workflow, /oras push "\$distribution_tag"[^]*?--export-manifest "\$manifest"[^]*?distribution_digest="\$\(node "\$RUNNER_TEMP\/release-publication-registry\.mjs" confirm "\$distribution_tag" "\$manifest"\)"/);
 assert.ok(workflow.includes('[[ "$(git rev-parse HEAD)" == "$SOURCE_REF" ]]'));
 assert.ok(receiptControls.includes("const registry = 'ghcr.io/enterpriseglue/releases/enterpriseglue-oss-distribution'"));
 assert.ok(receiptControls.includes("const repository = 'EnterpriseGlue/enterpriseglue-the-bridge-oss'"));
