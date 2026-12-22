@@ -92,8 +92,20 @@ public digest into the candidate namespace, preserving digest identity despite
 archive timestamp differences. A changed public payload requires a new version.
 After successful comparison the signed bundle retains the exact fetched chart
 archive bytes, so retries cannot drift from the referenced OCI chart layer.
-Registry authentication, transport, malformed metadata, comparison, or transfer
-errors do not authorize a push or a successful candidate reference.
+If Helm reports that the destination could not find the uploaded digest while
+tagging a new chart, staging checks that digest in the same candidate repository.
+After a write, an explicit missing manifest permits three more reads with delays
+of one, two and four seconds. The helper checks the chart name, version, Helm
+media types and exact archive checksum, then downloads and compares the chart.
+This recovery requires the bytes from the current upload.
+
+The workflow serializes staging by source revision. After verification it
+checks the version tag again, reuses it if it matches, or restores an explicitly
+missing candidate tag once. It then resolves the tag and compares the chart
+again before signing. Conflicting tags, authentication or transport errors,
+unrecognized failures and exhausted reads stop staging. The helper never
+repeats the upload or repairs a public tag. The release canary exercises this
+path with a missing version tag in a disposable local registry.
 
 Protected host and plugin chart promotion require the known chart name under
 the signed receipt's exact `sourceRevision` namespace and compare the referenced
@@ -241,6 +253,11 @@ move or recreate the tag.
   does not make an earlier chart comparison mismatch safe. A conflicting
   candidate requires a reviewed source fix and newly qualified queue candidate;
   never overwrite the existing candidate or public semantic tag.
+- For a chart failure, use the staging log to identify the chart, version and
+  source-specific repository. Compare the candidate tag with the reported
+  digest. If they differ, stop and investigate the writer before retrying.
+  When visibility has recovered, let the protected workflow verify the archive
+  and finish staging. Do not assign a tag by hand.
 - When Rekor reports an equivalent entry while signing, candidate staging
   checks for a registry signature from the expected GitHub workflow on the
   exact digest. If the signature is absent, Cosign starts one fresh keyless

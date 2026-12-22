@@ -501,29 +501,45 @@ const publicChartDigest = `sha256:${'c'.repeat(64)}`
 const chartName = 'enterpriseglue-host'
 const candidateChartRepository = `ghcr.io/enterpriseglue/release-candidates/charts/${chartSource}/${chartName}`
 
-async function artifactHarness(t, { mode = 'candidate', failure = '', action = 'chart', source = chartSource } = {}) {
+async function artifactHarness(t, { mode = 'candidate', failure = '', action = 'chart', source = chartSource, name = chartName } = {}) {
   const directory = await mkdtemp(path.join(tmpdir(), 'eg-candidate-chart-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
-  const chart = path.join(directory, chartName)
+  const chart = path.join(directory, name)
   await mkdir(chart)
-  await writeFile(path.join(chart, 'Chart.yaml'), 'name: enterpriseglue-host\nversion: 0.1.20\n')
+  await writeFile(path.join(chart, 'Chart.yaml'), 'name: ' + name + '\nversion: 0.1.20\n')
   await writeFile(path.join(chart, 'values.yaml'), 'runtimeRole: eg_shard_runtime\n')
   const archive = path.join(directory, 'candidate.tgz')
-  execFileSync('tar', ['-czf', archive, '-C', directory, chartName])
+  execFileSync('tar', ['-czf', archive, '-C', directory, name])
   await writeFile(path.join(chart, 'values.yaml'), failure === 'compare' ? 'oldPayload: true\n' : 'runtimeRole: eg_shard_runtime\n')
   // Semantically equivalent, byte-distinct archive metadata models a retry.
   await utimes(path.join(chart, 'values.yaml'), new Date('2020-01-01'), new Date('2020-01-01'))
   const stored = path.join(directory, 'stored.tgz')
-  execFileSync('tar', ['-czf', stored, '-C', directory, chartName])
+  execFileSync('tar', ['-czf', stored, '-C', directory, name])
+  const archiveDigest = 'sha256:' + createHash('sha256').update(await readFile(archive)).digest('hex')
   const log = path.join(directory, 'calls')
   await writeFile(log, '')
   const shell = `
 set -euo pipefail
 source "$HELPER"
+sleep() { printf 'sleep %s\\n' "$1" >> "$CALLS"; }
+missing() { echo "Error response from registry: failed to resolve digest: $1: not found" >&2; return 1; }
 oras() {
   printf 'oras %s\\n' "$*" >> "$CALLS"
   case "$1" in
     resolve)
+      if [[ -f "$STATE.uploaded" ]]; then
+        if [[ "$2" == *@"$DIGEST" ]]; then
+          if [[ "$FAILURE" == unauthorized ]]; then echo "403 Forbidden" >&2; return 1; fi
+          if [[ "$FAILURE" == absent ]]; then missing "$2"; return 1; fi
+          if [[ "$FAILURE" == delayed && ! -f "$STATE.visible" ]]; then touch "$STATE.visible"; missing "$2"; return 1; fi
+          if [[ "$FAILURE" == wrong-digest ]]; then printf '%s' "$PUBLIC_DIGEST"; else printf '%s' "$DIGEST"; fi
+        elif [[ "$FAILURE" == conflict || ( -f "$STATE" && "$FAILURE" == changed ) ]]; then printf '%s' "$PUBLIC_DIGEST"
+        elif [[ "$FAILURE" == uncertain ]]; then echo 'connection reset' >&2; return 1
+        elif [[ "$FAILURE" == visible ]]; then printf '%s' "$DIGEST"
+        elif [[ ! -f "$STATE" || "$FAILURE" == unreadable ]]; then missing "$2"; return 1
+        else printf '%s' "$DIGEST"; fi
+        return 0
+      fi
       if [[ "$FAILURE" == lookup ]]; then echo 'unauthorized: access denied' >&2; return 1; fi
       if [[ "$FAILURE" == forbidden ]]; then echo 'Error response from registry: 403 Forbidden' >&2; return 1; fi
       if [[ "$FAILURE" == network ]]; then echo 'read: connection reset by peer' >&2; return 1; fi
@@ -539,19 +555,38 @@ oras() {
       else echo "Error response from registry: failed to resolve digest: $2: not found" >&2; return 1; fi ;;
     manifest)
       [[ "$FAILURE" != manifest ]] || return 1
+      if [[ "$MODE" == recovery ]]; then
+        version=0.1.20
+        if [[ "$FAILURE" == wrong-version ]]; then version=0.1.21; fi
+        if [[ "$FAILURE" == wrong-layer ]]; then LAYER="$PUBLIC_DIGEST"; fi
+        printf '{"annotations":{"org.opencontainers.image.title":"%s","org.opencontainers.image.version":"%s"},"config":{"mediaType":"application/vnd.cncf.helm.config.v1+json"},"layers":[{"mediaType":"application/vnd.cncf.helm.chart.content.v1.tar+gzip","digest":"%s"}]}' "$CHART_NAME" "$version" "$LAYER"
+        return 0
+      fi
       if [[ "$FAILURE" == malformed-manifest ]]; then printf '{}'; else printf '{"layers":[{"mediaType":"application/vnd.cncf.helm.chart.content.v1.tar+gzip","digest":"%s"}]}' "$DIGEST"; fi ;;
-    blob) [[ "$FAILURE" != blob ]] || return 1; cp "$STORED" "$4" ;;
+    blob) [[ "$FAILURE" != blob ]] || return 1
+      if [[ "$MODE" == recovery && "$FAILURE" != compare ]]; then cp "$ARCHIVE" "$4"; else cp "$STORED" "$4"; fi ;;
+    tag) [[ "$FAILURE" != tag ]] || return 1; touch "$STATE" ;;
     cp) [[ "$FAILURE" != copy ]] || return 1; touch "$STATE" ;;
     *) return 1 ;;
   esac
 }
-helm() { printf 'helm %s\\n' "$*" >> "$CALLS"; [[ "$FAILURE" != push ]] || return 1; touch "$STATE"; }
+helm() {
+  printf 'helm %s\\n' "$*" >> "$CALLS"
+  [[ "$FAILURE" != push ]] || return 1
+  if [[ "$MODE" == recovery ]]; then
+    touch "$STATE.uploaded"
+    if [[ "$FAILURE" == ambiguous ]]; then echo 'authentication failed' >&2; fi
+    echo 'Error: failed to perform "Tag" on destination:' "$DIGEST: not found" >&2
+    return 1
+  fi
+  touch "$STATE"
+}
 docker() { printf 'docker %s\\n' "$*" >> "$CALLS"; [[ "$FAILURE" != build ]] || return 1; touch "$STATE"; printf 'build diagnostic'; }
 node() { shift; "$REAL_NODE" "$COMPARATOR" "$@"; }
 if [[ "$ACTION" == image ]]; then
   subject="$(stage_image "ghcr.io/enterpriseglue/plugin-installer:0.2.9-$SOURCE_REF" Dockerfile 0.2.9)"
 else
-  subject="$(stage_chart "$ARCHIVE" enterpriseglue-host 0.1.20)"
+  subject="$(stage_chart "$ARCHIVE" "$CHART_NAME" 0.1.20)"
 fi
 printf '%s' "$subject"
 printf 'sign\\n' >> "$CALLS"
@@ -560,7 +595,7 @@ printf 'sign\\n' >> "$CALLS"
     encoding: 'utf8',
     env: { ...process.env, HELPER: new URL('./release-candidate-artifacts.sh', import.meta.url).pathname,
       COMPARATOR: new URL('./helm-chart-archive.mjs', import.meta.url).pathname, REAL_NODE: process.execPath,
-      RUNNER_TEMP: directory, SOURCE_REF: source, MODE: mode, FAILURE: failure, ACTION: action,
+      RUNNER_TEMP: directory, SOURCE_REF: source, MODE: mode, FAILURE: failure, ACTION: action, CHART_NAME: name, LAYER: archiveDigest,
       DIGEST: chartDigest, PUBLIC_DIGEST: publicChartDigest, CALLS: log, STATE: path.join(directory, 'written'),
       ARCHIVE: archive, STORED: stored, GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'EnterpriseGlue/enterpriseglue-the-bridge-oss' },
   })
@@ -577,6 +612,40 @@ for (const mode of ['candidate', 'public', 'new']) {
     if (mode === 'candidate') assert.doesNotMatch(result.calls, /helm |oras cp/)
     if (mode === 'public') assert.match(result.calls, new RegExp(`oras cp -r ghcr.io/enterpriseglue/charts/${chartName}@${publicChartDigest} ${candidateChartRepository}:0.1.20`))
     if (mode === 'new') assert.match(result.calls, new RegExp(`helm push .* oci://ghcr.io/enterpriseglue/release-candidates/charts/${chartSource}`))
+  })
+}
+
+for (const name of [chartName, 'enterpriseglue-plugin-runtime', 'enterpriseglue-plugin-installer-rbac', 'enterpriseglue-plugin-manager']) {
+  test('restore only the verified missing candidate tag for ' + name, async t => {
+    const result = await artifactHarness(t, { mode: 'recovery', failure: 'delayed', name })
+    const repository = 'ghcr.io/enterpriseglue/release-candidates/charts/' + chartSource + '/' + name
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stdout, repository + '@' + chartDigest)
+    assert.equal(result.calls.match(/helm push/g)?.length, 1)
+    assert.match(result.calls, /sleep 1\noras resolve .*@sha256:/)
+    assert.deepEqual(result.calls.split('\n').filter(line => line.startsWith('oras tag ')),
+      ['oras tag ' + repository + '@' + chartDigest + ' 0.1.20'])
+    assert.match(result.calls, /oras blob fetch .*\noras resolve .*\noras tag .*\noras resolve .*\noras manifest fetch .*\noras blob fetch .*\nsign\n$/)
+  })
+}
+
+test('reuse a matching tag that appeared during upload verification without writing again', async t => {
+  const result = await artifactHarness(t, { mode: 'recovery', failure: 'visible' })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stdout, candidateChartRepository + '@' + chartDigest)
+  assert.doesNotMatch(result.calls, /oras tag /)
+})
+
+for (const failure of ['ambiguous', 'unauthorized', 'absent', 'wrong-digest', 'manifest', 'wrong-version', 'wrong-layer',
+  'blob', 'compare', 'conflict', 'uncertain', 'tag', 'changed', 'unreadable']) {
+  test('interrupted Helm upload fails closed before signing on ' + failure, async t => {
+    const result = await artifactHarness(t, { mode: 'recovery', failure })
+    assert.notEqual(result.status, 0)
+    assert.equal(result.stdout, '')
+    assert.doesNotMatch(result.calls, /sign|oras cp/)
+    assert.equal(result.calls.match(/helm push/g)?.length, 1)
+    assert.equal(result.calls.match(/oras tag /g)?.length ?? 0, ['tag', 'changed', 'unreadable'].includes(failure) ? 1 : 0)
+    assert.deepEqual(result.calls.match(/sleep \d/g) ?? [], ['absent', 'unreadable'].includes(failure) ? ['sleep 1', 'sleep 2', 'sleep 4'] : [])
   })
 }
 
