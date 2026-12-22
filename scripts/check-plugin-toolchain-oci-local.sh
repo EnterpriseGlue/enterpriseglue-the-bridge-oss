@@ -184,14 +184,32 @@ helm push --plain-http "$MANAGER_ARCHIVE" \
   original="$(oras resolve --plain-http "$REGISTRY/enterpriseglue/charts/$chart:$VERSION")"
   oras cp --from-plain-http --to-plain-http \
     "$REGISTRY/enterpriseglue/charts/$chart@$original" "$repository:seed"
-  oras() { command oras "$@" --plain-http; }
+  oras() {
+    if [[ "$1" == cp ]]; then
+      command oras "$@" --from-plain-http --to-plain-http
+    else
+      command oras "$@" --plain-http
+    fi
+  }
   missing="$(candidate_resolve_optional "$repository:$VERSION")"
   [[ -z "$missing" ]]
-  candidate_recover_chart_tag "$RUNTIME_ARCHIVE" "$repository" "$VERSION" "$original"
+  candidate_verify_and_tag_chart "$RUNTIME_ARCHIVE" "$repository" "$VERSION" "$original"
   restored="$(candidate_wait_for_chart "$repository:$VERSION")"
   [[ "$restored" == "$original" ]]
   candidate_compare_chart "$RUNTIME_ARCHIVE" "$repository" "$restored" false "$VERSION"
   echo "Verified missing chart tag recovery in the disposable registry"
+
+  # Include a real referrer so a root-only transfer cannot pass the canary.
+  printf '%s\n' "$original" > "$WORK/chart-proof.txt"
+  (cd "$WORK" && oras attach --artifact-type application/vnd.enterpriseglue.test \
+    "$repository@$original" chart-proof.txt)
+  source_graph="$(chart_manifest_digests "$repository@$original")"
+  jq -e 'length == 2' <<<"$source_graph" >/dev/null
+  destination="$REGISTRY/enterpriseglue/copy/$chart"
+  copy_chart_by_digest "$repository@$original" "$destination" "$VERSION" "$RUNTIME_ARCHIVE"
+  [[ "$(oras resolve "$destination:$VERSION")" == "$original" ]]
+  [[ "$(chart_manifest_digests "$destination@$original")" == "$source_graph" ]]
+  echo "Verified chart and attachment copy before version tagging"
 )
 
 INSTALLER_TAG="$REGISTRY/enterpriseglue/plugin-installer:$VERSION-local"

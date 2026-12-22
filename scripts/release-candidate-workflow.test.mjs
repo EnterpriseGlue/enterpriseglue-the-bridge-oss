@@ -392,11 +392,11 @@ test('charts and packages consume the signed candidate with a legacy recovery bo
   assert.match(fetchCandidate, /cosign verify/)
   assert.match(fetchCandidate, /release-candidate-receipt\.mjs" verify/)
   assert.match(hostChart, /fetch-release-candidate\.sh/)
-  assert.match(hostChart, /oras cp -r "\$candidate_subject" "\$CHART_REPOSITORY:\$CHART_VERSION"/)
+  assert.match(hostChart, /copy_chart_by_digest "\$candidate_subject" "\$CHART_REPOSITORY" "\$CHART_VERSION" \\\s+"\$CANDIDATE_PAYLOAD\/charts\/\$\(basename "\$CHART_ARCHIVE"\)"/)
   assert.match(hostChart, /LEGACY_RELEASE_WITHOUT_CANDIDATE=true/)
   assert.match(toolchain, /fetch-release-candidate\.sh/)
   assert.match(toolchain, /Bind toolchain images to the qualified candidate/)
-  assert.match(toolchain, /oras cp -r "\$candidate_subject" "\$repository:\$version"/)
+  assert.match(toolchain, /copy_chart_by_digest "\$candidate_subject" "\$repository" "\$version" \\\s+"\$CANDIDATE_PAYLOAD\/charts\/\$\(basename "\$archive"\)" \|\| return 1/)
   assert.match(packages, /cp "\$CANDIDATE_PAYLOAD"\/packages\/plugin\/\*\.tgz/)
   assert.match(packages, /New package publications require the signed candidate release_tag/)
 })
@@ -488,7 +488,9 @@ test('chart consumers enforce source-bound subjects before either copying or reu
     const step = workflow.slice(workflow.indexOf(marker))
     assert.match(step, /source scripts\/release-candidate-artifacts\.sh/)
     assert.ok(step.indexOf('candidate_chart_subject') < step.indexOf('candidate_resolve_optional'))
-    assert.ok(step.indexOf('candidate_compare_chart') < step.indexOf('oras cp -r'))
+    assert.ok(step.indexOf('candidate_compare_chart') < step.indexOf('copy_chart_by_digest'))
+    assert.ok(step.indexOf('candidate_resolve_optional') < step.indexOf('copy_chart_by_digest'))
+    assert.doesNotMatch(step, /oras cp -r "\$candidate_subject"/)
   }
 })
 
@@ -516,6 +518,7 @@ async function artifactHarness(t, { mode = 'candidate', failure = '', action = '
   const stored = path.join(directory, 'stored.tgz')
   execFileSync('tar', ['-czf', stored, '-C', directory, name])
   const archiveDigest = 'sha256:' + createHash('sha256').update(await readFile(archive)).digest('hex')
+  const storedDigest = 'sha256:' + createHash('sha256').update(await readFile(stored)).digest('hex')
   const log = path.join(directory, 'calls')
   await writeFile(log, '')
   const shell = `
@@ -527,6 +530,19 @@ oras() {
   printf 'oras %s\\n' "$*" >> "$CALLS"
   case "$1" in
     resolve)
+      if [[ "$MODE" == public && "$2" == *release-candidates* && -f "$STATE.copy" ]]; then
+        if [[ "$2" == *@* ]]; then
+          if [[ "$FAILURE" == invisible ]]; then missing "$2"; return 1; fi
+          if [[ "$FAILURE" == wrong-resolve ]]; then printf '%s' "$OTHER"; return 0; fi
+          if [[ "$2" == *@"$DIGEST" ]]; then printf '%s' "$DIGEST"; else printf '%s' "$PUBLIC_DIGEST"; fi
+        elif [[ "$FAILURE" == conflicting-tag || ( "$FAILURE" == changed-tag && -f "$STATE" ) ]]; then printf '%s' "$OTHER"
+        elif [[ "$FAILURE" == lookup-after-copy ]]; then echo '403 Forbidden' >&2; return 1
+        elif [[ "$FAILURE" == already-tagged ]]; then printf '%s' "$PUBLIC_DIGEST"
+        elif [[ ! -f "$STATE" ]]; then missing "$2"; return 1
+        elif [[ "$FAILURE" == final-resolve ]]; then return 1
+        else printf '%s' "$PUBLIC_DIGEST"; fi
+        return 0
+      fi
       if [[ -f "$STATE.uploaded" ]]; then
         if [[ "$2" == *@"$DIGEST" ]]; then
           if [[ "$FAILURE" == unauthorized ]]; then echo "403 Forbidden" >&2; return 1; fi
@@ -555,8 +571,9 @@ oras() {
       else echo "Error response from registry: failed to resolve digest: $2: not found" >&2; return 1; fi ;;
     manifest)
       [[ "$FAILURE" != manifest ]] || return 1
-      if [[ "$MODE" == recovery ]]; then
+      if [[ "$MODE" == recovery || "$MODE" == public ]]; then
         version=0.1.20
+        if [[ "$MODE" == public ]]; then LAYER="$STORED_DIGEST"; fi
         if [[ "$FAILURE" == wrong-version ]]; then version=0.1.21; fi
         if [[ "$FAILURE" == wrong-layer ]]; then LAYER="$PUBLIC_DIGEST"; fi
         printf '{"annotations":{"org.opencontainers.image.title":"%s","org.opencontainers.image.version":"%s"},"config":{"mediaType":"application/vnd.cncf.helm.config.v1+json"},"layers":[{"mediaType":"application/vnd.cncf.helm.chart.content.v1.tar+gzip","digest":"%s"}]}' "$CHART_NAME" "$version" "$LAYER"
@@ -566,7 +583,29 @@ oras() {
     blob) [[ "$FAILURE" != blob ]] || return 1
       if [[ "$MODE" == recovery && "$FAILURE" != compare ]]; then cp "$ARCHIVE" "$4"; else cp "$STORED" "$4"; fi ;;
     tag) [[ "$FAILURE" != tag ]] || return 1; touch "$STATE" ;;
-    cp) [[ "$FAILURE" != copy ]] || return 1; touch "$STATE" ;;
+    discover)
+      [[ "$FAILURE" != discover ]] || return 1
+      if [[ "$FAILURE" == malformed-graph ]]; then echo '{}'; return 0; fi
+      if [[ "$4" == *release-candidates* && "$FAILURE" == incomplete ]]; then
+        printf '{"digest":"%s","referrers":[]}' "$PUBLIC_DIGEST"
+      else
+        printf '{"digest":"%s","referrers":[{"digest":"%s","referrers":[]}]}' "$PUBLIC_DIGEST" "$DIGEST"
+      fi ;;
+    cp)
+      [[ "$FAILURE" != copy ]] || return 1
+      printf 'Copying manifest\\n'
+      if [[ ! -f "$STATE.copy" || "$FAILURE" == repeated ]]; then
+        touch "$STATE.copy"
+        case "$FAILURE" in
+          ambiguous-copy) echo '403 Forbidden' >&2; failed="$PUBLIC_DIGEST" ;;
+          unrelated) failed="$OTHER" ;;
+          delayed-referrer) failed="$DIGEST" ;;
+          delayed-root|repeated|invisible|wrong-resolve) failed="$PUBLIC_DIGEST" ;;
+          *) return 0 ;;
+        esac
+        echo "Error response from registry: $failed: not found" >&2
+        return 1
+      fi ;;
     *) return 1 ;;
   esac
 }
@@ -596,7 +635,8 @@ printf 'sign\\n' >> "$CALLS"
     env: { ...process.env, HELPER: new URL('./release-candidate-artifacts.sh', import.meta.url).pathname,
       COMPARATOR: new URL('./helm-chart-archive.mjs', import.meta.url).pathname, REAL_NODE: process.execPath,
       RUNNER_TEMP: directory, SOURCE_REF: source, MODE: mode, FAILURE: failure, ACTION: action, CHART_NAME: name, LAYER: archiveDigest,
-      DIGEST: chartDigest, PUBLIC_DIGEST: publicChartDigest, CALLS: log, STATE: path.join(directory, 'written'),
+      DIGEST: chartDigest, PUBLIC_DIGEST: publicChartDigest, STORED_DIGEST: storedDigest, OTHER: 'sha256:' + 'f'.repeat(64),
+      CALLS: log, STATE: path.join(directory, 'written'),
       ARCHIVE: archive, STORED: stored, GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'EnterpriseGlue/enterpriseglue-the-bridge-oss' },
   })
   return { ...result, calls: await readFile(log, 'utf8'), archive: await readFile(archive), stored: await readFile(stored) }
@@ -610,7 +650,7 @@ for (const mode of ['candidate', 'public', 'new']) {
     assert.deepEqual(result.archive, result.stored, 'retained bundle chart must match exact OCI layer bytes')
     assert.match(result.calls, /sign\n$/)
     if (mode === 'candidate') assert.doesNotMatch(result.calls, /helm |oras cp/)
-    if (mode === 'public') assert.match(result.calls, new RegExp(`oras cp -r ghcr.io/enterpriseglue/charts/${chartName}@${publicChartDigest} ${candidateChartRepository}:0.1.20`))
+    if (mode === 'public') assert.ok(result.calls.includes('oras cp -r ghcr.io/enterpriseglue/charts/' + chartName + '@' + publicChartDigest + ' ' + candidateChartRepository + '\n'))
     if (mode === 'new') assert.match(result.calls, new RegExp(`helm push .* oci://ghcr.io/enterpriseglue/release-candidates/charts/${chartSource}`))
   })
 }
@@ -635,6 +675,36 @@ test('reuse a matching tag that appeared during upload verification without writ
   assert.equal(result.stdout, candidateChartRepository + '@' + chartDigest)
   assert.doesNotMatch(result.calls, /oras tag /)
 })
+
+for (const failure of ['delayed-root', 'delayed-referrer', 'already-tagged']) {
+  test('recursive chart copy verifies the full transfer before tagging on ' + failure, async t => {
+    const result = await artifactHarness(t, { mode: 'public', failure })
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stdout, candidateChartRepository + '@' + publicChartDigest)
+    assert.deepEqual(result.archive, result.stored)
+    const copies = result.calls.split('\n').filter(line => line.startsWith('oras cp '))
+    const tags = result.calls.split('\n').filter(line => line.startsWith('oras tag '))
+    assert.equal(copies.length, failure === 'already-tagged' ? 1 : 2)
+    assert.ok(copies.every(line => line === 'oras cp -r ghcr.io/enterpriseglue/charts/' + chartName + '@' + publicChartDigest + ' ' + candidateChartRepository))
+    assert.deepEqual(tags, failure === 'already-tagged' ? [] : ['oras tag ' + candidateChartRepository + '@' + publicChartDigest + ' 0.1.20'])
+    if (tags.length) {
+      assert.match(result.calls, /oras cp .*\nsleep 1\noras resolve .*\noras cp .*\noras discover .*\noras resolve .*\noras manifest fetch .*\noras blob fetch .*\noras resolve .*\noras tag /)
+    }
+  })
+}
+
+for (const failure of ['discover', 'malformed-graph', 'repeated', 'invisible', 'wrong-resolve', 'unrelated',
+  'ambiguous-copy', 'incomplete', 'conflicting-tag', 'lookup-after-copy', 'wrong-layer', 'tag', 'changed-tag']) {
+  test('no signing after incomplete or ambiguous chart copy on ' + failure, async t => {
+    const result = await artifactHarness(t, { mode: 'public', failure })
+    assert.notEqual(result.status, 0, result.stderr)
+    assert.equal(result.stdout, '')
+    assert.doesNotMatch(result.calls, /sign|helm push/)
+    assert.equal(result.calls.match(/oras tag /g)?.length ?? 0, ['tag', 'changed-tag'].includes(failure) ? 1 : 0)
+    const count = ['discover', 'malformed-graph'].includes(failure) ? 0 : failure === 'repeated' ? 2 : 1
+    assert.equal(result.calls.match(/oras cp /g)?.length ?? 0, count)
+  })
+}
 
 for (const failure of ['ambiguous', 'unauthorized', 'absent', 'wrong-digest', 'manifest', 'wrong-version', 'wrong-layer',
   'blob', 'compare', 'conflict', 'uncertain', 'tag', 'changed', 'unreadable']) {
@@ -710,6 +780,7 @@ test('actual plugin promotion function propagates identity, comparison and looku
   const directory = await mkdtemp(path.join(tmpdir(), 'eg-chart-promotion-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const calls = path.join(directory, 'calls')
+  const subject = candidateChartRepository.replace(chartName, 'enterpriseglue-plugin-runtime') + '@' + chartDigest
   for (const failure of ['subject', 'compare', 'lookup', 'copy']) {
     await writeFile(calls, '')
     const result = spawnSync('bash', ['-c', `
@@ -717,17 +788,17 @@ set -euo pipefail
 candidate_chart_subject() { [[ "$FAILURE" != subject ]] || return 1; printf '%s' "$SUBJECT"; }
 candidate_compare_chart() { [[ "$FAILURE" != compare ]] || return 1; }
 candidate_resolve_optional() { [[ "$FAILURE" != lookup ]] || return 1; }
-oras() { printf '%s\\n' "$*" >> "$CALLS"; return 1; }
+copy_chart_by_digest() { printf '%s\\n' "$*" >> "$CALLS"; return 1; }
 publish_or_verify_chart() {${body[1]}
 }
 result="$(publish_or_verify_chart candidate.tgz ghcr.io/enterpriseglue/charts/enterpriseglue-plugin-runtime 0.2.9 runtimeChart)"
 printf 'unsafe-success'
-`], { encoding: 'utf8', env: { ...process.env, FAILURE: failure, CALLS: calls, CANDIDATE_RECEIPT: 'receipt.json', SUBJECT: `${candidateChartRepository}@${chartDigest}` } })
+`], { encoding: 'utf8', env: { ...process.env, FAILURE: failure, CALLS: calls, CANDIDATE_RECEIPT: 'receipt.json', CANDIDATE_PAYLOAD: 'payload', SUBJECT: subject } })
     assert.notEqual(result.status, 0, failure)
     assert.equal(result.stdout, '', failure)
     const actualCalls = await readFile(calls, 'utf8')
     if (failure !== 'copy') assert.equal(actualCalls, '', failure)
-    else assert.match(actualCalls, /^cp -r /)
+    else assert.equal(actualCalls, subject + ' ghcr.io/enterpriseglue/charts/enterpriseglue-plugin-runtime 0.2.9 payload/charts/candidate.tgz\n')
   }
 })
 
