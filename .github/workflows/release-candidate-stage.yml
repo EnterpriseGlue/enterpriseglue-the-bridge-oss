@@ -683,6 +683,8 @@ jobs:
     if: needs.resolve.outputs.should_stage == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs:
+      upgrade: ${{ steps.upgrade.outputs.upgrade }}
     permissions:
       contents: read
       packages: read
@@ -747,10 +749,30 @@ jobs:
           EG_FRONTEND_IMAGE_REF: ${{ needs.stage-application-images.outputs.frontend_image }}@${{ needs.stage-application-images.outputs.frontend_digest }}
         run: python3 scripts/test-selfhost-operaton-kit.py --live --tag "$RELEASE_TAG"
 
-      - name: Set up Node.js for candidate browser qualification
+      - name: Set up Node.js for candidate upgrade and browser qualification
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 24
+
+      - name: Check configuration diagnostic documentation for the candidate version
+        env:
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
+        run: node scripts/release-config-bundle-docs.mjs "$RELEASE_TAG"
+
+      - name: Set up Cosign for the previous distribution
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: v3.1.5
+
+      - name: Upgrade from the previous published release and restart on PostgreSQL
+        id: upgrade
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_REF: ${{ needs.resolve.outputs.source_ref }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
+          BACKEND_REF: ${{ needs.stage-application-images.outputs.backend_image }}@${{ needs.stage-application-images.outputs.backend_digest }}
+        run: node scripts/release-upgrade.mjs qualify
 
       - name: Set up pnpm for candidate browser qualification
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
@@ -1069,6 +1091,7 @@ jobs:
         id: publish
         shell: bash
         env:
+          UPGRADE: ${{ needs.qualify-application-images.outputs.upgrade }}
           SOURCE_REF: ${{ needs.resolve.outputs.source_ref }}
           RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
           BACKEND_REF: ${{ needs.stage-application-images.outputs.backend_image }}@${{ needs.stage-application-images.outputs.backend_digest }}
@@ -1087,6 +1110,7 @@ jobs:
           receipt="$payload/release-candidate.json"
           node scripts/release-candidate-receipt.mjs create \
             --output "$receipt" --artifacts "$payload" \
+            --upgrade "$UPGRADE" \
             --source-ref "$SOURCE_REF" --release-tag "$RELEASE_TAG" \
             --backend "$BACKEND_REF" --frontend "$FRONTEND_REF" \
             --managedShardBootstrap "$MANAGED_SHARD_BOOTSTRAP_REF" \

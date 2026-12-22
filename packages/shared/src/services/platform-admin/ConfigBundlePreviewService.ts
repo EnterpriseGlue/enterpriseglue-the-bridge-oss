@@ -10,13 +10,14 @@ import {
   ConfigIdentityProvisioningDirectoriesFileSchema,
   ConfigRolesFileSchema, ConfigRuntimeResourceSetsFileSchema, EnterpriseGlueConfigBundleSchema,
   ENTERPRISEGLUE_CONFIG_API_VERSION_V1ALPHA1, ENTERPRISEGLUE_CONFIG_API_VERSION_V1BETA1,
-  configBundleContractMetadataForApiVersion,
+  configBundleContractMetadataForApiVersion, hasLegacyGovernanceAliases,
   normalizeEnterpriseGlueConfigBundle,
 } from '@enterpriseglue/shared/schemas/platform-admin/config-bundle.js';
 import type { ConfigBundleContractMetadata } from '@enterpriseglue/shared/schemas/platform-admin/config-bundle.js';
 import { PermissionCatalog, SystemRoleDefinitions, rolePermissionDependencyError } from './permissions.js';
 import { hashCanonicalConfig } from './config-bundle-hash.js';
 import { config } from '../../config/index.js';
+import { isReleaseVersion } from '../../utils/release-version.js';
 import { validateIdentityProviderCallbackUrl } from './IdentityProviderEndpointPolicy.js';
 import { isEngineBackstopNativeAuthorizationEngineType } from '@enterpriseglue/shared/schemas/platform-admin/engine-backstop.js';
 import type {
@@ -88,6 +89,7 @@ export interface ConfigBundleValidationIssue {
 }
 export interface ConfigBundlePreview {
   valid: boolean;
+  releaseVersion?: string;
   canonicalHash?: string;
   contract?: ConfigBundleContractMetadata;
   errors: ConfigBundleValidationIssue[];
@@ -110,16 +112,32 @@ function issues(prefix: string, error: z.ZodError): RawValidationIssue[] {
   return error.issues.map((issue) => ({ path: [prefix, ...issue.path].join('.'), message: issue.message }));
 }
 
-function remediationFor(message: string): string {
-  if (message.includes('Imported file is missing')) return 'Add the declared file to the bundle files map, or remove it from bundle.imports.';
-  if (message.includes('File is not declared')) return 'Add the file path to bundle.imports, or remove the undeclared file from the bundle.';
-  if (message.includes('Unknown permission')) return 'Use a permission id from the EnterpriseGlue permission catalog that matches the role scope.';
-  if (message.includes('not tenant-safe')) return 'Use only permissions marked tenant-safe in the EnterpriseGlue permission catalog.';
-  if (message.includes('Unknown role key') || message.includes('Unknown group key') || message.includes('Unknown engine key') || message.includes('Unknown Engine Set key') || message.includes('Unknown runtime resource set key')) return 'Define the referenced object in this bundle or use an existing stable key.';
-  if (message.includes('scope')) return 'Use values that share the required authorization scope.';
-  if (message.includes('Duplicate')) return 'Use one unique stable key or import path for each configuration object.';
-  if (message.includes('plaintext') || message.includes('Secret')) return 'Replace the value with an allowed opaque env:// or file:// secret reference.';
-  return 'Correct the value at this path and run preview again before applying the bundle.';
+function remediationFor(message: string): Pick<ConfigBundleValidationIssue, 'code' | 'remediation'> {
+  if (message === 'Imported file is missing') {
+    return { code: 'CONFIG_BUNDLE_IMPORT_MISSING', remediation: 'Add the declared file to the bundle files map, or remove it from bundle.imports.' };
+  }
+  if (message === 'File is not declared in bundle imports') {
+    return { code: 'CONFIG_BUNDLE_IMPORT_UNDECLARED', remediation: 'Add the file path to bundle.imports, or remove the undeclared file from the bundle.' };
+  }
+  if (message.startsWith('Unknown permission')) {
+    return { code: 'CONFIG_BUNDLE_PERMISSION_INVALID', remediation: 'Use a permission id from the EnterpriseGlue permission catalog that matches the role scope.' };
+  }
+  if (message.endsWith('not tenant-safe')) {
+    return { code: 'CONFIG_BUNDLE_PERMISSION_INVALID', remediation: 'Use only permissions marked tenant-safe in the EnterpriseGlue permission catalog.' };
+  }
+  if (/^Unknown .+ key:/.test(message)) {
+    return { code: 'CONFIG_BUNDLE_REFERENCE_INVALID', remediation: 'Define the referenced object in this bundle or use an existing stable key.' };
+  }
+  if (message.includes(' scope and cannot')) {
+    return { code: 'CONFIG_BUNDLE_SCOPE_MISMATCH', remediation: 'Use values that share the required authorization scope.' };
+  }
+  if (message.startsWith('Duplicate')) {
+    return { code: 'CONFIG_BUNDLE_DUPLICATE', remediation: 'Use one unique stable key or import path for each configuration object.' };
+  }
+  if (/plaintext|secret reference|secrets must use/i.test(message)) {
+    return { code: 'CONFIG_BUNDLE_SECRET_REFERENCE', remediation: 'Use a supported secret reference such as env:// or file:// instead of a credential value.' };
+  }
+  return { remediation: 'Correct the value at this path and run preview again before applying the bundle.' };
 }
 
 function objectKeyForPath(path: string, input: ConfigBundlePreviewInput): string | undefined {
@@ -152,7 +170,7 @@ function enrichIssues(errors: RawValidationIssue[], input: ConfigBundlePreviewIn
     return {
       ...issue,
       severity: 'error',
-      remediation: remediationFor(issue.message),
+      ...remediationFor(issue.message),
       ...(objectKey ? { objectKey } : {}),
     };
   });
@@ -497,8 +515,7 @@ class ConfigBundlePreviewService {
     }
     const parsedBundle = EnterpriseGlueConfigBundleSchema.safeParse(input.bundle);
     if (!parsedBundle.success) {
-      const governanceAliasesPresent = inputApiVersion === ENTERPRISEGLUE_CONFIG_API_VERSION_V1ALPHA1
-        && Object.prototype.hasOwnProperty.call(input.bundle as Record<string, unknown>, 'settings');
+      const governanceAliasesPresent = hasLegacyGovernanceAliases(input.bundle);
       return {
         preview: {
           valid: false,
@@ -508,7 +525,7 @@ class ConfigBundlePreviewService {
         },
       };
     }
-    const normalized = normalizeEnterpriseGlueConfigBundle(parsedBundle.data);
+    const normalized = normalizeEnterpriseGlueConfigBundle(parsedBundle.data, input.bundle);
     const errors: RawValidationIssue[] = [];
     const counts: Record<string, number> = {};
     const normalizedFiles: Record<string, unknown> = {};
@@ -572,7 +589,9 @@ class ConfigBundlePreviewService {
   }
 
   preview(input: ConfigBundlePreviewInput, policy?: ConfigBundlePolicyContext): ConfigBundlePreview {
-    return this.compile(input, policy).preview;
+    const preview = this.compile(input, policy).preview;
+    const releaseVersion = process.env.ENTERPRISEGLUE_RELEASE_VERSION;
+    return isReleaseVersion(releaseVersion) ? { ...preview, releaseVersion } : preview;
   }
 }
 

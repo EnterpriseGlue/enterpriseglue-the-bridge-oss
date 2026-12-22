@@ -124,7 +124,7 @@
     "publisher": "Patrik Simek",
     "url": "https://patriksimek.cz"
   },
-  "mysql2@3.23.4": {
+  "mysql2@3.25.0": {
     "licenses": "MIT",
     "repository": "git+https://github.com/sidorares/node-mysql2.git",
     "publisher": "Andrey Sidorov",

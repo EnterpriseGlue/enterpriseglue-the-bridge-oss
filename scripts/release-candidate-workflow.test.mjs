@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import test from 'node:test'
 import { classifyChangedFiles } from './ci-change-classifier.mjs'
+import { checkDiagnosticDocs, checkReference, checkRelatedLinks } from './release-config-bundle-docs.mjs'
+import { diagnostics, reference } from './lib/config-bundle-diagnostics.mjs'
+import './config-bundle-ci-contract.test.mjs'
 import { mkdtemp, mkdir, writeFile, rm, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -398,11 +401,66 @@ test('charts and packages consume the signed candidate with a legacy recovery bo
   assert.match(packages, /New package publications require the signed candidate release_tag/)
 })
 
+test('the previous published upgrade gates signing and is rechecked before publication', () => {
+  const job = stage.slice(stage.indexOf('\n  qualify-application-images:\n'), stage.indexOf('\n  stage-toolchain:\n'))
+  const check = job.match(/      - name: Upgrade from the previous published release[^]*?run: node scripts\/release-upgrade\.mjs qualify/)[0]
+  assert.match(check, /id: upgrade/)
+  assert.doesNotMatch(check, /if:|continue-on-error:/)
+  assert.ok(check.includes('BACKEND_REF: ${{ needs.stage-application-images.outputs.backend_image }}@${{ needs.stage-application-images.outputs.backend_digest }}'))
+  assert.ok(job.includes('upgrade: ${{ steps.upgrade.outputs.upgrade }}'))
+  const signing = stage.slice(stage.indexOf('\n  publish-receipt:\n'), stage.indexOf('\n  finalize:\n'))
+  assert.match(signing, /needs: \[.*qualify-application-images/)
+  assert.ok(signing.includes('UPGRADE: ${{ needs.qualify-application-images.outputs.upgrade }}'))
+  assert.match(signing, /release-candidate-receipt\.mjs create[^]*?--upgrade "\$UPGRADE"[^]*?release-candidate-sign\.sh/)
+  const recheck = releasePlease.indexOf('node scripts/release-upgrade.mjs recheck "$candidate/release-candidate.json" .artifacts/release-publication/authorization.json')
+  assert.ok(recheck > releasePlease.indexOf('bash scripts/fetch-release-candidate.sh'))
+  assert.ok(recheck < releasePlease.indexOf('node scripts/release-publication-record.mjs create'))
+})
+
+test('diagnostic links and actionable sections gate candidate qualification and frozen publication', async () => {
+  const tag = 'v0.48.2'
+  assert.equal(checkDiagnosticDocs(tag), Object.keys(diagnostics).length)
+  const markdown = await read('../' + reference)
+  const heading = '## CONFIG_BUNDLE_API_VERSION_UNSUPPORTED'
+  for (const end of ['-->', '--!>']) {
+    const annotated = markdown.replace(heading, '<!-- release note\n' + heading + '\n' + end + '\n' + heading)
+    assert.equal(checkReference(annotated, '', tag), Object.keys(diagnostics).length)
+  }
+  for (const broken of [
+    markdown.replace(heading, '## Misspelled'),
+    markdown + '\n' + heading,
+    markdown.replace('**Action**', 'Missing remedy'),
+    markdown.replace('**Impact**', 'Missing consequence'),
+    markdown.replace(heading, '```\n' + heading + '\n```'),
+    markdown.replace(heading, '~~~markdown\n' + heading + '\n~~~'),
+    markdown.replace(heading, '<!--\n' + heading + '\n-->'),
+    markdown.replace(heading, heading.replace('BUNDLE', 'BUN<!-- hidden -->DLE')),
+    markdown.replace('**Action**', '**Act<!-- hidden -->ion**'),
+  ]) assert.throws(() => checkReference(broken, '', tag))
+  assert.throws(() => checkReference(markdown, 'CONFIG_BUNDLE_NOT_DOCUMENTED', tag), /Unregistered/)
+  assert.throws(() => checkReference(markdown, '', 'main'))
+  assert.throws(() => checkRelatedLinks('[guide](guide.md#missing)', () => '## Other heading'), /Missing documentation anchor/)
+  assert.throws(() => checkRelatedLinks('[guide](../../private.md)', () => ''), /relative documentation link/)
+  const stageJob = stage.slice(stage.indexOf('\n  qualify-application-images:\n'), stage.indexOf('\n  stage-toolchain:\n'))
+  assert.ok(stageJob.includes('run: node scripts/release-config-bundle-docs.mjs "$RELEASE_TAG"'))
+  const frozen = releasePlease.indexOf('node scripts/release-config-bundle-docs.mjs "$RELEASE_TAG" .artifacts/release-source')
+  assert.ok(frozen > releasePlease.indexOf('bash scripts/fetch-release-candidate.sh'))
+  assert.ok(frozen < releasePlease.indexOf('node scripts/release-publication-record.mjs create'))
+})
+
 test('candidate pipeline changes always re-run release readiness', () => {
   assert.match(detect, /node scripts\/ci-change-classifier\.mjs/)
   for (const changedPath of [
     '.github/workflows/release-candidate-stage.yml',
     'scripts/release-candidate-receipt.mjs',
+    'scripts/release-upgrade.mjs',
+    'scripts/release-upgrade-postgres.mjs',
+    'scripts/release-upgrade-bundle.json',
+    'scripts/release-config-bundle-docs.mjs',
+    'scripts/lib/config-bundle-diagnostics.mjs',
+    'scripts/config-bundle.mjs',
+    'scripts/fixtures/config-bundle-legacy-governance.json',
+    'docs/reference/configuration-bundle-diagnostics.md',
     'scripts/release-candidate-artifacts.sh',
     'scripts/fetch-release-candidate.sh',
   ]) {
@@ -410,6 +468,19 @@ test('candidate pipeline changes always re-run release readiness', () => {
     assert.equal(classification.workflow_or_release, true, changedPath)
     assert.equal(classification.run_release_readiness, true, changedPath)
   }
+})
+
+test('the diagnostics guide only adds release readiness and unknown fixtures still get broad CI', () => {
+  const docs = classifyChangedFiles([reference])
+  assert.equal(docs.run_release_readiness, true)
+  assert.equal(docs.run_documentation_guard, true)
+  for (const lane of ['run_postgres', 'run_oracle', 'run_engine_browser', 'run_ci_images']) {
+    assert.equal(docs[lane], false, lane)
+  }
+  assert.equal(classifyChangedFiles(['docs/reference/ordinary-guide.md']).run_release_readiness, false)
+  const unknown = classifyChangedFiles(['scripts/fixtures/unknown-file.json'])
+  assert.equal(unknown.unknown_high_risk, true)
+  assert.equal(unknown.run_database_matrix, true)
 })
 
 test('chart consumers enforce source-bound subjects before either copying or reusing public tags', () => {

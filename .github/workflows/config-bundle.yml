@@ -33,6 +33,10 @@ on:
           - apply
           - preview
           - none
+      fail_on_warning:
+        description: Block the deployment before the first apply if any bundle has a compatibility warning
+        type: boolean
+        default: false
       confirm_apply:
         description: Type APPLY only after reviewing the preview for this exact commit
         required: false
@@ -54,6 +58,7 @@ jobs:
     env:
       ENTERPRISEGLUE_API_URL: ${{ vars.ENTERPRISEGLUE_API_URL }}
       ENTERPRISEGLUE_API_TOKEN: ${{ secrets.ENTERPRISEGLUE_CONFIG_TOKEN }}
+      ENTERPRISEGLUE_CONFIG_FAIL_ON_WARNING: ${{ inputs.fail_on_warning }}
       ENTERPRISEGLUE_CONFIG_IDEMPOTENCY_KEY: config-bundle-${{ github.run_id }}
       ENTERPRISEGLUE_CONFIG_EXPECTED_TENANT_SCOPE: ${{ vars.ENTERPRISEGLUE_CONFIG_EXPECTED_TENANT_SCOPE }}
       ENTERPRISEGLUE_CONFIG_IDENTITY_RECONCILIATION_MODE: ${{ inputs.identity_reconciliation_mode }}

@@ -42,6 +42,9 @@ test('release drill verifies exact digests and cannot publish public artifacts',
     /CERTIFICATE_IDENTITY: \$\{\{ github\.server_url \}\}\/\$\{\{ github\.repository \}\}\/\.github\/workflows\/docker-images-reusable\.yml@\$\{\{ github\.ref \}\}/,
   )
   assert.doesNotMatch(drill, /CERTIFICATE_IDENTITY: .*release-canary\.yml/)
+  assert.ok(drill.includes('BACKEND_REF: ${{ needs.scratch-images.outputs.backend_image }}@${{ needs.scratch-images.outputs.backend_digest }}'))
+  assert.match(drill, /run: node scripts\/release-upgrade\.mjs canary/)
+  assert.doesNotMatch(drill, /release-upgrade\.mjs qualify/)
   assert.match(drill, /pnpm run test:release-readiness/)
   assert.match(drill, /publicationPerformed == false/)
   assert.match(drill, /publication-dry-run\.json/)

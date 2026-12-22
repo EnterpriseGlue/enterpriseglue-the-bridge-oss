@@ -332,6 +332,23 @@ describe('verified global OIDC callback and renewable sessions under forced Post
       const receipts=await runWithPlatformDatabaseCapability({kind:'config-bootstrap',bundleKey:'platform.signup-fixture',providerKeys:['bootstrap-oidc']},()=>runtime.getRepository(ConfigBundleApplyRun).find());
       expect(receipts).toHaveLength(1);expect(receipts[0].status).toBe('succeeded');
       expect(JSON.parse(receipts[0].resultJson!).bootstrap.status).toBe('applied');
+
+      // Simulate a previous compiler's preview while preserving the original file
+      // digest, scope and completed startup. The next boot must reuse this row.
+      const scope = { kind: 'config-bootstrap' as const, bundleKey: payload.bundle.metadata.key, providerKeys: ['bootstrap-oidc'] };
+      const previousHash = createHash('sha256').update('earlier compiler output').digest('hex');
+      const stored = JSON.parse(receipts[0].resultJson!);
+      await runWithPlatformDatabaseCapability(scope, () => runtime.getRepository(ConfigBundleApplyRun).update(
+        { id: receipts[0].id },
+        { canonicalHash: previousHash, resultJson: JSON.stringify({ ...stored, canonicalHash: previousHash }) },
+      ));
+      expect((await runConfigBundleBootstrap()).status).toBe('applied');
+      const restarted = await runWithPlatformDatabaseCapability(scope, () => runtime.getRepository(ConfigBundleApplyRun).find());
+      expect(restarted).toMatchObject([{ id: receipts[0].id, canonicalHash: previousHash }]);
+      expect(JSON.parse(restarted[0].resultJson!)).toEqual({ ...stored, canonicalHash: previousHash });
+      expect(await runtime.getRepository(ConfigBundleApplyRun).find()).toEqual([]);
+      expect(await runWithPlatformDatabaseCapability({ ...scope, bundleKey: 'platform.other' },
+        () => runtime.getRepository(ConfigBundleApplyRun).find())).toEqual([]);
     }finally{Object.assign(config,saved);vi.unstubAllEnvs();await rm(directory,{recursive:true,force:true});}
   });
   it('bounds login diagnostics to one provider/run and revokes deferred diagnostic work',async()=>{

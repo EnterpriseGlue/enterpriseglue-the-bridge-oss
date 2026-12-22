@@ -219,6 +219,26 @@ Both JSON endpoints expose only the bounded bootstrap mode/status, bundle or ver
 
 When bootstrap mode is `apply`, the persisted configuration apply-run receipt gains a `bootstrap` object after required startup reconciliation finishes or fails. This keeps the deployment receipt correlated to the canonical hash while preserving the same sanitized status contract; the Configuration Bundles UI displays that startup outcome in recent runs and run details.
 
+### Restarting after a backend upgrade
+
+Startup identifies each mounted file by its SHA-256 digest. The preview's
+`canonicalHash` also reflects compiler defaults and can change between
+releases. For example, 0.47.0 supplied `allowVerifiedEmailLinking: false`
+when a provider omitted it. Version 0.48.0 preserves that omission and also
+distinguishes an explicit engine registration policy from an omitted one.
+
+On restart, the backend validates the file, checks secret availability and
+verifies the target scope again. If the preview changed, only the startup
+service can reuse a successful, fully reconciled receipt for the same file,
+tenant scope, bundle key and API version. This preserves the original
+preview and persisted settings. It does not apply the new defaults.
+Each file in a mounted directory has its own receipt.
+
+Preserve the original receipts during upgrades. A conflicting, incomplete
+or failed receipt cannot authorize replay across different previews.
+Changes to the mounted bytes require the normal review and apply process.
+API and CLI requests still require a matching canonical hash on retry.
+
 Runtime authorization never reads the mounted JSON files directly.
 
 ## Docker Compose Changes
@@ -494,6 +514,14 @@ The repository also includes a manually dispatched GitHub Actions workflow at `.
   (`tenant-default` for the live OSS API; startup uses `platform`);
 - `identity_reconciliation_mode` is selected on workflow dispatch: `apply` is backward-compatible default behavior, `preview` records bounded stored-snapshot impact without replaying snapshots, and `none` skips that replay;
 - required reviewers for environments that permit `apply`.
+
+The workflow uses `--summary` to print corrective actions to stderr and keep
+the JSON artifact on stdout. Preview and apply both report compatibility
+warnings. For a provider that omits its email linking policy, the CLI also
+requests a read-only diff for the selected tenant and compares its preview
+hash. Set `fail_on_warning` to stop before applying any file when a
+compatibility warning is present. See the [diagnostic codes and remediation
+steps](../reference/configuration-bundle-diagnostics.md).
 
 When a bounded API `apply` replay is truncated, EnterpriseGlue records one durable continuation task per affected provider. Enable `CONFIG_BUNDLE_IDENTITY_REPLAY_INTERVAL_MS` on the backend to continue those pages. Startup bundle applies instead drain only the new apply run before readiness, within a 100-page/500-identity-per-page budget. The worker leases each task, cancels stale queued work when a newer bundle supersedes the same provider, and retries transient failures with capped exponential backoff. Inspect continuation state from the apply-run details in Platform Settings or `GET /api/authz/config-bundles/runs/{id}/identity-replay-tasks`.
 

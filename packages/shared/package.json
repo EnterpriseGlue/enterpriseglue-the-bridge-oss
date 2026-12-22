@@ -1,6 +1,6 @@
 {
   "name": "@enterpriseglue/shared",
-  "version": "0.41.1",
+  "version": "0.41.2",
   "description": "Shared utilities, contracts, and services for EnterpriseGlue",
   "license": "Apache-2.0",
   "repository": {
@@ -63,7 +63,7 @@
     "jsonwebtoken": "^9.0.2",
     "ldapts": "^9.0.0",
     "mssql": "^12.7.0",
-    "mysql2": "^3.14.3",
+    "mysql2": "^3.25.0",
     "nodemailer": "10.1.4",
     "octokit": "^5.0.5",
     "oracledb": "^6.0.0",
@@ -141,7 +141,7 @@
     "jsonwebtoken": "^9.0.2",
     "ldapts": "^9.0.0",
     "mssql": "^12.7.0",
-    "mysql2": "^3.14.3",
+    "mysql2": "^3.25.0",
     "nodemailer": "10.1.4",
     "octokit": "^5.0.5",
     "oracledb": "^6.0.0",

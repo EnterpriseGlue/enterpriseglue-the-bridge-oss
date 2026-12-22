@@ -90,8 +90,14 @@ export async function retainedReceipt(current, candidate, { run = command, verif
   selectOriginalReceipt(current, { schemaVersion: 'enterpriseglue-distribution-lock/v1', sourceRevision: candidate.sourceRevision,
     version: candidate.releaseTag.slice(1), pluginToolchain: current,
     application: Object.fromEntries(['backend', 'frontend'].map(role => [role, {subject: candidate.subjects[role].subject, platforms: ['linux/amd64', 'linux/arm64']}])) }, candidate)
-  const digest = await resolveDistribution(candidate.releaseTag, {run})
-  if (digest === null) return structuredClone(current)
+  const distribution = await readPublishedDistribution(candidate.releaseTag, { run, verify })
+  if (!distribution) return structuredClone(current)
+  return selectOriginalReceipt(current, distribution.lock, candidate)
+}
+
+export async function readPublishedDistribution(tag, { run = command, verify = verifyDistributionSignature } = {}) {
+  const digest = await resolveDistribution(tag, { run })
+  if (digest === null) return null
   const subject = registry + '@' + digest
   await verify(subject)
   const raw = await run('oras', ['manifest', 'fetch', subject])
@@ -104,7 +110,7 @@ export async function retainedReceipt(current, candidate, { run = command, verif
   const bytes = await run('oras', ['blob', 'fetch', '--output', '-', registry + '@' + layer.digest])
   assert.equal(Buffer.byteLength(bytes), layer.size)
   assert.equal('sha256:' + hash(bytes), layer.digest)
-  return selectOriginalReceipt(current, JSON.parse(bytes), candidate)
+  return { digest, lock: JSON.parse(bytes) }
 }
 
 async function main(args) {

@@ -70,6 +70,8 @@ import type {
   ConfigBundleIdentityReconciliationMode as SchemaConfigBundleIdentityReconciliationMode,
 } from '@enterpriseglue/shared/schemas/platform-admin/config-bundle.js';
 import {
+  ConfigBundleApplyReconciliationSchema,
+  ConfigBundleBootstrapStatusSchema,
   configBundleContractMetadataForApiVersion,
   ENTERPRISEGLUE_CONFIG_API_VERSION_V1ALPHA1,
   ENTERPRISEGLUE_CONFIG_API_VERSION_V1BETA1,
@@ -77,6 +79,11 @@ import {
 
 /** Compatibility alias for consumers of the apply service. */
 export type ConfigBundleIdentityReconciliationMode = SchemaConfigBundleIdentityReconciliationMode;
+
+type ConfigBundleApplyPolicy = ConfigBundlePolicyContext & {
+  /** Digest of the bytes read by startup ingress. Never take this from an API request. */
+  bootstrapFileHash?: string;
+};
 
 export interface ConfigBundleApplyInput extends ConfigBundlePreviewInput {
   expectedPreviewHash: string;
@@ -214,11 +221,21 @@ function parseStoredReconciliation(value: unknown): ConfigBundleApplyResult['rec
   };
 }
 
-function parseStoredResult(value: string | null, bundleApiVersion?: string | null): ConfigBundleApplyResult | null {
-  if (!value) return null;
+function parseStoredResult(run: ConfigBundleApplyRun, bootstrapFileHash?: string): ConfigBundleApplyResult | null {
+  const { resultJson, bundleApiVersion } = run;
+  if (!resultJson) return null;
   try {
-    const parsed = JSON.parse(value) as Partial<ConfigBundleApplyResult>;
+    const parsed = JSON.parse(resultJson) as Partial<ConfigBundleApplyResult> & { bootstrap?: unknown };
     if (!parsed || typeof parsed.canonicalHash !== 'string' || !Array.isArray(parsed.changes)) return null;
+    if (bootstrapFileHash) {
+      const bootstrap = ConfigBundleBootstrapStatusSchema.safeParse(parsed.bootstrap);
+      if (!bootstrap.success || bootstrap.data.mode !== 'apply' || bootstrap.data.status !== 'applied'
+        || bootstrap.data.reconciliation !== 'completed' || bootstrap.data.issueCode !== null
+        || bootstrap.data.secretPreflight === 'failed'
+        || bootstrap.data.hash !== bootstrapFileHash || parsed.applyRunId !== run.id
+        || parsed.canonicalHash !== run.canonicalHash || !/^[a-f0-9]{64}$/.test(parsed.canonicalHash)
+        || !ConfigBundleApplyReconciliationSchema.safeParse(parsed.reconciliation).success) return null;
+    }
     const storedContract = parsed.contract && typeof parsed.contract === 'object'
       ? parsed.contract as SchemaConfigBundleContractMetadata
       : bundleApiVersion === ENTERPRISEGLUE_CONFIG_API_VERSION_V1ALPHA1
@@ -255,12 +272,18 @@ function auditApplyChangeSummary(change: ConfigBundleDiffChange): Record<string,
   };
 }
 
-function replayExistingApplyRun(run: ConfigBundleApplyRun, canonicalHash: string, bundleKey: string): ConfigBundleApplyResult {
-  if (run.canonicalHash !== canonicalHash || run.bundleKey !== bundleKey) {
+function replayExistingApplyRun(
+  run: ConfigBundleApplyRun, canonicalHash: string, bundleKey: string, bootstrapFileHash?: string,
+): ConfigBundleApplyResult {
+  // A release can change compiler defaults without changing the mounted bytes.
+  // Only a completed startup receipt can prove that the exact file already ran.
+  // Return its original result without applying new defaults or rewriting its preview.
+  const changedPreview = run.canonicalHash !== canonicalHash;
+  if (run.bundleKey !== bundleKey || (changedPreview && !bootstrapFileHash)) {
     return fail('Idempotency key is already associated with a different configuration bundle', 409);
   }
   if (run.status === 'succeeded') {
-    const result = parseStoredResult(run.resultJson, run.bundleApiVersion);
+    const result = parseStoredResult(run, changedPreview ? bootstrapFileHash : undefined);
     if (!result) return fail('Configuration apply receipt is unavailable for this idempotency key', 409);
     return { ...result, idempotent: true, applyRunId: run.id };
   }
@@ -295,7 +318,7 @@ async function writeAudit(manager: EntityManager, input: {
  * being silently ignored.
  */
 class ConfigBundleApplyService {
-  async apply(input: ConfigBundleApplyInput, policy?: ConfigBundlePolicyContext): Promise<ConfigBundleApplyResult> {
+  async apply(input: ConfigBundleApplyInput, policy?: ConfigBundleApplyPolicy): Promise<ConfigBundleApplyResult> {
     const identityReconciliationMode = input.identityReconciliationMode || 'apply';
     if (!['none', 'preview', 'apply'].includes(identityReconciliationMode)) {
       return fail('Identity reconciliation mode must be none, preview, or apply', 422);
@@ -359,12 +382,22 @@ class ConfigBundleApplyService {
     }
     const dataSource = await getDataSource();
     const idempotencyKey = input.idempotencyKey?.trim() || null;
+    const replay = (run: ConfigBundleApplyRun, canonicalHash: string) => {
+      const fileHash = policy?.bootstrapFileHash;
+      const sameStartup = fileHash && /^[a-f0-9]{64}$/.test(fileHash)
+        && idempotencyKey === `bootstrap:${fileHash}` && run.idempotencyKey === idempotencyKey
+        && policy.tenantReferencePrincipalType === 'system' && policy.tenantReferencePrincipalId === 'system:config-bootstrap'
+        && input.actorId === policy.tenantReferencePrincipalId && run.actorId === input.actorId
+        && run.tenantScopeKey === actualTenantScope && run.tenantId === tenantId
+        && run.bundleApiVersion === contract.inputApiVersion;
+      return replayExistingApplyRun(run, canonicalHash, manifest.metadata.key, sameStartup ? fileHash : undefined);
+    };
     let applyRunId: string | null = null;
     if (idempotencyKey) {
       const existing = await dataSource.getRepository(ConfigBundleApplyRun).findOne({
         where: { tenantScopeKey: actualTenantScope, idempotencyKey },
       });
-      if (existing) return replayExistingApplyRun(existing, compilation.preview.canonicalHash, manifest.metadata.key);
+      if (existing) return replay(existing, compilation.preview.canonicalHash);
     }
     const diff = await configBundleDiffService.diff(input, tenantId, policy);
     if (!diff.valid || !diff.canonicalHash) return fail('Configuration bundle diff is invalid', 422);
@@ -401,7 +434,7 @@ class ConfigBundleApplyService {
     } catch (error) {
       if (idempotencyKey) {
         const concurrent = await runRepo.findOne({ where: { tenantScopeKey: scopeKey, idempotencyKey } });
-        if (concurrent) return replayExistingApplyRun(concurrent, diff.canonicalHash, manifest.metadata.key);
+        if (concurrent) return replay(concurrent, diff.canonicalHash);
       }
       throw error;
     }

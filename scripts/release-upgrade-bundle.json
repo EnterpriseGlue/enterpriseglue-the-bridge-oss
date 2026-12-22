@@ -1,0 +1,29 @@
+{
+  "bundle": {
+    "apiVersion": "enterpriseglue.ai/v1alpha1",
+    "kind": "EnterpriseGlueConfigBundle",
+    "metadata": { "key": "upgrade.authz", "owner": "platform" },
+    "tenantKey": "upgrade",
+    "mode": "authoritative",
+    "imports": ["./identity-providers.json"]
+  },
+  "files": {
+    "./identity-providers.json": {
+      "identityProviders": [{
+        "key": "upgrade-saml",
+        "type": "saml",
+        "authenticationMode": "direct",
+        "sync": { "triggers": ["login"] },
+        "saml": {
+          "entityId": "enterpriseglue-ai",
+          "idpEntityId": "https://idp.example.test",
+          "callbackUrl": "https://app.example.test/api/auth/providers/saml/callback",
+          "ssoUrl": "https://idp.example.test/sso",
+          "nameIdAttribute": "nameID",
+          "signingCertificateRef": "EG_SYNTHETIC_CERT",
+          "requireSignedResponse": false
+        }
+      }]
+    }
+  }
+}

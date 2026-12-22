@@ -78,8 +78,8 @@ importers:
         specifier: ^12.0.0
         version: 12.7.0
       mysql2:
-        specifier: ^3.14.0
-        version: 3.23.4(@types/node@25.9.5)
+        specifier: ^3.25.0
+        version: 3.25.0(@types/node@25.9.5)
       pg:
         specifier: ^8.11.3
         version: 8.23.0
@@ -165,8 +165,8 @@ importers:
         specifier: ^12.7.0
         version: 12.7.0
       mysql2:
-        specifier: ^3.23.2
-        version: 3.23.4(@types/node@25.9.5)
+        specifier: ^3.25.0
+        version: 3.25.0(@types/node@25.9.5)
       nodemailer:
         specifier: 10.1.4
         version: 10.1.4
@@ -199,7 +199,7 @@ importers:
         version: 7.4.10
       typeorm:
         specifier: ^0.3.31
-        version: 0.3.31(patch_hash=6fd97564822ac88a2a7b71c09f138a3fe264b0169af85eb5bf7fee473dcfbd4b)(@google-cloud/spanner@9.1.0)(babel-plugin-macros@3.1.0)(mssql@12.7.0)(mysql2@3.23.4(@types/node@25.9.5))(oracledb@6.10.0)(pg@8.23.0)(sql.js@1.14.2)
+        version: 0.3.31(patch_hash=6fd97564822ac88a2a7b71c09f138a3fe264b0169af85eb5bf7fee473dcfbd4b)(@google-cloud/spanner@9.1.0)(babel-plugin-macros@3.1.0)(mssql@12.7.0)(mysql2@3.25.0(@types/node@25.9.5))(oracledb@6.10.0)(pg@8.23.0)(sql.js@1.14.2)
       undici:
         specifier: ^7.30.1
         version: 7.30.1
@@ -497,8 +497,8 @@ importers:
         specifier: ^12.7.0
         version: 12.7.0
       mysql2:
-        specifier: ^3.14.3
-        version: 3.23.4(@types/node@25.9.5)
+        specifier: ^3.25.0
+        version: 3.25.0(@types/node@25.9.5)
       nodemailer:
         specifier: 10.1.4
         version: 10.1.4
@@ -525,7 +525,7 @@ importers:
         version: 7.4.10
       typeorm:
         specifier: ^0.3.31
-        version: 0.3.31(patch_hash=6fd97564822ac88a2a7b71c09f138a3fe264b0169af85eb5bf7fee473dcfbd4b)(@google-cloud/spanner@9.1.0)(babel-plugin-macros@3.1.0)(mssql@12.7.0)(mysql2@3.23.4(@types/node@25.9.5))(oracledb@6.10.0)(pg@8.23.0)(sql.js@1.14.2)
+        version: 0.3.31(patch_hash=6fd97564822ac88a2a7b71c09f138a3fe264b0169af85eb5bf7fee473dcfbd4b)(@google-cloud/spanner@9.1.0)(babel-plugin-macros@3.1.0)(mssql@12.7.0)(mysql2@3.25.0(@types/node@25.9.5))(oracledb@6.10.0)(pg@8.23.0)(sql.js@1.14.2)
       typescript:
         specifier: ^5.8.3
         version: 5.9.3
@@ -942,8 +942,8 @@ importers:
         specifier: ^12.7.0
         version: 12.7.0
       mysql2:
-        specifier: ^3.14.3
-        version: 3.23.4(@types/node@25.9.5)
+        specifier: ^3.25.0
+        version: 3.25.0(@types/node@25.9.5)
       nodemailer:
         specifier: 10.1.4
         version: 10.1.4
@@ -967,7 +967,7 @@ importers:
         version: 7.4.10
       typeorm:
         specifier: ^0.3.31
-        version: 0.3.31(patch_hash=6fd97564822ac88a2a7b71c09f138a3fe264b0169af85eb5bf7fee473dcfbd4b)(@google-cloud/spanner@9.1.0)(babel-plugin-macros@3.1.0)(mssql@12.7.0)(mysql2@3.23.4(@types/node@25.9.5))(oracledb@6.10.0)(pg@8.23.0)(sql.js@1.14.2)
+        version: 0.3.31(patch_hash=6fd97564822ac88a2a7b71c09f138a3fe264b0169af85eb5bf7fee473dcfbd4b)(@google-cloud/spanner@9.1.0)(babel-plugin-macros@3.1.0)(mssql@12.7.0)(mysql2@3.25.0(@types/node@25.9.5))(oracledb@6.10.0)(pg@8.23.0)(sql.js@1.14.2)
       typescript:
         specifier: ^5.8.3
         version: 5.9.3
@@ -4430,8 +4430,8 @@ packages:
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
 
-  lru.min@1.1.4:
-    resolution: {integrity: sha512-DqC6n3QQ77zdFpCMASA1a3Jlb64Hv2N2DciFGkO/4L9+q/IpIAuRlKOvCXabtRW6cQf8usbmM6BE/TOPysCdIA==}
+  lru.min@1.1.5:
+    resolution: {integrity: sha512-5J9ysMYUpYIg9RF2vJpy9SinEmSviFSe0GyPpCQ4L5QSkLAgeLXlTAOu2ZwWUU5m+0SBl6gUU1R1ZQB3aKypfA==}
     engines: {bun: '>=1.0.0', deno: '>=1.30.0', node: '>=8.0.0'}
 
   lucide-react@0.577.0:
@@ -4571,15 +4571,11 @@ packages:
     resolution: {integrity: sha512-dkEJPVvun4FryqBmZ5KhDo0K9iDXAwn08tMLDinNdRBNPcYEDiWYysLcc6k3mjTMlbP9KyylvRpd4wFtwrT9rw==}
     engines: {node: ^20.17.0 || >=22.9.0}
 
-  mysql2@3.23.4:
-    resolution: {integrity: sha512-J1Rgl8Oy5iw3mOBjKeTMQ3cJNjMYtJYavQVXShsMtSj9rKV8Q1+QaGKNJqDVQFcNINqYYp6Vxd90r69cCoBxBA==}
+  mysql2@3.25.0:
+    resolution: {integrity: sha512-uImBgrg4QjhwsTPT345hT0hBV55/QVX14AaO9J2H9qpVck6OCJ6w/j4tARZLdR0O0K91qtoE1C8YfTqg/I3j+A==}
     engines: {node: '>= 8.0'}
     peerDependencies:
       '@types/node': '>= 8'
-
-  named-placeholders@1.1.6:
-    resolution: {integrity: sha512-Tz09sEL2EEuv5fFowm419c1+a/jSMiBjI9gHxVLrVdbUkkNUUfjsVYs9pVZu5oCon/kmRh9TfLEObFtkVxmY0w==}
-    engines: {node: '>=8.0.0'}
 
   nanoid@3.3.18:
     resolution: {integrity: sha512-DTg4MJbGMWkfi6VZFdNt2/caMbQy4Ou+Op/hJQvGEWcnVfoA1QA+xzRKAzw9jD6+GVOOeYr/mIcuDSdug6F6+w==}
@@ -5179,8 +5175,8 @@ packages:
     resolution: {integrity: sha512-UcjcJOWknrNkF6PLX83qcHM6KHgVKNkV62Y8a5uYDVv9ydGQVwAHMKqHdJje1VTWpljG0WYpCDhrCdAOYH4TWg==}
     engines: {node: '>= 10.x'}
 
-  sql-escaper@1.5.1:
-    resolution: {integrity: sha512-4toX5E1fQbBrpfXidaHnF0669nkAdETeIPTs2SUjxxD7RRIs9ICG4gtpmfc68JCEKehsdwLFqBu9VlQqZ1P1gg==}
+  sql-escaper@1.10.5:
+    resolution: {integrity: sha512-DotNgN3M23/3vqZnryYwphKRx5gzKLgc/9jVQ73ZaD3JkgTvqLJh2dc+pXH//EbLbvORU9ibedWFbKUN389EFg==}
     engines: {bun: '>=1.0.0', deno: '>=2.0.0', node: '>=12.0.0'}
 
   sql-highlight@6.1.0:
@@ -9958,7 +9954,7 @@ snapshots:
     dependencies:
       yallist: 3.1.1
 
-  lru.min@1.1.4: {}
+  lru.min@1.1.5: {}
 
   lucide-react@0.577.0(react@19.2.6):
     dependencies:
@@ -10105,20 +10101,15 @@ snapshots:
 
   mute-stream@3.0.0: {}
 
-  mysql2@3.23.4(@types/node@25.9.5):
+  mysql2@3.25.0(@types/node@25.9.5):
     dependencies:
       '@types/node': 25.9.5
       aws-ssl-profiles: 1.1.2
       generate-function: 2.3.1
       iconv-lite: 0.7.3
       long: 5.3.2
-      lru.min: 1.1.4
-      named-placeholders: 1.1.6
-      sql-escaper: 1.5.1
-
-  named-placeholders@1.1.6:
-    dependencies:
-      lru.min: 1.1.4
+      lru.min: 1.1.5
+      sql-escaper: 1.10.5
 
   nanoid@3.3.18: {}
 
@@ -10721,7 +10712,7 @@ snapshots:
 
   split2@4.2.0: {}
 
-  sql-escaper@1.5.1: {}
+  sql-escaper@1.10.5: {}
 
   sql-highlight@6.1.0: {}
 
@@ -11009,7 +11000,7 @@ snapshots:
       tunnel: 0.0.6
       underscore: 1.13.8
 
-  typeorm@0.3.31(patch_hash=6fd97564822ac88a2a7b71c09f138a3fe264b0169af85eb5bf7fee473dcfbd4b)(@google-cloud/spanner@9.1.0)(babel-plugin-macros@3.1.0)(mssql@12.7.0)(mysql2@3.23.4(@types/node@25.9.5))(oracledb@6.10.0)(pg@8.23.0)(sql.js@1.14.2):
+  typeorm@0.3.31(patch_hash=6fd97564822ac88a2a7b71c09f138a3fe264b0169af85eb5bf7fee473dcfbd4b)(@google-cloud/spanner@9.1.0)(babel-plugin-macros@3.1.0)(mssql@12.7.0)(mysql2@3.25.0(@types/node@25.9.5))(oracledb@6.10.0)(pg@8.23.0)(sql.js@1.14.2):
     dependencies:
       '@sqltools/formatter': 1.2.5
       ansis: 4.3.1
@@ -11029,7 +11020,7 @@ snapshots:
     optionalDependencies:
       '@google-cloud/spanner': 9.1.0
       mssql: 12.7.0
-      mysql2: 3.23.4(@types/node@25.9.5)
+      mysql2: 3.25.0(@types/node@25.9.5)
       oracledb: 6.10.0
       pg: 8.23.0
       sql.js: 1.14.2

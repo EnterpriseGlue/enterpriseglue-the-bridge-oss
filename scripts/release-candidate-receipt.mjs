@@ -6,6 +6,7 @@ import path from 'node:path'
 import process from 'node:process'
 
 import { canonicalJson, parseManagedShardBootstrapManifest } from './managed-shard-bootstrap-contract.mjs'
+import { verifyUpgrade } from './release-upgrade.mjs'
 
 const SCHEMA_VERSION = 'enterpriseglue-release-candidate/v1'
 const REQUIRED_SUBJECTS = [
@@ -277,10 +278,12 @@ async function createReceipt(args) {
     releaseTag,
     publicationPerformed: false,
     subjects,
+    upgrade: JSON.parse(requireValue(args, 'upgrade')),
     schemaEpoch: schemaEpochProjection(schemaEpochManifest, schemaEpochArtifact),
     managedShardBootstrap: managedShardBootstrapProjection(managedShardBootstrapManifest, managedShardBootstrapArtifact),
     artifacts,
   }
+  verifyUpgrade(receipt)
   await writeFile(output, `${JSON.stringify(receipt, null, 2)}\n`)
   return receipt
 }
@@ -300,6 +303,7 @@ async function verifyReceipt(args) {
     fail('Candidate receipt has an incomplete subject set')
   }
   for (const name of REQUIRED_SUBJECTS) validateSubject(name, receipt.subjects[name]?.subject)
+  verifyUpgrade(receipt, { readingReceipt: true })
 
   const actualArtifacts = await collectArtifacts(artifactDirectory)
   if (JSON.stringify(receipt.artifacts) !== JSON.stringify(actualArtifacts)) {

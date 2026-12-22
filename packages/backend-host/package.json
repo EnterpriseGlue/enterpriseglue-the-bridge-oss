@@ -1,6 +1,6 @@
 {
   "name": "@enterpriseglue/backend-host",
-  "version": "0.34.1",
+  "version": "0.34.2",
   "description": "OSS backend host for EnterpriseGlue — Express app, route modules, enterprise loader, and server bootstrap",
   "license": "Apache-2.0",
   "repository": {
@@ -50,7 +50,7 @@
     "ldapts": "^9.0.0",
     "morgan": "^1.12.1",
     "mssql": "^12.7.0",
-    "mysql2": "^3.14.3",
+    "mysql2": "^3.25.0",
     "nodemailer": "10.1.4",
     "octokit": "^5.0.5",
     "oracledb": "^6.0.0",
