@@ -2,7 +2,7 @@
 
 This project includes software developed by third parties. The following notices are provided for attribution purposes.
 
-Generated at: 2026-12-18T07:56:29.864Z
+Generated at: 2026-12-22T02:20:12.144Z
 
 Generated from:
 - third_party_licenses.json
@@ -90,7 +90,7 @@ Generated from:
 | lucide-react | 0.577.0 | ISC | https://github.com/lucide-icons/lucide.git | frontend |
 | morgan | 1.12.1 | MIT | expressjs/morgan | backend, packages/backend-host |
 | mssql | 12.7.0 | MIT | git+https://github.com/tediousjs/node-mssql.git | backend, packages/backend-host |
-| mysql2 | 3.23.4 | MIT | git+https://github.com/sidorares/node-mysql2.git | backend, packages/backend-host |
+| mysql2 | 3.25.0 | MIT | git+https://github.com/sidorares/node-mysql2.git | backend, packages/backend-host |
 | nodemailer | 10.1.4 | MIT-0 | https://github.com/nodemailer/nodemailer.git | backend, packages/backend-host |
 | octokit | 5.0.5 | MIT | github:octokit/octokit.js | backend, packages/backend-host |
 | oracledb | 6.10.0 | (Apache-2.0 OR UPL-1.0) | git://github.com/oracle/node-oracledb.git | backend, packages/backend-host |

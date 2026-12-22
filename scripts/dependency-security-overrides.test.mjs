@@ -32,6 +32,17 @@ const isPatchedFastUri = (version) => {
   return isAtLeast(`${major}.${minor}.${patch}`, minimum)
 }
 
+test('the MySQL driver meets the CVE-2026-139877 fix floor in the lockfile and both runtime consumers', async () => {
+  const lock = await readFile(new URL('pnpm-lock.yaml', root), 'utf8')
+  const versions = [...lock.matchAll(/^ {2}mysql2@(\d+\.\d+\.\d+):$/gm)].map(match => match[1])
+  assert.ok(versions.length > 0, 'expected a locked MySQL driver')
+  for (const version of versions) assert.ok(isAtLeast(version, [3, 25, 0]), `mysql2 ${version} is below 3.25.0`)
+  for (const name of ['backend', 'packages/backend-host']) {
+    const load = createRequire(new URL(`${name}/package.json`, root))
+    assert.ok(versions.includes(load('mysql2/package.json').version), `${name} must resolve the patched driver`)
+  }
+})
+
 test('request logging stays patched and vulnerable archive reader cannot return', async () => {
   const lockText = await readFile(new URL('pnpm-lock.yaml', root), 'utf8')
   const versions = [...lockText.matchAll(/^ {2}morgan@(\d+\.\d+\.\d+):$/gm)].map(match => match[1])

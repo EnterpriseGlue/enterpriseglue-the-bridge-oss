@@ -40,6 +40,7 @@
     ]
   },
   "security": [
+    "The backend ships mysql2 3.25.0 to address CVE-2026-139877. Integrations supplying the optional MySQL driver to @enterpriseglue/shared must use 3.25.0 or later in the 3.x line. Deployments using the bundled driver need no configuration change.",
     "Only system startup can replay a completed receipt for the same file, scope and bundle across different preview hashes. SAML signature requirements are unchanged."
   ],
   "documentation": [
