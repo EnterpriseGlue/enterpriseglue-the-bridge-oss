@@ -1,0 +1,27 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "candidate-chart-tag-recovery",
+  "type": "fix",
+  "scope": "release",
+  "breaking": false,
+  "audiences": ["operators", "developers"],
+  "summary": "Recover a missing Helm chart tag when the registry briefly cannot find a newly uploaded release candidate.",
+  "userImpact": [],
+  "upgrade": {"required": false, "instructions": []},
+  "configuration": [],
+  "api": {"compatibility": "none", "changes": []},
+  "database": {"migrations": [], "rollbackSupported": true, "notes": []},
+  "security": ["Recovery verifies the uploaded chart against the local archive and stops on a conflicting digest or uncertain registry response. Public chart tags and signing requirements are unchanged."],
+  "documentation": ["docs/runbooks/release-artifact-promotion.md"],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "Engineering",
+    "pages": [],
+    "reason": "Only the protected release pipeline stages candidate chart tags."
+  },
+  "knownLimitations": ["If the uploaded manifest stays unavailable after the bounded checks, candidate staging stops before signing."],
+  "rollback": ["Revert the staging helper and requalify the release candidate without replacing any published chart."],
+  "validation": ["Release workflow tests cover delayed visibility, missing and conflicting tags, and failed verification. The non-publishing canary exercises tag recovery in a disposable registry."],
+  "packages": []
+}

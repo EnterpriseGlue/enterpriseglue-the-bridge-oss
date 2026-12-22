@@ -173,6 +173,27 @@ helm push --plain-http "$RBAC_ARCHIVE" \
 helm push --plain-http "$MANAGER_ARCHIVE" \
   "oci://$REGISTRY/enterpriseglue/charts" >/dev/null
 
+# Reproduce an uploaded manifest without its version tag. Exercise the same
+# recovery and immutable readback used by staging, entirely inside local Zot.
+(
+  cd "$ROOT_DIR"
+  source scripts/release-candidate-artifacts.sh
+  export RUNNER_TEMP="$WORK"
+  chart=enterpriseglue-plugin-runtime
+  repository="$REGISTRY/enterpriseglue/rehearsal/$chart"
+  original="$(oras resolve --plain-http "$REGISTRY/enterpriseglue/charts/$chart:$VERSION")"
+  oras cp --from-plain-http --to-plain-http \
+    "$REGISTRY/enterpriseglue/charts/$chart@$original" "$repository:seed"
+  oras() { command oras "$@" --plain-http; }
+  missing="$(candidate_resolve_optional "$repository:$VERSION")"
+  [[ -z "$missing" ]]
+  candidate_recover_chart_tag "$RUNTIME_ARCHIVE" "$repository" "$VERSION" "$original"
+  restored="$(candidate_wait_for_chart "$repository:$VERSION")"
+  [[ "$restored" == "$original" ]]
+  candidate_compare_chart "$RUNTIME_ARCHIVE" "$repository" "$restored" false "$VERSION"
+  echo "Verified missing chart tag recovery in the disposable registry"
+)
+
 INSTALLER_TAG="$REGISTRY/enterpriseglue/plugin-installer:$VERSION-local"
 MANAGER_TAG="$REGISTRY/enterpriseglue/plugin-manager:$MANAGER_VERSION-local"
 oras cp \
