@@ -106,7 +106,8 @@ test('the public repository policy only allows four metadata workflows on pull_r
     if (!targets.includes(name) && name !== 'release-autopilot-reusable.yml') continue
 
     // Inspect the called workflow too. No shell, checkout, artifacts or PR expressions in scripts.
-    assert.doesNotMatch(source, /^\s*(?:-\s*)?(?:run|container|services):|secrets: inherit/m, name)
+    assert.doesNotMatch(source, /^\s*(?:-\s*)?(?:run|container|services)\s*:/m, name)
+    assert.doesNotMatch(source, /\bsecrets\s*:\s*['"]?inherit\b/, name)
     const actions = [...source.matchAll(/^\s*(?:-\s*)?uses:\s*(\S+)/gm)].map(match => match[1])
     assert.ok(actions.length, name)
     for (const action of actions) {
