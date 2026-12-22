@@ -167,13 +167,24 @@ or policy values are exposed in this public response.
 ## Shared account profile
 
 The documentation user icon links through `GET /auth/account` on the gateway to
-`/documentation/access?view=account` on this account service. This is the existing
-neutral account shell, so it requires no new Cloud edge path or tenant selection.
+`/documentation/access?view=account` on this account service. The signed-in
+settings layout shares the sign-in shell, its Carbon Gray 100 theme and its
+product header. It requires no tenant selection. The decorative process
+illustration stays behind the settings grid and hides on narrow screens.
+Sign-in, verification, required resets and pending connection prompts take
+precedence over settings. A new documentation handoff with `state` or
+`challenge` clears the stored account view so it can resume the requested guide.
 The page shows the signed-in account email and edits first/last name through
 `PATCH /api/auth/me`, with the same 100-character limits and audit as ordinary
 profile editing. The API accepts verified, active Cloud-account browser sessions
 as well as its existing tenant sessions. Documentation reading/grant tokens remain
 invalid for profile changes; the browser client retains its standard XSRF checks.
+
+Only the profile form submits name changes. Discarding edits clears the local
+draft without writing to the API. Account sign-in methods appear for verified
+sessions outside a tenant. The provider list supplies connection status.
+Redirects to link a provider require confirmation and wait until the user saves
+or discards any profile edits. Navigation links never submit the form.
 
 The existing documentation-intent login preserves the account view using a
 view-only session-storage marker. No authentication authority is stored there.

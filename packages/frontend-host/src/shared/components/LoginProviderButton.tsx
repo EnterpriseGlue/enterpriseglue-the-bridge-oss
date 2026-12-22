@@ -10,7 +10,7 @@ type ProviderBrand = 'google' | 'microsoft' | 'apple';
 
 // Exact public names only: configuration keys and domains are not brand proof.
 // This affects artwork, never provider identity, routing, or authorization.
-export function getLoginProviderBrand(provider: PublicLoginProvider): ProviderBrand | null {
+export function getLoginProviderBrand(provider: Pick<PublicLoginProvider, 'displayName' | 'loginMethod' | 'protocol'>): ProviderBrand | null {
   if (provider.loginMethod !== 'redirect' || provider.protocol === 'ldap') return null;
   switch (provider.displayName.trim().toLowerCase()) {
     case 'google':
@@ -22,6 +22,10 @@ export function getLoginProviderBrand(provider: PublicLoginProvider): ProviderBr
     case 'sign in with apple': return 'apple';
     default: return null;
   }
+}
+
+export function LoginProviderLogo({ brand }: { brand: ProviderBrand }) {
+  return <img src={brand === 'google' ? googleLogo : brand === 'apple' ? appleLogo : microsoftLogo} alt="" aria-hidden="true" className="eg-login-provider-logo" />;
 }
 
 export default function LoginProviderButton({ provider, primary, disabled, onClick, accountHints, actionLabel, badge }: {
@@ -54,7 +58,7 @@ export default function LoginProviderButton({ provider, primary, disabled, onCli
       disabled={disabled}
       onClick={onClick}
     >
-      <img src={brand === 'google' ? googleLogo : brand === 'apple' ? appleLogo : microsoftLogo} alt="" aria-hidden="true" className="eg-login-provider-logo" />
+      <LoginProviderLogo brand={brand} />
       <span className="eg-login-provider-button__action">{label}</span>
       {badge && <small style={{ marginInlineStart: 'auto', padding: '2px 8px', borderRadius: '1rem', color: '#0043ce', background: '#d0e2ff' }}>{badge}</small>}
     </button> : <Button

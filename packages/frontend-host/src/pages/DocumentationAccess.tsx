@@ -5,7 +5,8 @@ import { accountEntry } from '../enterprise/accountEntry';
 import { methodPresentation } from '../enterprise/accountPanels';
 import { lazy, Suspense, useRef, useCallback, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Button, InlineLoading, InlineNotification, Stack, TextInput } from '@carbon/react';
+import { Button, Column, InlineLoading, InlineNotification, Layer, Link as CarbonLink, Stack, TextInput, Tile } from '@carbon/react';
+import { Add, ArrowRight, Book, Security, UserAvatar } from '@carbon/icons-react';
 import PublicAuthShell from '../shared/components/PublicAuthShell';
 import CloudAccountMethods from '../shared/components/CloudAccountMethods';
 import { apiClient } from '../shared/api/client';
@@ -16,7 +17,7 @@ const EmailView = lazy(() => import('./CloudEmailAuth'));
 type Provider = { id: string; displayName: string; protocol: 'oidc' | 'saml' };
 export default function DocumentationAccess({ onboardingPath }: { onboardingPath?: string } = {}) {
   const location = useLocation();
-  const { user, isAuthenticated, isLoading, refreshUser, hasPlatformPermission } = useAuth();
+  const { user, isAuthenticated, isLoading, hasPlatformPermission } = useAuth();
   const params = new URLSearchParams(location.search);
   const guidance = params.get('existing') === '1';
   const linked = params.get('linked') === '1';
@@ -30,10 +31,6 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
     if (query.get('view') === 'account') return true;
     try { return sessionStorage.getItem('enterpriseglue.documentation.account-view') === 'true'; } catch { return false; }
   });
-  const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName] = useState('');
-  const [saved, setSaved] = useState(false);
-  useEffect(() => { setFirstName(user?.firstName || ''); setLastName(user?.lastName || ''); }, [user]);
   useEffect(() => {
     if (!accountView) return;
     try {
@@ -102,17 +99,31 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
       .finally(() => { if (active) setLoadingProviders(false); });
     return () => { active = false; };
   }, [isLoading, isAuthenticated, request, accountView]);
-  const saveProfile = async (event: React.FormEvent) => {
-    event.preventDefault(); setBusy(true); setError(null); setSaved(false);
-    try {
-      await apiClient.patch('/api/auth/me', { firstName, lastName });
-      await refreshUser(); setSaved(true);
-    } catch { setError('Your profile could not be saved. Please try again.'); }
-    finally { setBusy(false); }
-  };
   const documentationLink = documentationOrigin && isAuthenticated && user?.isEmailVerified === true && !user.mustResetPassword
     ? documentationAccountLink(documentationOrigin)
     : documentationOrigin;
+  const connectionError = linkError && isAuthenticated && <InlineNotification kind="error" lowContrast hideCloseButton
+    title="We couldn’t connect that sign-in method" subtitle="Choose the same account you verified, or continue without connecting it." />;
+  const offerConnection = isAuthenticated && preferred && user?.isEmailVerified === true && !user.session?.tenant?.id;
+  if (accountView && !isLoading && isAuthenticated && user && !user.mustResetPassword && user.isEmailVerified !== false && !offerConnection) {
+    const entry = accountEntry();
+    const showMethods = entry && user.isEmailVerified === true && !user.session?.tenant?.id;
+    const canRequest = entry && onboardingPath && hasPlatformPermission?.('platform:tenants:self-create');
+    return <PublicAuthShell layout="settings" title="Account settings">
+      {(documentationLink || presentation || canRequest) && <Column sm={4} md={8} lg={16}>
+        <nav className="eg-settings-links" aria-label="Account navigation">
+          {documentationLink && <CarbonLink href={documentationLink} renderIcon={Book}>Back to documentation</CarbonLink>}
+          {presentation && <CarbonLink href={request ? '/documentation/access' : '/login'} renderIcon={ArrowRight}>
+            {request ? 'Continue reading' : 'Open EnterpriseGlue'}
+          </CarbonLink>}
+          {canRequest && <CarbonLink as={Link} to={onboardingPath + '?new=1'} renderIcon={Add}>{entry.requestLabel}</CarbonLink>}
+        </nav>
+      </Column>}
+      {error && <Column sm={4} md={8} lg={16}><InlineNotification kind="error" lowContrast hideCloseButton title="Documentation unavailable" subtitle={error} /></Column>}
+      {connectionError && <Column sm={4} md={8} lg={16}>{connectionError}</Column>}
+      <AccountSettings key={user.id} showMethods={Boolean(showMethods)} />
+    </PublicAuthShell>;
+  }
   return <PublicAuthShell layout="grid"
     title={guide ? (isAuthenticated ? guide : 'Sign in to read “' + guide + '”')
       : isAuthenticated ? (accountView ? 'Your EnterpriseGlue account' : 'Documentation access') : presentation?.title ?? 'Continue to EnterpriseGlue'}
@@ -121,35 +132,17 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
         : accountEntry()?.libraryIntro}>
     <Stack gap={5}>
       {error && <InlineNotification kind="error" lowContrast hideCloseButton title="Could not continue" subtitle={error} />}
-      {linkError && isAuthenticated && <InlineNotification kind="error" lowContrast hideCloseButton
-        title="We couldn’t connect that sign-in method" subtitle="Choose the same account you verified, or continue without connecting it." />}
+      {connectionError}
       {guidance && !isAuthenticated && <p>{presentation?.existingHelp}</p>}
       {!request && !accountView ? <><InlineNotification kind="info" lowContrast hideCloseButton title="Start from the documentation site" subtitle="Open the configured documentation site to begin a secure sign-in. Your account remains available without joining an organization." />{documentationLink && <Button as="a" href={documentationLink} kind="primary">Open documentation</Button>}</>
         : isLoading ? <InlineLoading description="Checking your account session…" />
         : isAuthenticated && user?.mustResetPassword ? <Button as={Link} to="/reset-password">Complete required password reset</Button>
         : isAuthenticated && user?.isEmailVerified === false ? <Button as={Link} to="/resend-verification">Verify your email address</Button>
-        : isAuthenticated && preferred && user?.isEmailVerified === true && !user.session?.tenant?.id ? <>
+        : offerConnection ? <>
           <p>Signed in as {user.email}</p>
           <AccountConnections key={user.id} preferred={preferred} />
           <Button kind="secondary" onClick={resume}>{review?.skip ?? (request && !destination ? 'Skip and continue reading' : 'Skip for now')}</Button>
         </>
-        : isAuthenticated && accountView ? <form onSubmit={event => void saveProfile(event)}>
-          <Stack gap={5}>
-            <p style={{ overflowWrap: 'anywhere' }}>{user?.email}</p>
-            <TextInput id="documentation-first-name" labelText="First name" autoComplete="given-name" maxLength={100} value={firstName} onChange={event => { setFirstName(event.target.value); setSaved(false); }} />
-            <TextInput id="documentation-last-name" labelText="Last name" autoComplete="family-name" maxLength={100} value={lastName} onChange={event => { setLastName(event.target.value); setSaved(false); }} />
-            {saved && <p role="status">Your profile has been updated.</p>}
-            <Button type="submit" disabled={busy || (firstName === (user?.firstName || '') && lastName === (user?.lastName || ''))}>{busy ? 'Saving…' : 'Save profile'}</Button>
-            {accountEntry() && user?.isEmailVerified === true && !user.session?.tenant?.id && <>
-              <h2 className="cds--type-heading-compact-01">Sign-in methods</h2>
-              {presentation?.offerEnrollmentInSettings && user.accountAccess?.passkeyEnrollment === true && <Suspense fallback={null}><EmailView settings /></Suspense>}
-              <AccountConnections key={user.id} disabled={busy || firstName !== (user.firstName || '') || lastName !== (user.lastName || '')}/>
-            </>}
-            {presentation && <Button type="button" onClick={() => window.location.assign(request ? '/documentation/access' : '/login')}>{request ? 'Continue reading' : 'Open EnterpriseGlue'}</Button>}
-            {documentationLink && <Button as="a" href={documentationLink} kind="ghost">Back to documentation</Button>}
-            {onboardingPath && hasPlatformPermission?.('platform:tenants:self-create') && <Button as={Link} to={onboardingPath + '?new=1'} kind="tertiary">{accountEntry()?.requestLabel}</Button>}
-          </Stack>
-        </form>
         : isAuthenticated ? <Button disabled={busy} onClick={() => void continueToDocumentation()}>{busy ? 'Opening documentation…' : 'Continue reading'}</Button>
         : <>
           {loadingProviders && <InlineLoading description="Loading sign-in methods…" />}
@@ -157,4 +150,74 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
         </>}
     </Stack>
   </PublicAuthShell>;
+}
+
+function AccountSettings({ showMethods }: { showMethods: boolean }) {
+  const { user, refreshUser } = useAuth();
+  const [draft, setDraft] = useState<{ firstName: string; lastName: string }>();
+  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  if (!user) return null;
+  const profile = { firstName: user.firstName || '', lastName: user.lastName || '' };
+  const names = draft ?? profile;
+  const dirty = names.firstName !== profile.firstName || names.lastName !== profile.lastName;
+  const saving = status === 'saving';
+  const edit = (value?: typeof profile) => {
+    setDraft(value);
+    setStatus('idle');
+  };
+  const saveProfile = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!dirty || saving) return;
+    setStatus('saving');
+    try {
+      await apiClient.patch('/api/auth/me', names);
+      await refreshUser();
+      setDraft(undefined);
+      setStatus('saved');
+    } catch { setStatus('error'); }
+  };
+
+  return <>
+    <Column sm={4} md={8} lg={8}>
+      <Tile className="eg-settings-section">
+        <form aria-labelledby="account-profile" onSubmit={saveProfile}>
+          <Layer>
+            <Stack gap={5}>
+              <h2 id="account-profile"><UserAvatar size={20} />Profile</h2>
+              <div>
+                <p className="eg-settings-label">Email address</p>
+                <p>{user.email}</p>
+              </div>
+              <TextInput id="documentation-first-name" labelText="First name" autoComplete="given-name" maxLength={100}
+                readOnly={saving} value={names.firstName} onChange={event => edit({ ...names, firstName: event.target.value })} />
+              <TextInput id="documentation-last-name" labelText="Last name" autoComplete="family-name" maxLength={100}
+                readOnly={saving} value={names.lastName} onChange={event => edit({ ...names, lastName: event.target.value })} />
+              {status === 'error' && <InlineNotification kind="error" lowContrast hideCloseButton title="Your profile could not be saved. Please try again." />}
+              {status === 'saved' && <p role="status">Your profile has been updated.</p>}
+              <div className="eg-settings-actions">
+                <Button type="submit" disabled={saving || !dirty}>{saving ? 'Saving…' : 'Save profile'}</Button>
+                {dirty && <Button type="button" kind="ghost" disabled={saving} onClick={() => edit()}>Discard changes</Button>}
+              </div>
+            </Stack>
+          </Layer>
+        </form>
+      </Tile>
+    </Column>
+    {showMethods && <Column sm={4} md={8} lg={8}>
+      <Tile className="eg-settings-section" role="region" aria-labelledby="account-methods">
+        <Layer>
+          <Stack gap={5}>
+            <h2 id="account-methods"><Security size={20} />Sign-in methods</h2>
+            <p className="eg-settings-copy">Use your profile email when you connect a sign-in method.</p>
+            {dirty && <p role="status">Save or discard your changes before connecting a sign-in method.</p>}
+            <div>
+              {methodPresentation()?.offerEnrollmentInSettings && user.accountAccess?.passkeyEnrollment === true &&
+                <Suspense fallback={null}><EmailView settings /></Suspense>}
+              <AccountConnections settings disabled={saving || dirty} />
+            </div>
+          </Stack>
+        </Layer>
+      </Tile>
+    </Column>}
+  </>;
 }

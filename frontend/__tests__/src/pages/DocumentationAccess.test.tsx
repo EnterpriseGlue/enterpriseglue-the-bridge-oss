@@ -22,6 +22,30 @@ const auth = vi.mocked(useAuth, { partial: true });
 const browserRequest = `?state=${'s'.repeat(43)}&challenge=${'c'.repeat(43)}`;
 beforeEach(() => { vi.clearAllMocks(); sessionStorage.clear(); vi.mocked(apiClient.get).mockResolvedValue([{ id: 'google', displayName: 'Google', protocol: 'oidc' }]); vi.mocked(apiClient.post).mockResolvedValue({}); auth.mockReturnValue({ isAuthenticated: false, isLoading: false }); });
 describe('documentation-only account entry', () => {
+  it.each([
+    { overrides: { isEmailVerified: false }, action: 'Verify your email address' },
+    { overrides: { mustResetPassword: true }, action: 'Complete required password reset' },
+  ])('keeps the required action ahead of settings ($action)', async ({ overrides, action }) => {
+    auth.mockReturnValue({ isAuthenticated: true, isLoading: false, user: { ...reader, ...overrides } });
+    vi.mocked(apiClient.get).mockResolvedValue({ documentationOrigin: 'https://docs.example.test' });
+    render(<MemoryRouter initialEntries={['/documentation/access?view=account']}><DocumentationAccess /></MemoryRouter>);
+    expect(await screen.findByRole('link', { name: action })).toBeVisible();
+    expect(screen.queryByRole('form')).not.toBeInTheDocument();
+    expect(apiClient.get).not.toHaveBeenCalledWith('/api/auth/me/identity-providers');
+  });
+
+  it('keeps account connections out of a tenant session, even on a linking return', async () => {
+    const session = { principal: { type: 'user' as const, id: reader.id }, tenant: { id: 'existing' } };
+    auth.mockReturnValue({ isAuthenticated: true, isLoading: false, user: { ...reader, session } });
+    vi.mocked(apiClient.get).mockResolvedValue({ documentationOrigin: 'https://docs.example.test' });
+    render(<MemoryRouter initialEntries={['/documentation/access?view=account&linkError=1']}><DocumentationAccess /></MemoryRouter>);
+    expect(await screen.findByRole('link', { name: 'Back to documentation' })).toBeVisible();
+    expect(screen.getByText('We couldn’t connect that sign-in method')).toBeVisible();
+    expect(screen.getByRole('form', { name: 'Profile' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Sign-in methods' })).not.toBeInTheDocument();
+    expect(apiClient.get).not.toHaveBeenCalledWith('/api/auth/me/identity-providers');
+  });
+
   it('only offers a suggested method from the signed-in provider list and still requires confirmation', async () => {
     const methodHint = Object.assign(() => null, { presentation: {
       title: 'Entry', emailLabel: 'Email', alternateLabel: 'Other', recoveryTitle: 'Confirm', passkeyLabel: 'Key',
