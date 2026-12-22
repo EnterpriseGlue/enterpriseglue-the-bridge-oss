@@ -30,7 +30,7 @@ function visibleText(markdown) {
       if (fence) return false;
     }
     if (!comment && !line.includes('<!--')) return true;
-    for (const [marker] of line.matchAll(/<!--|-->/g)) comment = marker === '<!--';
+    for (const [marker] of line.matchAll(/<!--|--!?>/g)) comment = marker === '<!--';
     return false;
   }).join('\n');
 }

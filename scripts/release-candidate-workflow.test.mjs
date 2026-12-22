@@ -374,6 +374,10 @@ test('diagnostic links and actionable sections gate candidate qualification and 
   assert.equal(checkDiagnosticDocs(tag), Object.keys(diagnostics).length)
   const markdown = await read('../' + reference)
   const heading = '## CONFIG_BUNDLE_API_VERSION_UNSUPPORTED'
+  for (const end of ['-->', '--!>']) {
+    const annotated = markdown.replace(heading, '<!-- release note\n' + heading + '\n' + end + '\n' + heading)
+    assert.equal(checkReference(annotated, '', tag), Object.keys(diagnostics).length)
+  }
   for (const broken of [
     markdown.replace(heading, '## Misspelled'),
     markdown + '\n' + heading,
