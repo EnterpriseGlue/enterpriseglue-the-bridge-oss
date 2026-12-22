@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { openIdentityLogin } from './utils/identity-login';
 import { restrictFixtureRegistration } from './utils/restricted-engine-registration';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -108,8 +109,9 @@ async function loginLocalAdministrator(page: Page): Promise<void> {
   const password = seedData.adminPassword || configuredAdminPassword;
   expect(email, 'A disposable or configured administrator email is required.').toBeTruthy();
   expect(password, 'A disposable or configured administrator password is required.').toBeTruthy();
-  await page.goto('/admin-recovery');
-  await page.getByLabel(/email/i).fill(email!);
+  const field = page.getByLabel(/email/i);
+  await openIdentityLogin(page, baseUrl, '/admin-recovery', field);
+  await field.fill(email!);
   await page.getByLabel('Password', { exact: true }).fill(password!);
   await page.getByRole('button', { name: 'Log in for recovery', exact: true }).click();
   await expect(page.getByRole('heading', { name: /dashboard/i })).toBeVisible();
@@ -531,7 +533,17 @@ test.describe('Local OIDC mapping authorization rehearsal', () => {
 
         const chooser = await browser.newContext({ ignoreHTTPSErrors: true, baseURL: baseUrl });
         const chooserPage = await chooser.newPage();
-        await chooserPage.goto('/login');
+        // Inspect the actual chooser. Otherwise the remaining provider can
+        // redirect to Keycloak before the negative assertion even runs.
+        const method = chooserPage.getByRole('button', {
+          name: /^(Log in|Use a local password|Continue|Continue with .+|Sign in with .+)$/,
+        }).first();
+        const [methods] = await Promise.all([
+          chooserPage.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/login-methods'),
+          openIdentityLogin(chooserPage, baseUrl, '/login?no_sso_redirect=1', method),
+        ]);
+        expect(methods.status()).toBe(200);
+        expect((await methods.json()).providers.map((provider: { key: string }) => provider.key)).not.toContain(providerKey);
         await expect(chooserPage.getByRole('button', { name: `Continue with ${providerDisplayName}`, exact: true })).toHaveCount(0);
         await chooser.close();
       }

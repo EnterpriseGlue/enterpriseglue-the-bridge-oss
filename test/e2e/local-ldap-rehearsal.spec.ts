@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openIdentityLogin } from './utils/identity-login';
 
 function isLocalUrl(value: string): boolean {
   try {
@@ -18,8 +19,9 @@ const adminEmail = process.env.LOCAL_LDAP_ADMIN_EMAIL || '';
 const adminPassword = process.env.LOCAL_LDAP_ADMIN_PASSWORD || '';
 
 async function loginLocalAdministrator(page: Page): Promise<void> {
-  await page.goto('/admin-recovery');
-  await page.getByLabel(/email/i).fill(adminEmail);
+  const email = page.getByLabel(/email/i);
+  await openIdentityLogin(page, baseUrl, '/admin-recovery', email);
+  await email.fill(adminEmail);
   await page.getByLabel('Password', { exact: true }).fill(adminPassword);
   await page.getByRole('button', { name: 'Log in for recovery', exact: true }).click();
   await expect(page.getByRole('heading', { name: /dashboard/i })).toBeVisible();
@@ -64,8 +66,9 @@ test.describe('Local LDAP rehearsal', () => {
   });
 
   test('signs in through the direct LDAP form and establishes an app session @local-ldap-live', async ({ page }) => {
-    await page.goto('/login');
-    await page.getByRole('button', { name: `Continue with ${providerKey}` }).click();
+    const provider = page.getByRole('button', { name: `Continue with ${providerKey}` });
+    await openIdentityLogin(page, baseUrl, '/login', provider);
+    await provider.click();
     await page.getByLabel('Username').fill(username);
     await page.getByLabel('Password', { exact: true }).fill(password);
     const loginResponse = page.waitForResponse((response) => {

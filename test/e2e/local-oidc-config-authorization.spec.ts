@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { openIdentityLogin } from './utils/identity-login';
 
 function isLocalUrl(value: string): boolean {
   try {
@@ -48,8 +49,9 @@ async function csrfToken(page: Page): Promise<string> {
 }
 
 async function loginAdministrator(page: Page): Promise<void> {
-  await page.goto('/admin-recovery');
-  await page.getByLabel(/email/i).fill(process.env.LOCAL_OIDC_ADMIN_EMAIL!);
+  const email = page.getByLabel(/email/i);
+  await openIdentityLogin(page, baseUrl, '/admin-recovery', email);
+  await email.fill(process.env.LOCAL_OIDC_ADMIN_EMAIL!);
   await page.getByLabel('Password', { exact: true }).fill(process.env.LOCAL_OIDC_ADMIN_PASSWORD!);
   await page.getByRole('button', { name: 'Log in for recovery', exact: true }).click();
   await expect(page.getByRole('heading', { name: /dashboard/i })).toBeVisible();
@@ -84,9 +86,10 @@ async function applyBundle(page: Page, csrf: string, envelope: Record<string, un
 async function signInWithKeycloak(context: BrowserContext, providerKey: string, throughChooser = false, displayName = providerKey): Promise<Page> {
   const page = await context.newPage();
   if (throughChooser) {
-    await page.goto('/login');
     const escapedDisplayName = displayName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    await page.getByRole('button', { name: new RegExp(`^Continue with ${escapedDisplayName}(?:$|\\s)`) }).click();
+    const provider = page.getByRole('button', { name: new RegExp(`^Continue with ${escapedDisplayName}(?:$|\\s)`) });
+    await openIdentityLogin(page, baseUrl, '/login', provider);
+    await provider.click();
   } else {
     await page.goto(`/api/auth/identity/${encodeURIComponent(providerKey)}/start`);
   }

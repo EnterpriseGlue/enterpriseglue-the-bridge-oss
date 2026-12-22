@@ -9,11 +9,14 @@ on:
       - 'frontend/**'
       - 'packages/**'
       - 'scripts/run-ci-identity-protocol-rehearsals.sh'
+      - 'scripts/run-ci-playwright.sh'
       - 'scripts/run-local-*-rehearsal-test.sh'
       - 'scripts/configure-local-*-provider.sh'
       - 'infra/docker/compose/docker-compose*.yml'
       - 'infra/docker/keycloak/**'
       - 'test/e2e/local-*-rehearsal.spec.ts'
+      - 'test/e2e/local-oidc-*-authorization.spec.ts'
+      - 'test/e2e/utils/identity-login.ts'
   schedule:
     - cron: '25 4 * * 5'
   workflow_dispatch:
@@ -72,11 +75,10 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install Chromium for local protocol rehearsals
-        run: pnpm exec playwright install --with-deps chromium
-
       - name: Run disposable identity protocol rehearsals
-        run: pnpm run test:identity:protocol-rehearsal
+        env:
+          EG_PLAYWRIGHT_ISOLATE_LOOPBACK: 'true'
+        run: bash scripts/run-ci-playwright.sh pnpm run test:identity:protocol-rehearsal
 
       - name: Upload identity protocol diagnostics
         if: always()

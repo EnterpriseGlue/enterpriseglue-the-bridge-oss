@@ -85,6 +85,7 @@ const devStartupPatterns = [
 ];
 
 const identityRehearsalPatterns = [
+  /^scripts\/run-ci-playwright\.sh$/,
   /^\.github\/workflows\/(?:identity-protocol-rehearsal|entra-id-rehearsal)\.yml$/,
   /^(?:backend|frontend|packages\/(?:backend-host|frontend-host|shared))\/.*(?:identity|sso|oidc|saml|ldap|login)/i,
   /^scripts\/.*(?:identity|sso|oidc|saml|ldap|keycloak)/i,
@@ -114,6 +115,8 @@ const oracleNativePatterns = [
   /^scripts\/(?:run-ci-playwright|check-rehearsal-chromium)\.sh$/,
   /^scripts\/run-local-(?:oidc|saml|ldap)-rehearsal-test\.sh$/,
   /^test\/e2e\/playwright\.config\.ts$/,
+  /^test\/e2e\/utils\/identity-login\.ts$/,
+  /^test\/e2e\/local-(?:ldap|oidc|saml)-rehearsal\.spec\.ts$/,
   /^test\/e2e\/local-oidc-(?:config|mapping)-authorization\.spec\.ts$/,
   /^\.github\/workflows\/oracle-(?:native-encryption-reusable|image-release)\.yml$/,
 ];

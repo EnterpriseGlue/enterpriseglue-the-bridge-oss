@@ -1,4 +1,6 @@
 import { test } from 'node:test';
+import { EventEmitter } from 'node:events';
+import { openIdentityLogin } from '../test/e2e/utils/identity-login.ts';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -6,6 +8,88 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseEncryptionEvidence } from './verify-oracle-session-encryption.mjs';
 import { oracleClientComponent, addOracleClientComponent } from './complete-oracle-image-sbom.mjs';
+
+test('identity CI isolates Chromium and forwards only loopback through the pinned browser connection', () => {
+  const runner = readFileSync('scripts/run-ci-playwright.sh', 'utf8');
+  for (const workflow of ['oracle-native-encryption-reusable', 'identity-protocol-rehearsal']) {
+    const yaml = readFileSync('.github/workflows/' + workflow + '.yml', 'utf8');
+    assert.match(yaml, /EG_PLAYWRIGHT_ISOLATE_LOOPBACK: 'true'[\s\S]*bash scripts\/run-ci-playwright.sh pnpm run/);
+  }
+  assert.match(runner, /--network bridge --publish 127\.0\.0\.1::3000/);
+  assert.match(runner, /export PW_TEST_CONNECT_EXPOSE_NETWORK='<loopback>'/);
+  assert.match(runner, /exposeNetwork: process.env.PW_TEST_CONNECT_EXPOSE_NETWORK/);
+});
+
+function loginHarness(events, base = 'https://localhost:5443') {
+  const page = new EventEmitter();
+  const visits = [];
+  const request = (name = 'app.js', code = 'net::ERR_NETWORK_CHANGED') => ({
+    url: () => base + '/assets/' + name + '?private=redact',
+    resourceType: () => 'script',
+    isNavigationRequest: () => false,
+    method: () => 'GET',
+    failure: () => ({ errorText: code }),
+  });
+  page.url = () => base + '/admin-recovery';
+  page.goto = async path => {
+    visits.push(path);
+    return { ok: () => true };
+  };
+  page.waitForLoadState = async () => {
+    if (events.includes('busy')) throw new Error('network still changing');
+    if (events.includes('burst')) {
+      page.emit('requestfailed', request('second.js'));
+      page.emit('pageerror', new Error('Failed to fetch dynamically imported module: app.js'));
+    }
+  };
+  const ready = { waitFor: async () => {
+    if (visits.length > 1 && !events.includes('repeat')) return;
+    for (const event of events) {
+      if (event === 'drop') page.emit('requestfailed', request());
+      if (event === 'offline') page.emit('requestfailed', request('app.js', 'net::ERR_INTERNET_DISCONNECTED'));
+      if (event === 'redirect') page.emit('request', { ...request(), isNavigationRequest: () => true });
+      if (event === 'write') page.emit('request', { method: () => 'POST' });
+      if (event === 'error') page.emit('pageerror', new Error('unrelated script exception'));
+      if (event === '404') page.emit('response', { request, url: request().url, status: () => 404 });
+    }
+    if (events.length) return new Promise(() => {});
+  } };
+  const open = async () => {
+    try {
+      await openIdentityLogin(page, base, '/admin-recovery', ready);
+    } finally {
+      assert.deepEqual(page.eventNames(), []);
+      assert.ok(visits.every(path => path === '/admin-recovery'));
+    }
+  };
+  return { open, visits };
+}
+
+test('a burst of dropped assets permits exactly one local navigation before the form is filled', async () => {
+  const healthy = loginHarness([]);
+  await healthy.open();
+  assert.equal(healthy.visits.length, 1);
+  const recovered = loginHarness(['drop', 'burst']);
+  await recovered.open();
+  assert.equal(recovered.visits.length, 2);
+  const persistent = loginHarness(['drop', 'repeat']);
+  await assert.rejects(persistent.open, /\/assets\/app\.js net::ERR_NETWORK_CHANGED\)$/);
+  assert.equal(persistent.visits.length, 2);
+});
+
+test('a write, redirect, remote target, unrelated failure or unsettled network prevents recovery', async () => {
+  for (const events of [['404'], ['offline'], ['error'], ['drop', '404'], ['drop', 'error'],
+    ['write', 'drop'], ['redirect', 'drop'], ['drop', 'busy'], ['drop']]) {
+    const remote = events.length === 1 && events[0] === 'drop';
+    const { open, visits } = loginHarness(events, remote ? 'https://example.test' : undefined);
+    await assert.rejects(open, error => {
+      assert.match(error.message, /Identity test could not load/);
+      assert.doesNotMatch(error.message, /private|redact/);
+      return true;
+    });
+    assert.equal(visits.length, 1, events.join(','));
+  }
+});
 
 test('identity browser preflight accepts the pinned server or an executable local Chromium', (t) => {
   for (const protocol of ['oidc', 'saml', 'ldap']) {

@@ -619,7 +619,7 @@ test('the disposable identity-protocol CI lane keeps fresh-stack inputs and usef
   assert.match(identityProtocolRehearsalWorkflow, /name: Identity Protocol Rehearsal \(Advisory\)/);
   assert.match(identityProtocolRehearsalWorkflow, /continue-on-error: true/);
   assert.match(identityProtocolRehearsalWorkflow, /pnpm run test:identity:protocol-rehearsal/);
-  assert.match(identityProtocolRehearsalWorkflow, /playwright install --with-deps chromium/);
+  assert.match(identityProtocolRehearsalWorkflow, /EG_PLAYWRIGHT_ISOLATE_LOOPBACK: 'true'\s+run: bash scripts\/run-ci-playwright.sh pnpm run test:identity:protocol-rehearsal/);
   assert.match(identityProtocolRehearsalWorkflow, /Upload identity protocol diagnostics/);
 });
 

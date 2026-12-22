@@ -632,6 +632,21 @@ test('owned screenshot evidence selects browser acceptance while ordinary docs d
   assert.equal(classifyChangedFiles(['docs/reference/observability-logs.md']).authorization, false);
 });
 
+test('identity login changes select both browser rehearsals without the general database matrix', () => {
+  for (const path of ['test/e2e/utils/identity-login.ts', 'scripts/run-ci-playwright.sh',
+    'test/e2e/local-ldap-rehearsal.spec.ts', 'test/e2e/local-oidc-rehearsal.spec.ts',
+    'test/e2e/local-saml-rehearsal.spec.ts', 'test/e2e/local-oidc-mapping-authorization.spec.ts']) {
+    const selection = classifyChangedFiles([path]);
+    assert.equal(selection.run_identity_rehearsal, true, path);
+    assert.equal(selection.run_oracle_nne, true, path);
+    assert.equal(selection.unknown_high_risk, false, path);
+    assert.equal(selection.run_database_matrix, false, path);
+  }
+  const docs = classifyChangedFiles(['docs/how-to/deploy-localhost.md']);
+  assert.equal(docs.run_identity_rehearsal, false);
+  assert.equal(docs.run_oracle_nne, false);
+});
+
 test('Oracle native encryption selects its required acceptance without broad unknown routing', () => {
   for (const path of ['packages/shared/src/db/oracle-network-encryption.ts',
     'backend/Dockerfile.oracle-dev', 'infra/docker/oracle/client/sqlnet.ora',
