@@ -4,6 +4,34 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.48.2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.48.1...v0.48.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **account:** keep the black Carbon login theme in responsive account settings ([a9f1555](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/a9f15550dc083add2ff171c4c632d542022c97fe))
+* **account:** keep the black Carbon sign-in theme through account settings ([acf8219](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/acf8219c0bea6e7dd7fe0a092f4b7fa7d36d605a))
+* **account:** separate signed-in Carbon settings from the login layout ([a8c669b](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/a8c669b301c2330e380964927599559e02891ab9))
+* **ci:** isolate identity browsers and recover interrupted login page loads ([feb324f](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/feb324f0705111cc01adc1df8773bf6f16f1fd75))
+* **config-bundles:** explain CI diagnostics and verify release documentation ([402d847](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/402d847e325c4dce8a61fdcc96a9cf1ab72f2bd0))
+* **config-bundles:** preserve startup settings across upgrades and explain CI diagnostics ([9674caa](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/9674caa52fb69c2406d02ff7a930102a15e5b111))
+* **config-bundles:** replay completed startup receipts across preview changes ([88dde34](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/88dde34b92d7005b60e469c69d94afb85ab2f094))
+* **deps:** require mysql2 3.25.0 for the production image security gate ([2410abc](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/2410abc2724d44d7b05dfdab9842891b23211506))
+* **packages:** advance frontend host after the Starbase patch ([beaf3b0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/beaf3b06c92b4a644d1e3e8fa5cb10449791e13c))
+* **release:** check complete diagnostic URLs and skip hidden documentation lines ([b4c95ec](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/b4c95ec92a1282f99c9dec9448f40a9f6cb919a6))
+* **release:** isolate identity browsers and verify newly uploaded registry tags ([66398f7](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/66398f771f2a34f06a8dfcac8a77223a092f96aa))
+* **release:** recognize alternate HTML comment endings during documentation checks ([2b90046](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/2b90046e2d24c2b1de01cb00a01cb65e49c9ff21))
+* **release:** recover verified candidate Helm tags after delayed registry visibility ([9691a97](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/9691a977c7b2498cef3d9ea40146441db0d265dd))
+* **release:** recover verified candidate Helm tags after delayed registry visibility ([f0f8022](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/f0f8022e1cfc29a609338f9898b532e91fb746fc))
+* **release:** require a verified upgrade from the previous published backend ([3aac07b](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/3aac07bb835e4b7d27647697ab11447f941fd28e))
+* **release:** verify complete Helm signature indexes before version tagging ([de63127](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/de631275cbc4cae2ede88c4bcd99239a13c94c87))
+* **release:** verify complete Helm signature indexes before version tagging ([2bd0f6c](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/2bd0f6c04019235f288b4261b038fa981df0a28d))
+* **release:** verify recursive Helm chart copies before tagging ([e6db4ae](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/e6db4ae4a764dbddba1d01f07470326cc30b037d))
+* **release:** verify recursive Helm chart copies before tagging ([6b6f3e6](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/6b6f3e6b731f1f18fd90cc624ec8246cb88ce515))
+* **release:** verify uploaded OCI manifests across delayed tag visibility ([f54268a](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/f54268ace30a819dbf9bf4d1058ba630be9f5159))
+* **starbase:** refresh read-only diagrams every 10 seconds when SSE is unavailable ([ebb3035](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/ebb30356d6c62b78485014a12047cba7f97faa78))
+* **starbase:** refresh read-only diagrams every 10 seconds when SSE is unavailable ([423217c](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/423217c0b81fdf312f6174476c6a224ffc81eff9))
+
 ## [0.48.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.48.0...v0.48.1) (2026-12-21)
 
 ### Changes
