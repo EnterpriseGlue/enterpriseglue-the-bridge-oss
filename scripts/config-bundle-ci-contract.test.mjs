@@ -292,7 +292,12 @@ test('validation and transport failures retain exit codes and omit raw errors an
     assert.equal(result.code, exit);
     assert.equal(result.json.bundles[0].diagnostics[0].code, expected);
     assert.match(result.stderr, /^::error::/);
-    assert.match(result.stderr, /github\.com\/EnterpriseGlue\/enterpriseglue-the-bridge-oss\/blob\/v\d+\.\d+\.\d+\//);
+    const { documentationUrl } = result.json.bundles[0].diagnostics[0];
+    const url = new URL(documentationUrl);
+    assert.equal(url.origin, 'https://github.com');
+    assert.match(url.pathname, /^\/EnterpriseGlue\/enterpriseglue-the-bridge-oss\/blob\/v\d+\.\d+\.\d+\/docs\/reference\/configuration-bundle-diagnostics\.md$/);
+    assert.equal(url.hash, '#' + expected.toLowerCase());
+    assert.ok(result.stderr.endsWith(documentationUrl + '\n'));
     assert.doesNotMatch(JSON.stringify(result), /private failure|\.\.\/main|not trusted|fixture-token|untrusted/);
   }
 });

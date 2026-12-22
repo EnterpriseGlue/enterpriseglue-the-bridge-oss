@@ -15,7 +15,24 @@ const sources = [
 ];
 
 function visibleText(markdown) {
-  return markdown.replace(/<!--[^]*?-->/g, '').replace(/^```[^]*?^```[ \t]*$/gm, '');
+  // Inspect whole Markdown lines. Never join fragments across comments to
+  // manufacture a heading or an actionable section that readers cannot see.
+  let comment = false;
+  let fence;
+  return markdown.split(/\r?\n/).filter(line => {
+    if (fence) {
+      const marker = line.trim();
+      if (marker.startsWith(fence) && [...marker].every(char => char === fence[0])) fence = undefined;
+      return false;
+    }
+    if (!comment) {
+      fence = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+      if (fence) return false;
+    }
+    if (!comment && !line.includes('<!--')) return true;
+    for (const [marker] of line.matchAll(/<!--|-->/g)) comment = marker === '<!--';
+    return false;
+  }).join('\n');
 }
 
 // Keep links within the release tree. This reference uses plain text headings

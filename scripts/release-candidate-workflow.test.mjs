@@ -380,6 +380,10 @@ test('diagnostic links and actionable sections gate candidate qualification and 
     markdown.replace('**Action**', 'Missing remedy'),
     markdown.replace('**Impact**', 'Missing consequence'),
     markdown.replace(heading, '```\n' + heading + '\n```'),
+    markdown.replace(heading, '~~~markdown\n' + heading + '\n~~~'),
+    markdown.replace(heading, '<!--\n' + heading + '\n-->'),
+    markdown.replace(heading, heading.replace('BUNDLE', 'BUN<!-- hidden -->DLE')),
+    markdown.replace('**Action**', '**Act<!-- hidden -->ion**'),
   ]) assert.throws(() => checkReference(broken, '', tag))
   assert.throws(() => checkReference(markdown, 'CONFIG_BUNDLE_NOT_DOCUMENTED', tag), /Unregistered/)
   assert.throws(() => checkReference(markdown, '', 'main'))
