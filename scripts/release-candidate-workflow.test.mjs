@@ -53,6 +53,15 @@ test('candidate staging is downstream of successful exact merge-queue CI', () =>
   assert.match(stage, /commit\.parents\?\.\[0\]\?\.sha !== baseRef/)
 })
 
+test('all four chart transfers precede toolchain image builds and retain signing before handoff', () => {
+  const job = stage.slice(stage.indexOf('\n  stage-toolchain:\n'), stage.indexOf('\n  publish-receipt:\n'))
+  const build = job.indexOf('installer_ref="$(stage_image')
+  const sign = job.indexOf('for subject in "$host_chart_ref" "$runtime_chart_ref" "$rbac_chart_ref" "$manager_chart_ref"')
+  assert.ok(build > 0 && sign > build)
+  assert.equal(job.slice(0, build).match(/="\$\(stage_chart /g)?.length, 4)
+  assert.match(job.slice(sign), /release-candidate-sign\.sh "\$subject" "\$CERTIFICATE_IDENTITY"[^]*?GITHUB_OUTPUT/)
+})
+
 test('the candidate receipt only signs a confirmed upload or the identical existing manifest', () => {
   const receipt = stage.slice(stage.indexOf('\n  publish-receipt:\n'), stage.indexOf('\n  finalize:\n'))
   assert.match(receipt, /registry=scripts\/release-publication-registry\.mjs\n\s+existing="\$\(node "\$registry" lookup "\$repository:\$tag"\)"/)
@@ -538,6 +547,7 @@ oras() {
   printf 'oras %s\\n' "$*" >> "$CALLS"
   case "$1" in
     resolve)
+      if [[ "$2" == *:sha256-* ]]; then missing "$2"; return 1; fi
       if [[ "$MODE" == public && "$2" == *release-candidates* && -f "$STATE.copy" ]]; then
         if [[ "$2" == *@* ]]; then
           if [[ "$FAILURE" == invisible ]]; then missing "$2"; return 1; fi
@@ -649,6 +659,91 @@ printf 'sign\\n' >> "$CALLS"
   })
   return { ...result, calls: await readFile(log, 'utf8'), archive: await readFile(archive), stored: await readFile(stored) }
 }
+
+// Simulate a tag-based registry with five Sigstore attachments. Direct reads
+// still work when discovery exposes only four, as in the staging failure.
+async function indexHarness(t, failure = '') {
+  const directory = await mkdtemp(path.join(tmpdir(), 'eg-referrers-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const hash = data => 'sha256:' + createHash('sha256').update(data).digest('hex')
+  const mediaType = 'application/vnd.oci.image.manifest.v1+json'
+  const manifests = []
+  for (let i = 0; i < 5; i++) {
+    const subject = failure === 'wrong-subject' && i === 4 ? chartDigest : publicChartDigest
+    const bytes = JSON.stringify({ schemaVersion: 2, mediaType, subject: {digest: subject}, annotations: {i} })
+    const digest = hash(bytes)
+    await writeFile(path.join(directory, digest.slice(7)), bytes)
+    manifests.push({digest, mediaType, size: Buffer.byteLength(bytes)})
+  }
+  const graph = {digest: publicChartDigest, referrers: manifests.map(({digest}) => ({digest, referrers: []}))}
+  const index = JSON.stringify({schemaVersion: 2, mediaType: 'application/vnd.oci.image.index.v1+json',
+    manifests: failure === 'partial-source' ? manifests.slice(1) : manifests})
+  await writeFile(path.join(directory, 'index'), index)
+  await writeFile(path.join(directory, 'all'), JSON.stringify(graph))
+  await writeFile(path.join(directory, 'partial'), JSON.stringify({...graph, referrers: graph.referrers.slice(1)}))
+  const script = `
+set -euo pipefail
+source "$HELPER"
+cd "$RUNNER_TEMP"
+sleep() { :; }
+candidate_verify_and_tag_chart() { touch tagged; }
+oras() {
+  printf '%s\\n' "$*" >> calls
+  case "$1 $2" in
+    "discover "*)
+      if [[ "$4" == dest/* && ( ! -f indexed || "$FAILURE" == incomplete ) ]]; then cat partial; else cat all; fi ;;
+    "resolve source/"*)
+      if [[ "$FAILURE" == drift && -f copied ]]; then echo "$OTHER"; else echo "$INDEX"; fi ;;
+    "resolve dest/chart:sha256-"*)
+      if [[ "$FAILURE" == conflict ]]; then echo "$OTHER"
+      elif [[ -f indexed ]]; then echo "$INDEX"
+      else echo "Error response from registry: failed to resolve digest: $2: not found" >&2; return 1; fi ;;
+    "resolve dest/chart:0.1.20") [[ -f tagged ]] || return 1; echo "$ROOT" ;;
+    "resolve dest/chart@"*) echo "\${2##*@}" ;;
+    "manifest fetch")
+      if [[ "$3" == source/* ]]; then cat index
+      elif [[ "$FAILURE" == corrupt ]]; then echo '{}'
+      elif [[ "$FAILURE" == unavailable ]]; then return 1
+      else cat "\${3##*:}"; fi ;;
+    "manifest push")
+      [[ "$3" == --descriptor && "$4" == dest/chart:sha256-* ]] || return 1
+      cmp index "$5" || return 1
+      touch indexed
+      [[ "$FAILURE" != uncertain ]] || return 1
+      printf '{"digest":"%s"}' "$INDEX" ;;
+    "cp -r")
+      [[ "$3" == --to-distribution-spec && "$4" == v1.1-referrers-api ]] || return 1
+      touch copied ;;
+    *) return 1 ;;
+  esac
+}
+copy_chart_by_digest "source/chart@$ROOT" dest/chart 0.1.20 archive
+test -f tagged
+`
+  const result = spawnSync('bash', ['-c', script], {encoding: 'utf8', env: {...process.env,
+    RUNNER_TEMP: directory, ROOT: publicChartDigest, OTHER: chartDigest, INDEX: hash(index), FAILURE: failure,
+    HELPER: new URL('./release-candidate-artifacts.sh', import.meta.url).pathname}})
+  return {...result, calls: await readFile(path.join(directory, 'calls'), 'utf8'),
+    tagged: (await readdir(directory)).includes('tagged')}
+}
+
+test('copy all five attachments, verify each immutable manifest and install one complete index before tagging', async t => {
+  const result = await indexHarness(t)
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.calls.match(/manifest fetch dest/g)?.length, 5)
+  assert.equal(result.calls.match(/manifest push /g)?.length, 1)
+  assert.equal(result.tagged, true)
+})
+
+for (const failure of ['wrong-subject', 'unavailable', 'partial-source', 'corrupt', 'conflict', 'drift', 'uncertain', 'incomplete']) {
+  test('chart index transfer stops before version tagging on ' + failure, async t => {
+    const result = await indexHarness(t, failure)
+    assert.equal(result.status, 1, result.stderr)
+    assert.equal(result.tagged, false)
+    assert.equal(result.calls.match(/manifest push /g)?.length ?? 0, ['uncertain', 'incomplete'].includes(failure) ? 1 : 0)
+  })
+}
+
 
 for (const mode of ['candidate', 'public', 'new']) {
   test(`actual chart staging safely handles ${mode} identity without public writes`, async (t) => {

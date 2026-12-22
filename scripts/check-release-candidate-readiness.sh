@@ -27,6 +27,8 @@ cd "$ROOT_DIR"
 bash ./scripts/check-published-package-version-discipline.sh "$BASE_REF"
 pnpm run test:ci-contracts
 pnpm run test:plugin-toolchain-release-policy
+bash ./scripts/plan-plugin-toolchain-charts.sh "$OUTPUT_DIR/charts"
+bash ./scripts/release-chart-preflight.sh "$OUTPUT_DIR/charts" | tee "$OUTPUT_DIR/chart-transfer.log"
 
 pnpm --filter @enterpriseglue/plugin-sdk run test
 pnpm --filter @enterpriseglue/plugin-sdk run build
@@ -63,7 +65,6 @@ node scripts/publish-host-package-set.mjs plan "$HOST_PACKAGE_DIR" \
 node scripts/publish-host-package-set.mjs dry-run "$HOST_PACKAGE_DIR" \
   > "$HOST_PACKAGE_DIR/publication-dry-run.json"
 
-bash ./scripts/plan-plugin-toolchain-charts.sh "$OUTPUT_DIR/charts"
 bash ./scripts/check-plugin-platform-production-images.sh \
   | tee "$OUTPUT_DIR/production-images.log"
 pnpm run test:plugin-toolchain-release:local \
@@ -82,7 +83,7 @@ jq -n \
       plugin: {registryPlan: "packages/plugin/registry-plan.json", dryRun: "packages/plugin/publication-dry-run.json"},
       host: {registryPlan: "packages/host/registry-plan.json", dryRun: "packages/host/publication-dry-run.json"}
     },
-    charts: {registryPlan: "charts/plugin-toolchain-chart-plan.json"},
+    charts: {registryPlan: "charts/plugin-toolchain-chart-plan.json", transfer: "chart-transfer.log"},
     productionImages: {built: true, applicationVulnerabilityScan: "CRITICAL,HIGH,MEDIUM,LOW,UNKNOWN", toolchainVulnerabilityScan: "HIGH,CRITICAL", platforms: ["linux/amd64", "linux/arm64"]},
     toolchainReceiptRehearsal: {signatures: true, immutableRepull: true, disconnectedImport: true}
   }' > "$OUTPUT_DIR/release-readiness.json"

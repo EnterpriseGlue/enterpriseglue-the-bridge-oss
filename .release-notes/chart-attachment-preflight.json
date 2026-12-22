@@ -1,0 +1,22 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "chart-attachment-preflight",
+  "type": "fix",
+  "scope": "release",
+  "breaking": false,
+  "audiences": ["operators", "developers"],
+  "summary": "Check that all signatures attached to a Helm chart remain discoverable when staging and promoting the chart.",
+  "userImpact": [],
+  "upgrade": {"required": false, "instructions": []},
+  "configuration": [],
+  "api": {"compatibility": "none", "changes": []},
+  "database": {"migrations": [], "rollbackSupported": true, "notes": []},
+  "security": ["A missing signature attachment blocks the version tag. The release still requires signature verification."],
+  "documentation": ["docs/runbooks/release-artifact-promotion.md"],
+  "customerDocumentation": {"impact": "none", "owner": "Engineering", "pages": [], "reason": "The release pipeline changes how it copies and verifies charts. Customers use the same chart references."},
+  "knownLimitations": ["An unavailable registry or conflicting chart still stops the release."],
+  "rollback": ["Revert the chart transfer change and qualify a new candidate. Preserve existing published versions."],
+  "validation": ["Release tests exercise multiple attachments and reject incomplete transfers."],
+  "packages": []
+}
