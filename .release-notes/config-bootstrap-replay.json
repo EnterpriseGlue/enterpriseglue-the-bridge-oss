@@ -12,7 +12,8 @@
   ],
   "summary": "Fix backend startup failures when an upgrade changes the preview of an unchanged configuration bundle.",
   "userImpact": [
-    "The backend keeps the existing identity provider and engine registration settings when it recognizes a previously applied bundle."
+    "The backend keeps the existing identity provider and engine registration settings when it recognizes a previously applied bundle.",
+    "Deployment pipelines report bundle problems with a field location, impact, corrective action and a link to the versioned operator reference. Empty or omitted legacy settings no longer trigger a governance rename warning."
   ],
   "upgrade": {
     "required": false,
@@ -21,12 +22,14 @@
     ]
   },
   "configuration": [
-    "Startup still validates the mounted bundle and checks secret availability. No new settings are required."
+    "Startup still validates the mounted bundle and checks secret availability. No new settings are required.",
+    "Use --summary for structured diagnostics and --fail-on-warning to reject warnings before apply. By default, warnings allow deployment."
   ],
   "api": {
-    "compatibility": "none",
+    "compatibility": "additive",
     "changes": [
-      "API and CLI requests still require a matching preview and reject reuse of an idempotency key with a different preview."
+      "API and CLI requests still require a matching preview and reject reuse of an idempotency key with a different preview.",
+      "Preview can identify the backend release. Diff reports when a saved single-tenant email linking policy differs from the creation default and the bundle omits the policy."
     ]
   },
   "database": {
@@ -40,6 +43,7 @@
     "Only system startup can replay a completed receipt for the same file, scope and bundle across different preview hashes. SAML signature requirements are unchanged."
   ],
   "documentation": [
+    "docs/reference/configuration-bundle-diagnostics.md",
     "docs/how-to/deploy-authorization-config.md",
     "docs/runbooks/release-artifact-promotion.md"
   ],
@@ -47,7 +51,7 @@
     "impact": "none",
     "owner": "EnterpriseGlue",
     "pages": [],
-    "reason": "Restores the existing restart behavior without introducing new settings or changing the configuration format."
+    "reason": "The restart fix requires no administrator action. The optional CLI checks and workflow settings are covered by the technical deployment and diagnostics references."
   },
   "knownLimitations": [
     "Bundles rejected by current validation still block startup. A missing or inconsistent receipt cannot establish a successful previous startup."
@@ -56,6 +60,7 @@
     "Restoring the previous backend can bring back the startup failure when preview hashes differ. Preserve the original receipts."
   ],
   "validation": [
+    "CLI contract tests verify actionable, sanitized reports and strict checks before apply. Both candidate qualification and publication require a versioned operator reference for every diagnostic code.",
     "Release qualification now upgrades the previous published backend on PostgreSQL and restarts the candidate with the same configuration. Publication requires signed evidence that both starts preserved the original receipt and provider.",
     "A local upgrade from the 0.47.0 backend image and a second restart on PostgreSQL preserved the original receipt and SAML provider, including requireSignedResponse set to false.",
     "Regression tests reject mismatched receipts, stale previews, unavailable secrets and attempts to supply a startup file digest through the API. PostgreSQL isolation tests verify that other scopes cannot read the receipt."

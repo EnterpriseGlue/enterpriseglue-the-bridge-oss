@@ -238,6 +238,9 @@ describe('authorization route inventory validation', () => {
     expect(preview.requestBody).toBeDefined();
     expect(remoteImport.requestBody.content['application/json'].schema).toBeDefined();
     expect(preview.responses['200'].content['application/json'].schema).toBeDefined();
+    for (const status of ['200', '422']) {
+      expect(preview.responses[status].content['application/json'].schema.properties.releaseVersion.type).toBe('string');
+    }
     expect(secretPreflight.responses['200'].content['application/json'].schema).toBeDefined();
     expect(diff.responses['200'].content['application/json'].schema).toBeDefined();
     expect(apply.requestBody.content['application/json'].schema).toBeDefined();

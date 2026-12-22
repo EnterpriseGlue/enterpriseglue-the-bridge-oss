@@ -128,6 +128,13 @@ writes an application release tag or production `latest` alias.
 
 ## Previous release upgrade
 
+The required image qualification job runs
+`node scripts/release-config-bundle-docs.mjs "$RELEASE_TAG"` before the
+upgrade. It checks every configuration diagnostic against the versioned
+operator reference, including its heading, impact, action and GitHub URL.
+Publication repeats the check against the frozen release source before
+creating the tag. A missing section or a mismatched release tag stops the run.
+
 Every release candidate must upgrade the latest published stable GitHub
 release on PostgreSQL. The qualification job resolves its versioned distribution
 in GHCR, verifies the publisher signature and lock bytes, and matches the Git

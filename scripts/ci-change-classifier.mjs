@@ -211,6 +211,9 @@ const classifiers = {
     /^docs\/development\/codex-workflow-plugin\.md$/,
   ],
   workflow_or_release: [
+    /^scripts\/fixtures\/config-bundle-legacy-governance\.json$/,
+    /^scripts\/(?:lib\/)?config-bundle(?:-diagnostics|-ci-contract)?(?:\.test)?\.mjs$/,
+    /^docs\/reference\/configuration-bundle-diagnostics\.md$/,
     /^scripts\/(?:lib\/)?documentation-release-/,
     /^scripts\/request-documentation-update\.mjs$/,
     /^scripts\/frontend-dependency-boundary\.test\.mjs$/,

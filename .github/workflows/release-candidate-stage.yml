@@ -754,6 +754,11 @@ jobs:
         with:
           node-version: 24
 
+      - name: Check configuration diagnostic documentation for the candidate version
+        env:
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
+        run: node scripts/release-config-bundle-docs.mjs "$RELEASE_TAG"
+
       - name: Set up Cosign for the previous distribution
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
         with:

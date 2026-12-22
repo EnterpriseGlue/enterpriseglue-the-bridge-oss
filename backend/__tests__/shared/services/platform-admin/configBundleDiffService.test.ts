@@ -503,7 +503,6 @@ describe('configBundleDiffService', () => {
         normalizedApiVersion: 'enterpriseglue.ai/v1beta1',
         warnings: [
           expect.objectContaining({ code: 'CONFIG_BUNDLE_V1ALPHA1_DEPRECATED' }),
-          expect.objectContaining({ code: 'CONFIG_BUNDLE_V1ALPHA1_GOVERNANCE_ALIASES_NORMALIZED' }),
         ],
       },
     });
@@ -844,17 +843,19 @@ describe('configBundleDiffService', () => {
       loginDomainsJson: '[]', organization: null, directoryTenantId: null, ownershipMode: 'config_locked',
       syncJson: JSON.stringify(provider.sync), configurationJson: JSON.stringify(oidc),
     };
-    const operation = async (policy: Record<string, unknown>) => {
+    const operation = async (policy: Record<string, unknown>, warn = false) => {
       mockDataSource([], [], [], [], [persisted]);
       const result = await configBundleDiffService.diff({
         bundle: { ...bundle, imports: ['./identity-providers.json'] },
         files: { './identity-providers.json': { identityProviders: [{ ...provider, ...policy }] } },
       }, 'tenant-a');
+      expect(result.warnings.some(warning => warning.id === 'CONFIG_BUNDLE_EMAIL_LINKING_DEFAULT:0')).toBe(warn);
       return result.changes.find(change => change.objectType === 'identity_provider')?.operation;
     };
+    expect(await operation({}, true)).toBe('noop');
     expect(await operation({ allowVerifiedEmailLinking: false, roleMappingMode: 'combine' })).toBe('noop');
     expect(await operation({ allowVerifiedEmailLinking: true })).toBe('update');
-    expect(await operation({ roleMappingMode: 'existing_only' })).toBe('update');
+    expect(await operation({ roleMappingMode: 'existing_only' }, true)).toBe('update');
     persisted.configurationJson = JSON.stringify({ ...oidc, allowVerifiedEmailLinking: true, roleMappingMode: 'existing_only' });
     expect(await operation({})).toBe('noop');
   });

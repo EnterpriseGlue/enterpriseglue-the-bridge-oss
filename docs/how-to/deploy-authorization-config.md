@@ -515,6 +515,14 @@ The repository also includes a manually dispatched GitHub Actions workflow at `.
 - `identity_reconciliation_mode` is selected on workflow dispatch: `apply` is backward-compatible default behavior, `preview` records bounded stored-snapshot impact without replaying snapshots, and `none` skips that replay;
 - required reviewers for environments that permit `apply`.
 
+The workflow uses `--summary` to print corrective actions to stderr and keep
+the JSON artifact on stdout. Preview and apply both report compatibility
+warnings. For a provider that omits its email linking policy, the CLI also
+requests a read-only diff for the selected tenant and compares its preview
+hash. Set `fail_on_warning` to stop before applying any file when a
+compatibility warning is present. See the [diagnostic codes and remediation
+steps](../reference/configuration-bundle-diagnostics.md).
+
 When a bounded API `apply` replay is truncated, EnterpriseGlue records one durable continuation task per affected provider. Enable `CONFIG_BUNDLE_IDENTITY_REPLAY_INTERVAL_MS` on the backend to continue those pages. Startup bundle applies instead drain only the new apply run before readiness, within a 100-page/500-identity-per-page budget. The worker leases each task, cancels stale queued work when a newer bundle supersedes the same provider, and retries transient failures with capped exponential backoff. Inspect continuation state from the apply-run details in Platform Settings or `GET /api/authz/config-bundles/runs/{id}/identity-replay-tasks`.
 
 For live bundles that queue engine or runtime-resource materialization, enable

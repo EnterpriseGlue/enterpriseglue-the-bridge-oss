@@ -3037,7 +3037,6 @@ describe('platform-admin authz routes', () => {
           normalizedApiVersion: 'enterpriseglue.ai/v1beta1',
           warnings: [
             expect.objectContaining({ code: 'CONFIG_BUNDLE_V1ALPHA1_DEPRECATED' }),
-            expect.objectContaining({ code: 'CONFIG_BUNDLE_V1ALPHA1_GOVERNANCE_ALIASES_NORMALIZED' }),
           ],
         },
         created: 2,

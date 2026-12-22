@@ -1311,9 +1311,16 @@ class ConfigBundleDiffService {
       }
     }
 
-    for (const provider of desiredIdentityProviders) {
+    for (const [index, provider] of desiredIdentityProviders.entries()) {
       const existing = identityProvidersByKey.get(provider.key);
       const desiredConfiguration = resolveProviderConfiguration(bundleProviderConfiguration(provider), existing);
+      if (existing?.sourceRef === sourceRef && config.tenancyMode === 'single'
+        && provider.allowVerifiedEmailLinking === undefined && desiredConfiguration.allowVerifiedEmailLinking !== true) {
+        warnings.push({
+          id: `CONFIG_BUNDLE_EMAIL_LINKING_DEFAULT:${index}`,
+          message: `Provider ${provider.key} keeps verified email linking disabled. New single-tenant providers default to enabled. Set allowVerifiedEmailLinking to false on the provider to preserve this choice on a fresh installation.`,
+        });
+      }
       const syncJson = JSON.stringify(provider.sync);
       const loginDomainsJson = JSON.stringify(provider.loginDomains);
       if (!existing) {

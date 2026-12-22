@@ -1,0 +1,16 @@
+{
+  "bundle": {
+    "apiVersion": "enterpriseglue.ai/v1alpha1",
+    "kind": "EnterpriseGlueConfigBundle",
+    "metadata": { "key": "preview.governance", "owner": "platform" },
+    "tenantKey": "default",
+    "mode": "preview_only",
+    "settings": {
+      "engineOnboardingMode": "external_only"
+    },
+    "imports": ["./groups.json"]
+  },
+  "files": {
+    "./groups.json": { "groups": [{ "key": "group.ops", "name": "Operations" }] }
+  }
+}

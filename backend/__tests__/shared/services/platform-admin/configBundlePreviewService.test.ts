@@ -1,10 +1,34 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { config } from '@enterpriseglue/shared/config/index.js';
 import { configBundlePreviewService } from '@enterpriseglue/shared/services/platform-admin/ConfigBundlePreviewService.js';
 import { SystemRoleDefinitions } from '@enterpriseglue/shared/services/platform-admin/permissions.js';
 
 const bundle = { apiVersion: 'enterpriseglue.ai/v1alpha1', kind: 'EnterpriseGlueConfigBundle', metadata: { key: 'acme.authz', owner: 'platform' }, tenantKey: 'acme', mode: 'preview_only', settings: {}, imports: ['./groups.json'] };
 describe('configBundlePreviewService', () => {
+  it('only warns about supplied legacy fields and keeps release metadata out of the hash', () => {
+    const files = { './groups.json': { groups: [{ key: 'group.ops', name: 'Ops' }] } };
+    const { settings: _settings, ...withoutSettings } = bundle;
+    const preview = (settings?: Record<string, unknown>) => configBundlePreviewService.preview({
+      bundle: settings ? { ...withoutSettings, settings } : withoutSettings, files,
+    });
+    const deprecation = ['CONFIG_BUNDLE_V1ALPHA1_DEPRECATED'];
+    const translated = [...deprecation, 'CONFIG_BUNDLE_V1ALPHA1_GOVERNANCE_ALIASES_NORMALIZED'];
+    const codes = (settings?: Record<string, unknown>) => preview(settings).contract?.warnings.map(warning => warning.code);
+    expect(codes()).toEqual(deprecation);
+    expect(codes({})).toEqual(deprecation);
+    expect(codes({ typo: true })).toEqual(deprecation);
+    expect(codes({ engineOnboardingMode: 'external_only' })).toEqual(translated);
+    expect(codes({ ownershipMode: 'config_locked' })).toEqual(translated);
+    try {
+      vi.stubEnv('ENTERPRISEGLUE_RELEASE_VERSION', '0.48.2');
+      const current = preview();
+      expect(current.releaseVersion).toBe('0.48.2');
+      expect(current.valid).toBe(true);
+      vi.stubEnv('ENTERPRISEGLUE_RELEASE_VERSION', '../not-a-tag');
+      expect(preview({}).releaseVersion).toBeUndefined();
+      expect(preview({}).canonicalHash).toBe(current.canonicalHash);
+    } finally { vi.unstubAllEnvs(); }
+  });
   it('validates the executable SSO connection and operator catalogue file contracts',()=>{
     const files={'./sso-connection.json':{ssoConnection:{connection:{mode:'proxy',proxyProfileKey:'corporate'},providerKey:'entra'}},'./sso-proxy-catalogue.json':{ssoProxyCatalogue:{profiles:[{key:'corporate',displayName:'Corporate proxy',host:'proxy.example.net',port:8090,scopeKeys:['platform'],allowedIdentityProviderHosts:['login.microsoftonline.com'],allowPrivateProxy:true}]}}};
     const result=configBundlePreviewService.preview({bundle:{...bundle,imports:Object.keys(files)},files});
@@ -140,7 +164,15 @@ describe('configBundlePreviewService', () => {
     })]);
   });
   it('rejects missing and undeclared files before apply can mutate state', () => {
-    expect(configBundlePreviewService.preview({ bundle, files: { './roles.json': { roles: [] } } })).toMatchObject({ valid: false });
+    expect(configBundlePreviewService.preview({ bundle, files: { './roles.json': { roles: [] } } })).toMatchObject({
+      valid: false,
+      errors: [
+        { code: 'CONFIG_BUNDLE_IMPORT_MISSING', path: './groups.json' },
+        { code: 'CONFIG_BUNDLE_IMPORT_UNDECLARED', path: './roles.json' },
+      ],
+    });
+    expect(configBundlePreviewService.preview({ bundle: { ...bundle, imports: [...bundle.imports, ...bundle.imports] }, files: {} })
+      .errors[0]).toMatchObject({ code: 'CONFIG_BUNDLE_DUPLICATE', path: 'bundle.imports' });
   });
 
   it('validates durable platform settings and environment tags as one strict headless contract', () => {
@@ -183,7 +215,9 @@ describe('configBundlePreviewService', () => {
     });
     const plaintext = structuredClone(input);
     plaintext.files['./platform-settings.json'].platformSettings.pii.externalProviderAuthTokenRef = 'literal-secret';
-    expect(configBundlePreviewService.preview(plaintext)).toMatchObject({ valid: false });
+    expect(configBundlePreviewService.preview(plaintext)).toMatchObject({
+      valid: false, errors: [{ code: 'CONFIG_BUNDLE_SECRET_REFERENCE' }],
+    });
   });
 
   it('rejects OAuth scopes as config-managed human identity mappings', () => {
@@ -440,6 +474,7 @@ describe('configBundlePreviewService', () => {
     expect(result.errors).toEqual(expect.arrayContaining([
       expect.objectContaining({
         path: './assignments.json.assignments.0.principal.key',
+        code: 'CONFIG_BUNDLE_REFERENCE_INVALID',
         message: 'Unknown group key: group.missing',
         severity: 'error',
         objectKey: 'assignment.missing',

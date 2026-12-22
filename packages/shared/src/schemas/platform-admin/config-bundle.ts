@@ -56,18 +56,18 @@ export const ConfigBundleContractMetadataSchema = z.object({
 
 export function configBundleContractMetadataForApiVersion(
   apiVersion: z.infer<typeof EnterpriseGlueConfigApiVersionSchema>,
-  governanceAliasesPresent = apiVersion === ENTERPRISEGLUE_CONFIG_API_VERSION_V1ALPHA1,
+  governanceAliasesPresent = false,
 ): z.infer<typeof ConfigBundleContractMetadataSchema> {
   const warnings: z.infer<typeof ConfigBundleContractWarningSchema>[] = [];
   if (apiVersion === ENTERPRISEGLUE_CONFIG_API_VERSION_V1ALPHA1) {
     warnings.push({
       code: 'CONFIG_BUNDLE_V1ALPHA1_DEPRECATED',
-      message: 'enterpriseglue.ai/v1alpha1 is deprecated; migrate this bundle to enterpriseglue.ai/v1beta1.',
+      message: 'This release still accepts v1alpha1. Migrate to enterpriseglue.ai/v1beta1 and compare preview hashes before applying.',
     });
     if (governanceAliasesPresent) {
       warnings.push({
         code: 'CONFIG_BUNDLE_V1ALPHA1_GOVERNANCE_ALIASES_NORMALIZED',
-        message: 'v1alpha1 settings aliases were normalized to the v1beta1 governance contract.',
+        message: 'The compiler translated legacy settings. When migrating to v1beta1, rename the supplied settings under bundle.governance and keep their values.',
       });
     }
   }
@@ -188,6 +188,7 @@ export const ConfigBundleRoleTemplateBaselineSchema = z.object({
 /** Shared sanitized result of an in-memory config compilation. */
 export const ConfigBundlePreviewResponseSchema = z.object({
   valid: z.boolean(),
+  releaseVersion: z.string().optional().describe('Published backend version for versioned operator documentation. Excluded from the preview hash.'),
   canonicalHash: z.string().optional(),
   contract: ConfigBundleContractMetadataSchema.optional(),
   errors: z.array(ConfigBundleValidationIssueSchema),
@@ -947,8 +948,17 @@ export const NormalizedEnterpriseGlueConfigBundleSchema = z.object({
   login: ConfigBundleLoginPolicySchema.optional(),
 }).strict().superRefine(validateConfigBundleImports);
 
+/** Inspect the submitted object before schema defaults populate settings. */
+export function hasLegacyGovernanceAliases(input: unknown): boolean {
+  if (!input || typeof input !== 'object' || !('settings' in input)) return false;
+  const { settings } = input;
+  return Boolean(settings && typeof settings === 'object' && !Array.isArray(settings)
+    && Object.keys(settings).some(key => Object.prototype.hasOwnProperty.call(ConfigBundleSettingsSchema.shape, key)));
+}
+
 export function normalizeEnterpriseGlueConfigBundle(
   input: z.infer<typeof EnterpriseGlueConfigBundleSchema>,
+  submitted: unknown = input,
 ): {
   bundle: z.infer<typeof NormalizedEnterpriseGlueConfigBundleSchema>;
   contract: z.infer<typeof ConfigBundleContractMetadataSchema>;
@@ -962,7 +972,7 @@ export function normalizeEnterpriseGlueConfigBundle(
       }),
       contract: configBundleContractMetadataForApiVersion(
         input.apiVersion,
-        Object.prototype.hasOwnProperty.call(input, 'settings'),
+        hasLegacyGovernanceAliases(submitted),
       ),
     };
   }

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { classifyChangedFiles } from './ci-change-classifier.mjs'
+import { checkDiagnosticDocs, checkReference, checkRelatedLinks } from './release-config-bundle-docs.mjs'
+import { diagnostics, reference } from './lib/config-bundle-diagnostics.mjs'
+import './config-bundle-ci-contract.test.mjs'
 import { mkdtemp, mkdir, writeFile, rm, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -366,6 +369,29 @@ test('the previous published upgrade gates signing and is rechecked before publi
   assert.ok(recheck < releasePlease.indexOf('node scripts/release-publication-record.mjs create'))
 })
 
+test('diagnostic links and actionable sections gate candidate qualification and frozen publication', async () => {
+  const tag = 'v0.48.2'
+  assert.equal(checkDiagnosticDocs(tag), Object.keys(diagnostics).length)
+  const markdown = await read('../' + reference)
+  const heading = '## CONFIG_BUNDLE_API_VERSION_UNSUPPORTED'
+  for (const broken of [
+    markdown.replace(heading, '## Misspelled'),
+    markdown + '\n' + heading,
+    markdown.replace('**Action**', 'Missing remedy'),
+    markdown.replace('**Impact**', 'Missing consequence'),
+    markdown.replace(heading, '```\n' + heading + '\n```'),
+  ]) assert.throws(() => checkReference(broken, '', tag))
+  assert.throws(() => checkReference(markdown, 'CONFIG_BUNDLE_NOT_DOCUMENTED', tag), /Unregistered/)
+  assert.throws(() => checkReference(markdown, '', 'main'))
+  assert.throws(() => checkRelatedLinks('[guide](guide.md#missing)', () => '## Other heading'), /Missing documentation anchor/)
+  assert.throws(() => checkRelatedLinks('[guide](../../private.md)', () => ''), /relative documentation link/)
+  const stageJob = stage.slice(stage.indexOf('\n  qualify-application-images:\n'), stage.indexOf('\n  stage-toolchain:\n'))
+  assert.ok(stageJob.includes('run: node scripts/release-config-bundle-docs.mjs "$RELEASE_TAG"'))
+  const frozen = releasePlease.indexOf('node scripts/release-config-bundle-docs.mjs "$RELEASE_TAG" .artifacts/release-source')
+  assert.ok(frozen > releasePlease.indexOf('bash scripts/fetch-release-candidate.sh'))
+  assert.ok(frozen < releasePlease.indexOf('node scripts/release-publication-record.mjs create'))
+})
+
 test('candidate pipeline changes always re-run release readiness', () => {
   assert.match(detect, /node scripts\/ci-change-classifier\.mjs/)
   for (const changedPath of [
@@ -374,6 +400,11 @@ test('candidate pipeline changes always re-run release readiness', () => {
     'scripts/release-upgrade.mjs',
     'scripts/release-upgrade-postgres.mjs',
     'scripts/release-upgrade-bundle.json',
+    'scripts/release-config-bundle-docs.mjs',
+    'scripts/lib/config-bundle-diagnostics.mjs',
+    'scripts/config-bundle.mjs',
+    'scripts/fixtures/config-bundle-legacy-governance.json',
+    'docs/reference/configuration-bundle-diagnostics.md',
     'scripts/release-candidate-artifacts.sh',
     'scripts/fetch-release-candidate.sh',
   ]) {
@@ -381,6 +412,19 @@ test('candidate pipeline changes always re-run release readiness', () => {
     assert.equal(classification.workflow_or_release, true, changedPath)
     assert.equal(classification.run_release_readiness, true, changedPath)
   }
+})
+
+test('the diagnostics guide only adds release readiness and unknown fixtures still get broad CI', () => {
+  const docs = classifyChangedFiles([reference])
+  assert.equal(docs.run_release_readiness, true)
+  assert.equal(docs.run_documentation_guard, true)
+  for (const lane of ['run_postgres', 'run_oracle', 'run_engine_browser', 'run_ci_images']) {
+    assert.equal(docs[lane], false, lane)
+  }
+  assert.equal(classifyChangedFiles(['docs/reference/ordinary-guide.md']).run_release_readiness, false)
+  const unknown = classifyChangedFiles(['scripts/fixtures/unknown-file.json'])
+  assert.equal(unknown.unknown_high_risk, true)
+  assert.equal(unknown.run_database_matrix, true)
 })
 
 test('chart consumers enforce source-bound subjects before either copying or reusing public tags', () => {
