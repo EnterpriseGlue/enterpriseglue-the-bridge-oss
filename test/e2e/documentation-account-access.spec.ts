@@ -15,6 +15,7 @@ test('documentation sign-in is an account-only journey on desktop and mobile @do
     if (request.method() === 'POST') writes.push(path);
     const body = path === '/api/tenancy/capabilities' ? { mode: 'pooled', rootTenantAliasesEnabled: false, tenantScopedLoginRequired: true, databaseIsolation: 'postgres-rls', customDomainsEnabled: true, organizationDiscoveryEnabled: true, signedPlacementAssertionsEnabled: true }
       : path === '/api/plugins/v1/frontend' ? { apiVersion: 'frontend-bootstrap.plugin.enterpriseglue.io/v1', revision: 1, issues: [], plugins: [] }
+      : path === '/api/auth/cloud-signup/email/challenge' ? { siteKey: null }
       : path === '/api/auth/cloud-signup/providers' ? [{ id: 'google', displayName: 'Google', protocol: 'oidc' }]
       : {};
     await route.fulfill({ status: ['/api/auth/me', '/api/auth/refresh'].includes(path) ? 401 : 200, contentType: 'application/json', body: JSON.stringify(body) });
@@ -22,6 +23,8 @@ test('documentation sign-in is an account-only journey on desktop and mobile @do
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/documentation/access?state=${'s'.repeat(43)}&challenge=${'c'.repeat(43)}`);
   await expect(page.getByRole('heading', { name: 'Continue to EnterpriseGlue' }), errors.join('\n')).toBeVisible();
+  await expect(page.locator('.cds--g100 .eg-login-shell--process')).toHaveCSS('background-color', 'rgb(8, 9, 13)');
+  await expect(page.locator('.eg-login-landscape')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
   await expect(page.getByText(/without joining an organization/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create an organization' })).toHaveCount(0);
@@ -36,6 +39,9 @@ test('documentation sign-in is an account-only journey on desktop and mobile @do
   expect(writes.some((path) => path.startsWith('/api/platform/cloud'))).toBe(false);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('textbox', { name: 'Email address' })).toBeVisible();
+  await expect(page.locator('.cds--g100 .eg-login-shell--process')).toHaveCSS('background-color', 'rgb(8, 9, 13)');
+  await expect(page.getByRole('button', { name: 'Continue with email' })).toBeEnabled();
+  await expect(page.getByText('Could not continue')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('documentation-account-mobile.png') });
 });
@@ -70,7 +76,8 @@ test('documentation profile edits the shared account without organization onboar
   await expect(page.getByRole('heading',{name:'Account settings',level:1})).toBeVisible();
   await expect(page.getByText(user.email,{exact:true})).toBeVisible();
   await expect(page.getByRole('form', {name:'Profile'})).toBeVisible();
-  await expect(page.locator('.eg-login-landscape')).toHaveCount(0);
+  await expect(page.locator('.eg-login-landscape')).toBeVisible();
+  await expect(page.locator('.eg-login-landscape')).toHaveAttribute('aria-hidden', 'true');
   await expect(page.getByRole('region', {name:'Sign-in methods'})).toBeVisible();
   await expect(page.getByText('Google connected')).toBeVisible();
   if (await page.evaluate(() => typeof PublicKeyCredential !== 'undefined')) {
@@ -112,6 +119,9 @@ test('documentation profile edits the shared account without organization onboar
   for(const width of [1440,390,320,720]){
     const height=width===1440?900:width===720?450:844;
     await page.setViewportSize({width,height});
+    await expect(page.locator('.cds--g100 .eg-login-shell--process')).toHaveCSS('background-color', 'rgb(8, 9, 13)');
+    await expect(page.locator('.eg-settings-section').first()).toHaveCSS('background-color', 'rgb(38, 38, 38)');
+    await expect(page.locator('.eg-login-landscape')).toBeVisible({ visible: width > 1056 });
     await expect(page.getByRole('link',{name:'Back to documentation'})).toHaveAttribute('href','https://docs.example.test/?account=1');
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
     if(evidence){

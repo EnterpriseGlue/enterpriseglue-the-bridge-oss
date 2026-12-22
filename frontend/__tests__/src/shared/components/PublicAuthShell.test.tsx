@@ -6,9 +6,9 @@ import { WorkspaceHeaderContext } from '@src/features/organizations/workspaceHea
 vi.mock('@src/shared/api/client', () => ({ apiClient: { get: vi.fn().mockResolvedValue({}) } }));
 
 describe('shared public authentication appearance', () => {
-  it('defaults all account pages to the process shell with accessible page structure', () => {
-    render(<PublicAuthShell title="Account access"><button>Continue</button></PublicAuthShell>);
-    expect(document.querySelector('.eg-login-shell--process')).toBeInTheDocument();
+  it.each(['panel', 'grid', 'settings'] as const)('uses the dark process shell for the %s layout', (layout) => {
+    render(<PublicAuthShell layout={layout} title="Account access"><button>Continue</button></PublicAuthShell>);
+    expect(document.querySelector('.cds--g100 .eg-login-shell--process')).toBeInTheDocument();
     expect(document.querySelector('.eg-login-landscape')).toHaveAttribute('aria-hidden', 'true');
     expect(screen.getByRole('main')).toHaveAttribute('aria-labelledby', screen.getByRole('heading').id);
     expect(screen.getByRole('link', { name: 'Skip to main content' })).toHaveAttribute('href', '#public-auth-main');

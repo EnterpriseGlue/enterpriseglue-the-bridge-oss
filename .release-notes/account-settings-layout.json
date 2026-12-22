@@ -9,7 +9,7 @@
     "users",
     "administrators"
   ],
-  "summary": "Give signed-in account settings a responsive Carbon layout separate from the sign-in screen.",
+  "summary": "Keep the dark Carbon sign-in theme in the responsive account settings layout.",
   "userImpact": [
     "Profile edits, sign-in methods and navigation are separate. Users can discard name edits and identify connected methods."
   ],

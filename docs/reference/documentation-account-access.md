@@ -168,7 +168,9 @@ or policy values are exposed in this public response.
 
 The documentation user icon links through `GET /auth/account` on the gateway to
 `/documentation/access?view=account` on this account service. The signed-in
-settings layout reuses the product header and requires no tenant selection.
+settings layout shares the sign-in shell, its Carbon Gray 100 theme and its
+product header. It requires no tenant selection. The decorative process
+illustration stays behind the settings grid and hides on narrow screens.
 Sign-in, verification, required resets and pending connection prompts take
 precedence over settings. A new documentation handoff with `state` or
 `challenge` clears the stored account view so it can resume the requested guide.
