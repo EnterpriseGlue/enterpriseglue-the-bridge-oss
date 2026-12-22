@@ -13,6 +13,30 @@ authority. Product-specific plugins qualify and release from their owning
 repositories; standalone EE development, synchronization, and release jobs are
 not part of this topology.
 
+## Pull request metadata automation
+
+GitHub [blocks `pull_request_target` by default on public repositories](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target).
+A blocked run ends with `startup_failure` before a runner starts. Check the
+annotation on the run summary.
+
+The repository Actions policy in
+[`scripts/pr-release-automation-policy.json`](../../scripts/pr-release-automation-policy.json)
+allows that event only for PR Release Labeler, PR AI Assistant, PR Autopilot
+and Auto Merge (Label). They run trusted workflow code from the default
+branch. Keep the four files and the reusable autopilot free of PR checkouts,
+artifact downloads and execution of contributor code. Pass metadata through
+the GitHub API or event payload. Forks use the job token for labeling and
+receive deterministic suggestions. Only ready, same-repository code PRs
+from eligible authors can enter auto-merge.
+
+After reviewing the default-branch workflows, an administrator can use the
+[repository Actions policies API](https://docs.github.com/en/rest/actions/policies)
+to create the policy from the JSON file or update the existing policy by ID.
+Committing the file alone does not configure GitHub. Read back the policy to
+verify the four exact paths and the single allowed event. On the next PR,
+check the job steps and confirm release PRs stay out of automatic merging.
+To roll back, disable this policy before reverting the workflows.
+
 ## Change classification
 
 `scripts/ci-change-classifier.mjs` maps the exact changed-path list to explicit

@@ -1,0 +1,30 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "pr-automation-startup",
+  "type": "internal",
+  "scope": "ci",
+  "breaking": false,
+  "audiences": ["developers", "operators"],
+  "summary": "Restores pull request labeling, assistant suggestions and automatic merge checks under GitHub's public repository event policy.",
+  "userImpact": [],
+  "upgrade": { "required": false, "instructions": [] },
+  "configuration": ["Repository administrators apply the four workflow paths in scripts/pr-release-automation-policy.json after the reviewed workflows reach the default branch."],
+  "api": { "compatibility": "none", "changes": [] },
+  "database": { "migrations": [], "rollbackSupported": true, "notes": [] },
+  "security": [
+    "The workflows use pull request metadata without checking out contributor code. Forks use deterministic suggestions and the job token for labeling.",
+    "Automatic merging excludes forks, drafts and release pull requests."
+  ],
+  "documentation": ["docs/development/ci-and-release-routing.md covers the scoped Actions policy and rollback."],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "Engineering",
+    "pages": [],
+    "reason": "The change only affects repository automation and requires no application changes."
+  },
+  "knownLimitations": ["GitHub continues to block these workflows on public repositories without the scoped policy."],
+  "rollback": ["Disable the PR metadata automation policy before reverting the workflow changes."],
+  "validation": ["Run the CI workflow contracts and publication policy tests, then verify new pull request events in GitHub Actions."],
+  "packages": []
+}

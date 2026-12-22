@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import test from 'node:test'
 import { classifyChangedFiles } from './ci-change-classifier.mjs'
 import { mkdtemp, mkdir, writeFile, rm, utimes } from 'node:fs/promises'
@@ -80,6 +80,54 @@ test('candidate staging validates the release-only delta before exact artifact c
   assert.match(stage, /stage-application-images:[\s\S]*needs: \[resolve, validate-source\]/)
   assert.match(dockerReusable, /ref: \$\{\{ inputs\.source_ref \|\| github\.sha \}\}/)
   assert.equal(dockerReusable.match(/persist-credentials: false/g)?.length, 3)
+})
+
+test('the public repository policy only allows four metadata workflows on pull_request_target', async () => {
+  const workflowDirectory = new URL('../.github/workflows/', import.meta.url)
+  const policy = JSON.parse(await read('./pr-release-automation-policy.json'))
+  const targets = [
+    'auto-merge-label.yml',
+    'pr-ai-assistant.yml',
+    'pr-release-labeler.yml',
+    'release-autopilot.yml',
+  ]
+  assert.equal(policy.enforcement, 'active')
+  assert.deepEqual(policy.conditions, {
+    workflow_path: { include: targets.map(name => `.github/workflows/${name}`), exclude: [] },
+  })
+  assert.deepEqual(policy.rules, [
+    { type: 'restrict_action_events', parameters: { allowed_events: ['pull_request_target'] } },
+  ])
+
+  const actual = []
+  for (const name of (await readdir(workflowDirectory)).filter(file => /\.ya?ml$/.test(file)).sort()) {
+    const source = await read(`../.github/workflows/${name}`)
+    if (/^  pull_request_target:/m.test(source)) actual.push(name)
+    if (!targets.includes(name) && name !== 'release-autopilot-reusable.yml') continue
+
+    // Inspect the called workflow too. No shell, checkout, artifacts or PR expressions in scripts.
+    assert.doesNotMatch(source, /^\s*(?:-\s*)?(?:run|container|services)\s*:/m, name)
+    assert.doesNotMatch(source, /\bsecrets\s*:\s*['"]?inherit\b/, name)
+    const actions = [...source.matchAll(/^\s*(?:-\s*)?uses:\s*(\S+)/gm)].map(match => match[1])
+    assert.ok(actions.length, name)
+    for (const action of actions) {
+      if (name === 'release-autopilot.yml') {
+        assert.equal(action, './.github/workflows/release-autopilot-reusable.yml')
+      } else {
+        assert.match(action, /^(?:actions\/github-script|peter-evans\/enable-pull-request-automerge)@[a-f0-9]{40}$/, name)
+      }
+    }
+    const scripts = [...source.matchAll(/^          script: \|\n((?: {12}.*\n|\n)*)/gm)]
+    assert.equal(scripts.length, actions.filter(action => action.startsWith('actions/github-script@')).length)
+    for (const script of scripts) {
+      assert.doesNotMatch(script[1], /\$\{\{|\b(?:eval|exec|require)\s*\(/, name)
+    }
+    if (name === 'pr-ai-assistant.yml' || name === 'pr-release-labeler.yml') {
+      assert.doesNotMatch(source, /^  contents:/m)
+      assert.match(source, /github\.event\.pull_request\.head\.repo\.id == github\.event\.repository\.id && secrets\./)
+    }
+  }
+  assert.deepEqual(actual, targets)
 })
 
 test('auto-merge preserves the qualified merge-group commit identity', () => {

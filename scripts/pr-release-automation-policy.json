@@ -1,0 +1,23 @@
+{
+  "name": "PR metadata automation",
+  "enforcement": "active",
+  "conditions": {
+    "workflow_path": {
+      "include": [
+        ".github/workflows/auto-merge-label.yml",
+        ".github/workflows/pr-ai-assistant.yml",
+        ".github/workflows/pr-release-labeler.yml",
+        ".github/workflows/release-autopilot.yml"
+      ],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {
+      "type": "restrict_action_events",
+      "parameters": {
+        "allowed_events": ["pull_request_target"]
+      }
+    }
+  ]
+}
