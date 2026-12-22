@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.48.2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.48.1...v0.48.2) (2026-12-22)
+
+### Changes
+
+- **account:** Keep the dark Carbon sign-in theme in the responsive account settings layout.
+- **release:** Recover a missing Helm chart tag when the registry briefly cannot find a newly uploaded release candidate.
+- **release:** Check that all signatures attached to a Helm chart remain discoverable when staging and promoting the chart.
+- **release:** Copy Helm charts and their attached artifacts by digest before assigning the version tag during staging and publication.
+- **config-bundles:** Fix backend startup failures when an upgrade changes the preview of an unchanged configuration bundle.
+- **ci:** Isolate identity test browsers from Docker network changes and report interrupted login page loads before the form times out.
+- **ci:** Restores pull request labeling, assistant suggestions and automatic merge checks under GitHub's public repository event policy.
+- **release:** Allow time for newly uploaded registry tags to appear before signing release records, candidate receipts and distribution locks.
+- **starbase:** Starbase refreshes read-only diagrams every 10 seconds when the browser cannot receive server-sent events.
+
+Full upgrade, compatibility and verification details: [v0.48.2 release notes](docs/releases/v0.48.2.md).
+
 ## [0.48.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.48.0...v0.48.1) (2026-12-21)
 
 ### Changes
