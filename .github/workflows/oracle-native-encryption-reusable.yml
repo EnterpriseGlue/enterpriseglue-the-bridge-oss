@@ -38,6 +38,7 @@ jobs:
         run: node scripts/run-engine-tenancy-database-matrix.mjs --database=oracle
       - name: Qualify compiled Oracle image and SSO
         env:
+          EG_PLAYWRIGHT_ISOLATE_LOOPBACK: 'true'
           FROZEN_SOURCE_REF: ${{ inputs.source_ref }}
           IDENTITY_PROTOCOL_REHEARSAL_SAVE_BACKEND_IMAGE: ${{ inputs.retain_image }}
         run: |

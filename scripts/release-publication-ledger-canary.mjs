@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { confirmUpload } from './release-publication-registry.mjs'
 import { createPublicationRecord, identityHash } from './lib/release-publication-record.mjs'
 
 assert.equal(process.env.GITHUB_WORKFLOW, 'Release Canary')
@@ -39,9 +40,9 @@ mkdirSync(orphanDirectory,{recursive:true})
 const orphanFile=join(orphanDirectory,'publication.json')
 writeFileSync(orphanFile,JSON.stringify(orphan,null,2)+'\n')
 const orphanTag=`${process.env.EG_PUBLICATION_REPOSITORY}:identity-sha-${orphan.identity.sourceRef}`
-execFileSync('oras',['push',orphanTag,'--artifact-type','application/vnd.enterpriseglue.release-publication.v1',
+execFileSync('oras',['push',orphanTag,'--export-manifest','manifest.json','--artifact-type','application/vnd.enterpriseglue.release-publication.v1',
   'publication.json:application/vnd.enterpriseglue.release-publication.v1+json'],{cwd:orphanDirectory,timeout:180000})
-const unsignedDigest=execFileSync('oras',['resolve',orphanTag],{encoding:'utf8'}).trim()
+const unsignedDigest=await confirmUpload(orphanTag,join(orphanDirectory,'manifest.json'))
 const refusal=spawnSync('bash',['scripts/release-publication-record-store.sh','save',orphanFile,'pre-tag'],{encoding:'utf8',timeout:180000})
 assert.notEqual(refusal.status,0,'Unsigned registry data cannot authorize its own repair.')
 execFileSync('bash',['scripts/release-publication-record-store.sh','save',orphanFile,'pre-tag',orphanFile],{timeout:180000})

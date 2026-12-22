@@ -27,20 +27,13 @@ else
     [[ "$GITHUB_WORKFLOW" == 'Release Please' && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
   fi
 fi
-resolve_existing() {
-  local reference="$1" error_file result
-  error_file="$(mktemp)"
-  if result="$(oras resolve "$reference" 2>"$error_file")"; then
-    rm -f "$error_file"
-    printf '%s\n' "$result"
-  elif grep -Eqi 'manifest unknown|MANIFEST_UNKNOWN|404 Not Found|NAME_UNKNOWN' "$error_file" ||
-    grep -Fxq "Error response from registry: failed to resolve digest: $reference: not found" "$error_file"; then
-    rm -f "$error_file"
-  else
-    cat "$error_file" >&2
-    rm -f "$error_file"
-    return 1
-  fi
+registry="$root/scripts/release-publication-registry.mjs"
+push_record() {
+  local reference="$1" manifest="$work/$1.json"
+  (cd "$work" && oras push "$repository:$reference" --export-manifest "$manifest" \
+    --artifact-type application/vnd.enterpriseglue.release-publication.v1 \
+    publication.json:application/vnd.enterpriseglue.release-publication.v1+json >&2) || return 1
+  node "$registry" confirm "$repository:$reference" "$manifest"
 }
 verify_subject() {
   cosign verify --certificate-identity-regexp "$identity_pattern" \
@@ -71,7 +64,7 @@ elif [[ "$mode" == save ]]; then
   trap 'rm -rf "$work"' EXIT
   cp "$record" "$work/publication.json"
   tag="identity-sha-$source_ref"
-  digest="$(resolve_existing "$repository:$tag")"
+  digest="$(node "$registry" lookup "$repository:$tag")"
   if [[ -n "$digest" ]]; then
     mkdir -p "$work/existing"
     if verify_subject "$repository@$digest" 2>"$work/verify-error"; then
@@ -95,9 +88,7 @@ elif [[ "$mode" == save ]]; then
   else
     [[ -z "$recovery_record" ]]
     # The identity is write-once. Observation attempts have separate immutable tags.
-    (cd "$work" && oras push "$repository:$tag" --artifact-type application/vnd.enterpriseglue.release-publication.v1 \
-      publication.json:application/vnd.enterpriseglue.release-publication.v1+json >&2)
-    digest="$(oras resolve "$repository:$tag")"
+    digest="$(push_record "$tag")"
     cosign sign --yes --registry-referrers-mode=oci-1-1 "$repository@$digest" >&2
     verify_subject "$repository@$digest"
   fi
@@ -106,16 +97,14 @@ elif [[ "$mode" == save ]]; then
     mv "$work/publishing.json" "$work/publication.json"
   fi
   attempt_tag="attempt-sha-$source_ref-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$phase"
-  existing="$(resolve_existing "$repository:$attempt_tag")"
+  existing="$(node "$registry" lookup "$repository:$attempt_tag")"
   if [[ -n "$existing" ]]; then
     verify_subject "$repository@$existing"
     mkdir -p "$work/attempt"
     oras pull "$repository@$existing" --output "$work/attempt" >&2
     cmp "$work/publication.json" "$work/attempt/publication.json"
   else
-    (cd "$work" && oras push "$repository:$attempt_tag" --artifact-type application/vnd.enterpriseglue.release-publication.v1 \
-      publication.json:application/vnd.enterpriseglue.release-publication.v1+json >&2)
-    existing="$(oras resolve "$repository:$attempt_tag")"
+    existing="$(push_record "$attempt_tag")"
     cosign sign --yes --registry-referrers-mode=oci-1-1 "$repository@$existing" >&2
     verify_subject "$repository@$existing"
   fi

@@ -126,7 +126,7 @@ test('release publication policy and legacy skill entrypoints select their maint
     'scripts/lib/release-publication-record.mjs','scripts/lib/release-publication-observation.mjs','scripts/lib/release-publication-security.mjs',
     'scripts/release-publication-observe.mjs','scripts/release-publication-record.mjs','scripts/release-publication-record-store.sh',
     'scripts/release-publication-security.sh','scripts/release-publication-labels.mjs','scripts/release-publication-ledger-canary.mjs',
-    'scripts/release-publication-signature-recovery.mjs',
+    'scripts/release-publication-signature-recovery.mjs','scripts/release-publication-registry.mjs',
     'scripts/release-publication-toolchain-receipt.mjs',
     '.github/workflows/release-publication-reconcile.yml']) {
     const result = classifyChangedFiles([path]);
@@ -630,6 +630,21 @@ test('owned screenshot evidence selects browser acceptance while ordinary docs d
     assert.equal(result.unknown_high_risk, false);
   }
   assert.equal(classifyChangedFiles(['docs/reference/observability-logs.md']).authorization, false);
+});
+
+test('identity login changes select both browser rehearsals without the general database matrix', () => {
+  for (const path of ['test/e2e/utils/identity-login.ts', 'scripts/run-ci-playwright.sh',
+    'test/e2e/local-ldap-rehearsal.spec.ts', 'test/e2e/local-oidc-rehearsal.spec.ts',
+    'test/e2e/local-saml-rehearsal.spec.ts', 'test/e2e/local-oidc-mapping-authorization.spec.ts']) {
+    const selection = classifyChangedFiles([path]);
+    assert.equal(selection.run_identity_rehearsal, true, path);
+    assert.equal(selection.run_oracle_nne, true, path);
+    assert.equal(selection.unknown_high_risk, false, path);
+    assert.equal(selection.run_database_matrix, false, path);
+  }
+  const docs = classifyChangedFiles(['docs/how-to/deploy-localhost.md']);
+  assert.equal(docs.run_identity_rehearsal, false);
+  assert.equal(docs.run_oracle_nne, false);
 });
 
 test('Oracle native encryption selects its required acceptance without broad unknown routing', () => {

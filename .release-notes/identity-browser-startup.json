@@ -1,0 +1,22 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "identity-browser-startup",
+  "type": "fix",
+  "scope": "ci",
+  "breaking": false,
+  "audiences": ["operators", "developers"],
+  "summary": "Isolate identity test browsers from Docker network changes and report interrupted login page loads before the form times out.",
+  "userImpact": [],
+  "upgrade": {"required": false, "instructions": []},
+  "configuration": [],
+  "api": {"compatibility": "none", "changes": []},
+  "database": {"migrations": [], "rollbackSupported": true, "notes": []},
+  "security": ["Browser recovery is limited to initial local login pages. Credential submission, identity redirects and directory synchronization are never retried."],
+  "documentation": ["docs/how-to/deploy-localhost.md"],
+  "customerDocumentation": {"impact": "none", "owner": "Engineering", "pages": [], "reason": "Only the test harness and CI browser transport change."},
+  "knownLimitations": ["Persistent network errors still block qualification."],
+  "rollback": ["Revert the browser harness change and qualify a new release candidate."],
+  "validation": ["Browser checks cover successful loading, a transient network change and failures that must stop the rehearsal."],
+  "packages": []
+}

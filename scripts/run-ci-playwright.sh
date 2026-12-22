@@ -13,19 +13,36 @@ if [[ "$image" != "mcr.microsoft.com/playwright:v${version}-noble@"* ]]; then
 fi
 
 endpoint_path=$(node -p 'require("node:crypto").randomUUID()')
-container=$(docker run --detach --interactive --rm --init --network host --ipc host \
+# Identity fixtures add Docker interfaces while the suite runs. Give Chromium
+# a stable namespace and forward only loopback destinations through Playwright.
+network=(--network host)
+listen=(--host 127.0.0.1 --port 0)
+if [[ "${EG_PLAYWRIGHT_ISOLATE_LOOPBACK:-}" == true ]]; then
+  network=(--network bridge --publish 127.0.0.1::3000)
+  listen=(--host 0.0.0.0 --port 3000)
+  export PW_TEST_CONNECT_EXPOSE_NETWORK='<loopback>'
+fi
+container=$(docker run --detach --interactive --rm --init "${network[@]}" --ipc host \
   --user "$(id -u):$(id -g)" --env HOME=/tmp --env PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
   --mount "type=bind,source=$PWD/node_modules,target=/work/node_modules,readonly" \
   --workdir /work "$image" \
   node node_modules/@playwright/test/cli.js run-server \
-  --host 127.0.0.1 --port 0 --path "/$endpoint_path")
+  "${listen[@]}" --path "/$endpoint_path")
 trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
 endpoint=''
 for _ in {1..30}; do
-  endpoint=$(docker logs "$container" | sed -n "s|^Listening on \(ws://127\.0\.0\.1:[0-9][0-9]*/$endpoint_path\)$|\1|p")
+  if [[ "${EG_PLAYWRIGHT_ISOLATE_LOOPBACK:-}" == true ]]; then
+    if docker logs "$container" | grep -Fxq "Listening on ws://0.0.0.0:3000/$endpoint_path"; then
+      address=$(docker port "$container" 3000/tcp)
+      [[ "$address" =~ ^127\.0\.0\.1:[0-9]+$ ]] || exit 1
+      endpoint="ws://$address/$endpoint_path"
+    fi
+  else
+    endpoint=$(docker logs "$container" | sed -n "s|^Listening on \(ws://127\.0\.0\.1:[0-9][0-9]*/$endpoint_path\)$|\1|p")
+  fi
   if [[ -n "$endpoint" ]]; then
     break
   fi
@@ -40,7 +57,10 @@ export PW_TEST_CONNECT_WS_ENDPOINT="$endpoint"
 node --input-type=module <<'NODE'
 import { chromium } from '@playwright/test';
 
-const browser = await chromium.connect(process.env.PW_TEST_CONNECT_WS_ENDPOINT, { timeout: 10_000 });
+const browser = await chromium.connect(process.env.PW_TEST_CONNECT_WS_ENDPOINT, {
+  timeout: 10_000,
+  exposeNetwork: process.env.PW_TEST_CONNECT_EXPOSE_NETWORK,
+});
 try {
   const page = await browser.newPage();
   await page.setContent('<title>Chromium ready</title>', { timeout: 10_000 });

@@ -312,6 +312,23 @@ corepack pnpm@11.0.8 run test:saml:local-rehearsal
 As with OIDC, this is local protocol and browser-flow evidence only. It does
 not replace customer production acceptance against that customer's IdP.
 
+### Identity rehearsal browser networking
+
+The PostgreSQL and Oracle identity workflows set
+`EG_PLAYWRIGHT_ISOLATE_LOOPBACK=true` when running `scripts/run-ci-playwright.sh`.
+The pinned browser runs on a Docker bridge. The runner connects through a
+random host port bound to `127.0.0.1`. Playwright forwards loopback requests to
+the runner so the browser can still reach the local TLS frontend and Keycloak
+when Docker adds or removes fixture networks.
+
+On `/login` and `/admin-recovery`, the rehearsal waits for a visible sign-in
+control. A same-origin script or stylesheet interrupted by
+`net::ERR_NETWORK_CHANGED` permits one new local navigation after traffic
+settles. The runner logs the asset path without query parameters. A second
+failure, an HTTP asset error, a redirect or a write prevents further recovery.
+Inspect the Playwright trace and frontend TLS log if loading still fails.
+The helper never retries credentials, IdP redirects, callbacks or LDAP sync.
+
 ### Live local direct-LDAP sign-in
 
 The direct-LDAP rehearsal starts a disposable OpenLDAP fixture with a generated

@@ -1,0 +1,22 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "release-registry-visibility",
+  "type": "fix",
+  "scope": "release",
+  "breaking": false,
+  "audiences": ["operators", "developers"],
+  "summary": "Allow time for newly uploaded registry tags to appear before signing release records, candidate receipts and distribution locks.",
+  "userImpact": [],
+  "upgrade": {"required": false, "instructions": []},
+  "configuration": [],
+  "api": {"compatibility": "none", "changes": []},
+  "database": {"migrations": [], "rollbackSupported": true, "notes": []},
+  "security": ["Signing requires the tag to match the digest of the uploaded manifest. Only a missing tag triggers another read. Uploads and signing requests are never repeated by this check."],
+  "documentation": ["docs/runbooks/release-artifact-promotion.md"],
+  "customerDocumentation": {"impact": "none", "owner": "Engineering", "pages": [], "reason": "The check runs in the release pipeline and leaves deployment steps unchanged."},
+  "knownLimitations": ["A persistently missing tag, an unexpected registry response or a different digest stops publication."],
+  "rollback": ["Revert the registry check and requalify the candidate. Preserve existing immutable tags and signed records."],
+  "validation": ["Release tests cover delayed and missing tags, digest conflicts, access errors and uncertain writes."],
+  "packages": []
+}

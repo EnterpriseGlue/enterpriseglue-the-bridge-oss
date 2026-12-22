@@ -1123,7 +1123,8 @@ jobs:
 
           repository="ghcr.io/enterpriseglue/enterpriseglue-oss-release-candidate"
           tag="sha-$SOURCE_REF"
-          existing="$(oras resolve "$repository:$tag" 2>/dev/null || true)"
+          registry=scripts/release-publication-registry.mjs
+          existing="$(node "$registry" lookup "$repository:$tag")"
           if [[ -z "$existing" ]]; then
             push_args=("$repository:$tag" "release-candidate.json:application/vnd.enterpriseglue.release-candidate.v1+json")
             while IFS= read -r file; do
@@ -1134,14 +1135,17 @@ jobs:
               fi
               push_args+=("$file:$media_type")
             done < <(cd "$payload" && find charts packages metadata -type f -print | LC_ALL=C sort)
-            (cd "$payload" && oras push --artifact-type application/vnd.enterpriseglue.release-candidate.v1 "${push_args[@]}")
+            manifest="$RUNNER_TEMP/candidate-manifest.json"
+            (cd "$payload" && oras push --export-manifest "$manifest" --artifact-type application/vnd.enterpriseglue.release-candidate.v1 "${push_args[@]}")
+            digest="$(node "$registry" confirm "$repository:$tag" "$manifest")"
           else
             comparison="$RUNNER_TEMP/existing-release-candidate"
             mkdir -p "$comparison"
             oras pull "$repository@$existing" --output "$comparison"
             diff -qr "$payload" "$comparison"
+            digest="$(oras resolve "$repository:$tag")"
+            [[ "$digest" == "$existing" ]]
           fi
-          digest="$(oras resolve "$repository:$tag")"
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           subject="$repository@$digest"
           bash scripts/release-candidate-sign.sh "$subject" \
