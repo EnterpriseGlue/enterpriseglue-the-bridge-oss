@@ -1,0 +1,60 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "starbase-readonly-polling",
+  "type": "fix",
+  "scope": "starbase",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "operators",
+    "developers"
+  ],
+  "summary": "Starbase refreshes read-only diagrams every 10 seconds when the browser cannot receive server-sent events.",
+  "userImpact": [
+    "Collaborators can see saved draft changes without reloading the editor when streaming is unavailable."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "The fallback uses the existing authenticated file read endpoint."
+  ],
+  "documentation": [
+    "docs/architecture/02-oss-logical-architecture.md describes draft synchronization and lock polling."
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "Starbase",
+    "pages": [],
+    "reason": "The fallback restores automatic refresh without changing any controls, configuration or user steps."
+  },
+  "knownLimitations": [
+    "Background tabs may delay polling when the browser throttles timers."
+  ],
+  "rollback": [
+    "Restore the previous frontend build to revert to streaming-only diagram updates."
+  ],
+  "validation": [
+    "Run the Starbase synchronization tests and the two-browser collaboration test with streaming disabled."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.33.1",
+      "newVersion": "0.33.2",
+      "impact": "patch"
+    }
+  ]
+}

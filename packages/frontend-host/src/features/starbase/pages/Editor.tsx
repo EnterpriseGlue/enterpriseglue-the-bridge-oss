@@ -18,6 +18,7 @@ import { parseApiError } from '../../../shared/api/apiErrorUtils'
 import type { File as StarbaseFile } from '../../../shared/api/types'
 import { buildEditorBreadcrumbBackState, buildEditorNavigationState, getEditorBreadcrumbTrail } from '../utils/editorBreadcrumbs'
 import { buildProjectFileIndex, resolveLinkedFile, type ProjectFileMeta } from '../utils/linkResolution'
+import { subscribeToDraftEvents } from '../utils/draftEvents'
 import { resolveEditorModeTabIndex } from '../utils/editorAuthz'
 import type { FolderSummary } from '../components/project-detail/project-detail-utils'
 import { FolderLoader, CurrentPath, TreePicker } from '../components/project-detail/FolderTreeHelpers'
@@ -582,7 +583,7 @@ export default function Editor() {
     [selectedElement, elementLinkInfo?.linkType, lastEditedAt]
   )
   const createActionLabel = elementLinkInfo?.linkType === 'decision' ? 'Create decision' : 'Create process'
-  const collaborationLocksQ = useQuery({
+  const { data: collaborationLocks, refetch: refetchCollaborationLocks } = useQuery({
     queryKey: ['git-locks', currentProjectId],
     queryFn: () => gitApi.getLocks(String(currentProjectId)),
     enabled: Boolean(currentProjectId && fileQ.data?.id && canReadProjectGitLocks),
@@ -592,10 +593,10 @@ export default function Editor() {
   })
 
   const remoteFileLock = React.useMemo<CollaborationLock | null>(() => {
-    const locks = collaborationLocksQ.data?.locks || []
+    const locks = collaborationLocks?.locks || []
     const targetFileId = String(fileQ.data?.id || '')
     return locks.find((lock: CollaborationLock) => String(lock.fileId) === targetFileId) || null
-  }, [collaborationLocksQ.data?.locks, fileQ.data?.id])
+  }, [collaborationLocks?.locks, fileQ.data?.id])
 
   const buildHolderFromLock = React.useCallback((lock: CollaborationLock | null): CollaborationHolder | null => {
     if (!lock || String(lock.userId || '') === currentUserId) return null
@@ -800,7 +801,7 @@ export default function Editor() {
           }
         }
       }
-      collaborationLocksQ.refetch()
+      void refetchCollaborationLocks()
       return lock
     } catch (error) {
       const parsed = parseApiError(error, 'Unable to acquire editing access')
@@ -821,7 +822,7 @@ export default function Editor() {
     } finally {
       acquireInFlightRef.current = false
     }
-  }, [collaborationLockUnavailableReason, fileQ.data?.id, currentUserId, notify, collaborationLocksQ, openBlockingTakeoverPrompt, queryClient])
+  }, [collaborationLockUnavailableReason, fileQ.data?.id, currentUserId, notify, refetchCollaborationLocks, openBlockingTakeoverPrompt, queryClient])
 
   const releaseCollaborationLock = React.useCallback(async () => {
     const lockId = collaborationLockIdRef.current
@@ -920,7 +921,8 @@ export default function Editor() {
     }
   }, [canHeartbeatProjectGitLock, collaborationMode, collaborationLock?.id])
 
-  // SSE: Subscribe to lock events for instant takeover notification + live canvas sync
+  // Keep the former owner's unsaved changes available for recovery after a takeover.
+  const followDraft = collaborationReadOnly && modelerReady && !localDirty && !takeoverPending
   React.useEffect(() => {
     const targetFileId = fileQ.data?.id
     if (!targetFileId || collaborationMode === 'acquiring') return
@@ -932,77 +934,62 @@ export default function Editor() {
     const tenantSlug = tenantMatch?.[1] ? decodeURIComponent(tenantMatch[1]) : 'default'
     const sseUrl = `/t/${encodeURIComponent(tenantSlug)}/git-api/locks/${encodeURIComponent(targetFileId)}/events`
 
-    let es: EventSource | null = null
-    try {
-      es = new EventSource(sseUrl, { withCredentials: true })
-
-      // Owner: listen for lock-revoked (someone took over)
-      es.addEventListener('lock-revoked', (event: MessageEvent) => {
-        try {
-          const data = JSON.parse(event.data)
-          // Ignore if this tab is the one performing the takeover
-          if (acquireInFlightRef.current) {
-            return
-          }
-          const takerName = data.newOwnerName || 'Another user'
-          setCollaborationHolder({
-            userId: data.newOwnerId,
-            name: takerName,
-            acquiredAt: Date.now(),
-            heartbeatAt: Date.now(),
-            lastInteractionAt: Date.now(),
-            visibilityState: 'visible',
-            visibilityChangedAt: Date.now(),
-            sessionStatus: 'active',
-          })
-          collaborationLockIdRef.current = null
-          setCollaborationLock(null)
-          setCollaborationMode('superseded')
-          setTakeoverModalOpen(true)
-          void queryClient.invalidateQueries({ queryKey: ['git-locks', currentProjectId] })
-        } catch {}
-      })
-
-      // Blocked/view-only: listen for file-updated (owner saved changes)
-      es.addEventListener('file-updated', () => {
-        if (collaborationReadOnlyRef.current && modelerRef.current) {
-          (async () => {
-            try {
-              const freshFile = await queryClient.fetchQuery({
-                queryKey: ['file', targetFileId],
-                queryFn: () => apiClient.get<any>(`/starbase-api/files/${targetFileId}`),
-                staleTime: 0,
-              })
-              if (freshFile?.xml && modelerRef.current) {
-                isRestoringRef.current = true
-                ignoreDirtyUntilRef.current = Date.now() + 2000
-                await modelerRef.current.importXML(freshFile.xml)
-                if (typeof freshFile.updatedAt === 'number') {
-                  updatedAtRef.current = freshFile.updatedAt
-                }
-                isRestoringRef.current = false
-              }
-            } catch {
-              isRestoringRef.current = false
-            }
-          })()
+    const onRevoked = (event: MessageEvent) => {
+      try {
+        const data = JSON.parse(event.data)
+        // Ignore if this tab is the one performing the takeover
+        if (acquireInFlightRef.current) {
+          return
         }
-      })
-
-      es.onerror = () => {
-        // SSE connection lost — no action needed, polling is the fallback
-      }
-    } catch {
-      // EventSource not supported or URL construction failed — fall back to polling
+        const takerName = data.newOwnerName || 'Another user'
+        setCollaborationHolder({
+          userId: data.newOwnerId,
+          name: takerName,
+          acquiredAt: Date.now(),
+          heartbeatAt: Date.now(),
+          lastInteractionAt: Date.now(),
+          visibilityState: 'visible',
+          visibilityChangedAt: Date.now(),
+          sessionStatus: 'active',
+        })
+        collaborationLockIdRef.current = null
+        setCollaborationLock(null)
+        setCollaborationMode('superseded')
+        setTakeoverModalOpen(true)
+        void queryClient.invalidateQueries({ queryKey: ['git-locks', currentProjectId] })
+      } catch {}
     }
 
-    return () => {
-      if (es) {
-        es.close()
-        es = null
+    const refreshDraft = async (signal: AbortSignal) => {
+      const modeler = modelerRef.current
+      const stillFollowing = () => !signal.aborted && modeler === modelerRef.current &&
+        collaborationReadOnlyRef.current && !acquireInFlightRef.current && !collaborationLockIdRef.current
+      if (!modeler || !stillFollowing()) return
+
+      // Avoid publishing a stale response to the file cache after navigation or takeover.
+      const fresh = await apiClient.get<FileDetail>(`/starbase-api/files/${targetFileId}`, undefined, { signal })
+      if (!stillFollowing() || fresh.id !== targetFileId || !fresh.xml) return
+      const key = ['file', targetFileId]
+      const current = queryClient.getQueryData<FileDetail>(key)
+      if (!current || fresh.updatedAt < current.updatedAt) return
+      // Timestamps have second precision. Two saves can share a timestamp.
+      if (fresh.xml !== current.xml) {
+        isRestoringRef.current = true
+        try {
+          await modeler.importXML(fresh.xml)
+        } finally {
+          isRestoringRef.current = false
+        }
+        if (!stillFollowing()) return
+      } else if (fresh.updatedAt === current.updatedAt) {
+        return
       }
+      updatedAtRef.current = fresh.updatedAt
+      queryClient.setQueryData(key, fresh)
     }
-  }, [fileQ.data?.id, collaborationMode, editorMode, canReadProjectGitLocks, queryClient])
+
+    return subscribeToDraftEvents(sseUrl, onRevoked, followDraft ? refreshDraft : undefined)
+  }, [fileQ.data?.id, currentProjectId, collaborationMode, editorMode, canReadProjectGitLocks, followDraft, queryClient])
 
   React.useEffect(() => {
     if (typeof window === 'undefined') return
