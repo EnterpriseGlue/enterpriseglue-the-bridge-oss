@@ -74,8 +74,8 @@
     },
     {
       "name": "@enterpriseglue/frontend-host",
-      "previousVersion": "0.33.1",
-      "newVersion": "0.33.2",
+      "previousVersion": "0.33.2",
+      "newVersion": "0.33.3",
       "impact": "patch"
     },
     {
