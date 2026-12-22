@@ -122,8 +122,21 @@ test('readiness covers immutable package, chart, image, scan, and receipt gates'
   assert.match(readiness, /publicationPerformed: false/)
 })
 
+test('the release preflight copies actual reused charts to loopback before image builds', async () => {
+  const drill = await readFile(new URL('./release-chart-preflight.sh', import.meta.url), 'utf8')
+  const check = readiness.indexOf('bash ./scripts/release-chart-preflight.sh "$OUTPUT_DIR/charts"')
+  assert.ok(check > readiness.indexOf('bash ./scripts/plan-plugin-toolchain-charts.sh'))
+  assert.ok(check < readiness.indexOf('bash ./scripts/check-plugin-platform-production-images.sh'))
+  assert.match(drill, /--publish 127\.0\.0\.1::5000/)
+  assert.match(drill, /--distribution-spec v1\.1-referrers-tag/)
+  assert.match(drill, /target="\$registry\/preflight\/\$chart"/)
+  assert.match(drill, /copy_chart_by_digest "\$origin" "\$target"/)
+  assert.match(drill, /\[\[ "\$before" == "\$after" \]\]/)
+})
+
 test('the real chart registry plan cannot publish', () => {
-  assert.match(chartPlan, /oras resolve/)
+  assert.match(chartPlan, /candidate_resolve_optional "\$repository:\$version"/)
+  assert.doesNotMatch(chartPlan, /oras resolve .*\|\| true/)
   assert.equal([...chartPlan.matchAll(/helm-chart-archive\.mjs" compare/g)].length, 2)
   assert.doesNotMatch(chartPlan, /sha256_file "\$repro_archive"/)
   assert.doesNotMatch(chartPlan, /helm push/)

@@ -973,6 +973,21 @@ jobs:
 
           source scripts/release-candidate-artifacts.sh
 
+          # Check real registry transfers before the multi-platform builds.
+          helm package infra/kubernetes/helm/enterpriseglue-host --destination "$chart_output" >/dev/null
+          helm package infra/kubernetes/helm/enterpriseglue-plugin-runtime --destination "$chart_output" >/dev/null
+          helm package infra/kubernetes/helm/enterpriseglue-plugin-installer-rbac --destination "$chart_output" >/dev/null
+          helm package infra/kubernetes/helm/enterpriseglue-plugin-manager --destination "$chart_output" >/dev/null
+
+          host_version="$(sed -n 's/^version:[[:space:]]*//p' infra/kubernetes/helm/enterpriseglue-host/Chart.yaml)"
+          runtime_version="$(sed -n 's/^version:[[:space:]]*//p' infra/kubernetes/helm/enterpriseglue-plugin-runtime/Chart.yaml)"
+          rbac_version="$(sed -n 's/^version:[[:space:]]*//p' infra/kubernetes/helm/enterpriseglue-plugin-installer-rbac/Chart.yaml)"
+          manager_chart_version="$(sed -n 's/^version:[[:space:]]*//p' infra/kubernetes/helm/enterpriseglue-plugin-manager/Chart.yaml)"
+          host_chart_ref="$(stage_chart "$chart_output/enterpriseglue-host-$host_version.tgz" enterpriseglue-host "$host_version")"
+          runtime_chart_ref="$(stage_chart "$chart_output/enterpriseglue-plugin-runtime-$runtime_version.tgz" enterpriseglue-plugin-runtime "$runtime_version")"
+          rbac_chart_ref="$(stage_chart "$chart_output/enterpriseglue-plugin-installer-rbac-$rbac_version.tgz" enterpriseglue-plugin-installer-rbac "$rbac_version")"
+          manager_chart_ref="$(stage_chart "$chart_output/enterpriseglue-plugin-manager-$manager_chart_version.tgz" enterpriseglue-plugin-manager "$manager_chart_version")"
+
           installer_ref="$(stage_image "$installer_tag" packages/plugin-installer/Dockerfile "$installer_version")"
           manager_ref="$(stage_image "$manager_tag" packages/plugin-manager/Dockerfile "$manager_version")"
 
@@ -995,20 +1010,6 @@ jobs:
           pnpm --dir packages/frontend-host pack --pack-destination "$host_package_output"
           node scripts/verify-host-package-tarballs.mjs "$host_package_output" > "$host_package_output/release-receipt.json"
           node scripts/publish-host-package-set.mjs plan "$host_package_output" > "$host_package_output/registry-plan.json"
-
-          helm package infra/kubernetes/helm/enterpriseglue-host --destination "$chart_output" >/dev/null
-          helm package infra/kubernetes/helm/enterpriseglue-plugin-runtime --destination "$chart_output" >/dev/null
-          helm package infra/kubernetes/helm/enterpriseglue-plugin-installer-rbac --destination "$chart_output" >/dev/null
-          helm package infra/kubernetes/helm/enterpriseglue-plugin-manager --destination "$chart_output" >/dev/null
-
-          host_version="$(sed -n 's/^version:[[:space:]]*//p' infra/kubernetes/helm/enterpriseglue-host/Chart.yaml)"
-          runtime_version="$(sed -n 's/^version:[[:space:]]*//p' infra/kubernetes/helm/enterpriseglue-plugin-runtime/Chart.yaml)"
-          rbac_version="$(sed -n 's/^version:[[:space:]]*//p' infra/kubernetes/helm/enterpriseglue-plugin-installer-rbac/Chart.yaml)"
-          manager_chart_version="$(sed -n 's/^version:[[:space:]]*//p' infra/kubernetes/helm/enterpriseglue-plugin-manager/Chart.yaml)"
-          host_chart_ref="$(stage_chart "$chart_output/enterpriseglue-host-$host_version.tgz" enterpriseglue-host "$host_version")"
-          runtime_chart_ref="$(stage_chart "$chart_output/enterpriseglue-plugin-runtime-$runtime_version.tgz" enterpriseglue-plugin-runtime "$runtime_version")"
-          rbac_chart_ref="$(stage_chart "$chart_output/enterpriseglue-plugin-installer-rbac-$rbac_version.tgz" enterpriseglue-plugin-installer-rbac "$rbac_version")"
-          manager_chart_ref="$(stage_chart "$chart_output/enterpriseglue-plugin-manager-$manager_chart_version.tgz" enterpriseglue-plugin-manager "$manager_chart_version")"
 
           for subject in "$host_chart_ref" "$runtime_chart_ref" "$rbac_chart_ref" "$manager_chart_ref"; do
             bash scripts/release-candidate-sign.sh "$subject" "$CERTIFICATE_IDENTITY"

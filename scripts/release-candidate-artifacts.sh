@@ -107,21 +107,81 @@ chart_manifest_digests() {
     map(.digest) | unique' <<<"$graph" || return 1
 }
 
+# Tag-based registries store all direct attachments in one OCI index. An
+# incremental read/modify/write per attachment can lose an earlier entry if
+# the registry still serves the previous index. Preserve the source snapshot.
+chart_index_snapshot() {
+  local source="$1" required="$2" tag="$3" file="$4" index checksum
+  index="$(candidate_resolve_optional "${source%@*}:$tag")" || return 1
+  [[ -n "$index" ]] || return 0
+  oras manifest fetch "${source%@*}@$index" > "$file" || return 1
+  checksum="$(sha256sum < "$file")" || return 1
+  [[ "sha256:${checksum%% *}" == "$index" ]] || return 1
+  jq -e --arg root "${source##*@}" --argjson graph "$required" '
+    .schemaVersion == 2 and .mediaType == "application/vnd.oci.image.index.v1+json" and
+    (.manifests | type == "array" and length > 0) and
+    all(.manifests[]; .mediaType == "application/vnd.oci.image.manifest.v1+json" and
+      .size > 0 and (.digest | test("^sha256:[a-f0-9]{64}$"))) and
+    ([.manifests[].digest] | sort) == ($graph - [$root] | sort)
+  ' "$file" >/dev/null || {
+    echo "Chart index does not match the discovered attachments for $source" >&2
+    return 1
+  }
+  printf '%s' "$index"
+}
+
+install_chart_index() {
+  local source="$1" repository="$2" tag="$3" index="$4" file="$5"
+  local root="${source##*@}" digest found checksum entries descriptor
+  # The manifest bytes must already exist under their immutable destination
+  # digests. A listing or the chart alone does not establish that.
+  entries="$(jq -er '.manifests[].digest' "$file")" || return 1
+  while read -r digest; do
+    found="$(candidate_wait_for_chart "$repository@$digest")" || return 1
+    [[ "$found" == "$digest" ]] || return 1
+    oras manifest fetch "$repository@$digest" > "$file.child" || return 1
+    checksum="$(sha256sum < "$file.child")" || return 1
+    [[ "sha256:${checksum%% *}" == "$digest" ]] || return 1
+    jq -e --arg root "$root" '.subject.digest == $root' "$file.child" >/dev/null || return 1
+  done <<<"$entries"
+  found="$(candidate_resolve_optional "${source%@*}:$tag")" || return 1
+  [[ "$found" == "$index" ]] || { echo "Source chart index changed for $source" >&2; return 1; }
+  found="$(candidate_resolve_optional "$repository:$tag")" || return 1
+  if [[ -z "$found" ]]; then
+    descriptor="$(oras manifest push --descriptor "$repository:$tag" "$file")" || return 1
+    jq -e --arg index "$index" '.digest == $index' <<<"$descriptor" >/dev/null || return 1
+  elif [[ "$found" != "$index" ]]; then
+    echo "Refusing to overwrite a different chart index at $repository:$tag" >&2
+    return 1
+  fi
+  found="$(candidate_wait_for_chart "$repository:$tag")" || return 1
+  [[ "$found" == "$index" ]] || return 1
+}
+
 copy_chart_by_digest() {
   local source="$1" repository="$2" version="$3" archive="$4"
   local expected="${source##*@}" origin="${source%@*}" required observed error missing found delay
   local not_found='^Error response from registry: (sha256:[0-9a-f]{64}): not found$'
-  local resumed=" " attempts=0
+  local resumed=" " attempts=0 index index_file index_tag="sha256-${expected#sha256:}"
+  local -a copy_args=(cp -r)
   [[ "$expected" =~ ^sha256:[a-f0-9]{64}$ && "${origin##*/}" == "${repository##*/}" ]] || return 1
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || return 1
   required="$(chart_manifest_digests "$source")" || return 1
+
+  index_file="$(mktemp "${RUNNER_TEMP:?}/chart-index.XXXXXX")" || return 1
+  index="$(chart_index_snapshot "$source" "$required" "$index_tag" "$index_file")" || return 1
+  if [[ -n "$index" ]]; then
+    # Suppress per-manifest fallback tag writes. Install the complete verified
+    # index once after transfer. Native registries still index subject links.
+    copy_args+=(--to-distribution-spec v1.1-referrers-api)
+  fi
 
   # Copy without a tag. ORAS reads back each uploaded manifest immediately.
   # Only resume when the exact missing source digest becomes visible at the
   # destination. Each digest allows one resume, with a fixed overall bound.
   # FD 3 routes progress to the log while keeping stderr alone for matching.
   while true; do
-    if error="$(oras cp -r "$source" "$repository" 2>&1 >&3)"; then
+    if error="$(oras "${copy_args[@]}" "$source" "$repository" 2>&1 >&3)"; then
       if [[ -n "$error" ]]; then printf '%s\n' "$error" >&2; fi
       break
     fi
@@ -137,6 +197,11 @@ copy_chart_by_digest() {
     found="$(candidate_wait_for_chart "$repository@$missing")" || return 1
     [[ "$found" == "$missing" ]] || return 1
   done 3>&2
+
+  if [[ -n "$index" ]]; then
+    install_chart_index "$source" "$repository" "$index_tag" "$index" "$index_file" || return 1
+  fi
+  rm -f -- "$index_file" "$index_file.child" || return 1
 
   # A successful root lookup alone cannot prove recursive copy completion.
   for delay in 0 1 2 4; do

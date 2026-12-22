@@ -50,6 +50,10 @@ sha256_file() {
   fi
 }
 
+export RUNNER_TEMP="${RUNNER_TEMP:-$OUTPUT_DIR}"
+# shellcheck source=scripts/release-candidate-artifacts.sh
+source "$ROOT_DIR/scripts/release-candidate-artifacts.sh"
+
 plan_chart() {
   local chart_dir="$1"
   local repository="$2"
@@ -66,7 +70,7 @@ plan_chart() {
   node "$ROOT_DIR/scripts/helm-chart-archive.mjs" compare "$archive" "$repro_archive"
   candidate_sha="$(sha256_file "$archive")"
 
-  existing="$(oras resolve "$repository:$version" 2>/dev/null || true)"
+  existing="$(candidate_resolve_optional "$repository:$version")"
   status="publish-new-version"
   if [[ -n "$existing" ]]; then
     [[ "$existing" =~ ^sha256:[0-9a-f]{64}$ ]]

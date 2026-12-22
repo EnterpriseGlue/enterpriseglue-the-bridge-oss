@@ -111,12 +111,39 @@ the complete set of source manifest digests at the destination are required
 before assigning the version tag. A readable chart alone cannot prove that
 the signature attachments were copied.
 
+On registries that use a tag to list attachments, a sequence of updates can
+lose entries when a read returns an older list. The transfer pins the source
+index at `sha256-<chart digest without prefix>` and checks it against the discovered
+manifest digests. It copies the content without incremental index updates.
+For each direct attachment it checks the destination bytes against the digest
+and confirms that the attachment names the chart as its subject. It then
+rechecks the source, installs the complete index once if absent and verifies
+the index digest and discovery results. A conflicting index, a nested graph
+that the index cannot describe or an uncertain write stops the transfer.
+A direct digest lookup alone cannot replace discovery.
+
 The workflow serializes staging by source revision. After verification it
 checks the version tag again, reuses a matching tag or assigns a missing tag
 once, then verifies the digest before signing. A conflicting tag, unknown
 registry response, authentication error or exhausted retry budget stops the
-release. The canary tests missing tags and copies a chart with an attachment
-in a disposable registry.
+release.
+
+Run the chart checks independently before expensive builds with a new output
+directory from the repository root.
+
+~~~bash
+output="$(mktemp -d)"
+bash scripts/plan-plugin-toolchain-charts.sh "$output"
+bash scripts/release-chart-preflight.sh "$output"
+~~~
+
+Release readiness and the release canary run this check with read-only GHCR
+access. Each reused plugin chart is copied to disposable loopback storage.
+The preflight verifies the published chart archive, version, digest and full
+attachment list through tag-based discovery. New versions have no published
+source to copy. The separate local registry drill covers new uploads, missing
+tags and native attachment discovery. Protected staging tests all four actual
+chart transfers before building plugin images and retains the signing gates.
 
 Protected host and plugin chart promotion require the known chart name under
 the signed receipt's exact `sourceRevision` namespace and compare the referenced
