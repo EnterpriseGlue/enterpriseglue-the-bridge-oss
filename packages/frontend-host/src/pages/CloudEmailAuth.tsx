@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { startAuthentication, startRegistration, browserSupportsWebAuthn } from '../shared/auth/cloudWebAuthn';
 import { isDocumentationIntent, accountDestination } from '../utils/documentationAccess';
 import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
+import { Add, FingerprintRecognition } from '@carbon/icons-react';
 import { Button, InlineLoading, InlineNotification, Link as CarbonLink, Stack, TextInput } from '@carbon/react';
 import PublicAuthShell from '../shared/components/PublicAuthShell';
 import { CloudInbox } from '../shared/components/CloudInbox';
@@ -154,7 +155,9 @@ export default function CloudEmailAuth({ embedded, settings }: EmailView = {}) {
           : documentation ? 'Confirm your sign-in to return to the guide.' : 'Confirm your sign-in to continue to EnterpriseGlue.';
   if (settings) return supported ? <Stack gap={3}>
     {emailSignedIn ? <p role="status">Passkey added.</p> :
-      <Button type="button" kind="tertiary" size="sm" disabled={busy} onClick={() => void enrollPasskey()}>Add a passkey</Button>}
+      <Button type="button" kind="ghost" className="eg-settings-method" renderIcon={Add} disabled={busy} onClick={() => void enrollPasskey()}>
+        <FingerprintRecognition size={20} />Add a passkey
+      </Button>}
     {error && <p role="alert">{error}</p>}
   </Stack> : null;
   const content = (

@@ -3510,3 +3510,115 @@
   text-align: start;
 }
 .eg-work-status button:hover, .eg-metric-link:hover { text-decoration: underline; }
+
+/* Account settings live below the shared, fixed product header. */
+.eg-account-settings.cds--css-grid {
+  max-inline-size: 68rem;
+  padding-block: calc(3rem + var(--cds-spacing-09, 3rem)) var(--cds-spacing-09, 3rem);
+  row-gap: var(--cds-spacing-06, 1.5rem);
+  color: var(--cds-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.eg-settings-title {
+  font-size: var(--cds-heading-05-font-size, 2rem);
+  line-height: var(--cds-heading-05-line-height, 1.25);
+  font-weight: var(--cds-heading-05-font-weight, 400);
+}
+
+.eg-settings-links,
+.eg-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cds-spacing-03, 0.5rem) var(--cds-spacing-06, 1.5rem);
+}
+
+.eg-settings-links {
+  padding-block-end: var(--cds-spacing-03, 0.5rem);
+}
+
+.eg-settings-section.cds--tile {
+  block-size: 100%;
+  min-inline-size: 0;
+  padding: var(--cds-spacing-06, 1.5rem);
+}
+
+.eg-settings-section h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--cds-spacing-04, 0.75rem);
+  font-size: var(--cds-heading-03-font-size, 1.25rem);
+  font-weight: var(--cds-heading-03-font-weight, 400);
+  line-height: var(--cds-heading-03-line-height, 1.4);
+}
+
+.eg-settings-section .eg-settings-label {
+  margin-block-end: var(--cds-spacing-02, 0.25rem);
+  color: var(--cds-text-secondary);
+  font-size: var(--cds-label-01-font-size, 0.75rem);
+  line-height: var(--cds-label-01-line-height, 1.33333);
+}
+
+.eg-settings-section .eg-settings-copy {
+  color: var(--cds-text-secondary);
+  font-size: var(--cds-body-01-font-size, 0.875rem);
+  line-height: var(--cds-body-01-line-height, 1.42857);
+}
+
+.eg-settings-actions {
+  gap: var(--cds-spacing-03, 0.5rem);
+  margin-block-start: var(--cds-spacing-03, 0.5rem);
+}
+
+.eg-settings-section .eg-settings-method.cds--btn,
+.eg-settings-section .eg-settings-connected {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr) 1rem;
+  align-items: center;
+  gap: var(--cds-spacing-04, 0.75rem);
+  inline-size: 100%;
+  max-inline-size: none;
+  min-block-size: var(--cds-spacing-09, 3rem);
+  padding-block: var(--cds-spacing-04, 0.75rem);
+  padding-inline: var(--cds-spacing-05, 1rem);
+  border-block-start: 1px solid var(--cds-border-subtle);
+  font-size: var(--cds-body-01-font-size, 0.875rem);
+  text-align: start;
+}
+
+.eg-settings-section .eg-settings-method .cds--btn__icon {
+  margin-inline-start: 0;
+}
+
+.eg-settings-confirmation {
+  padding-block-start: var(--cds-spacing-05, 1rem);
+  border-block-start: 1px solid var(--cds-border-subtle);
+}
+
+.eg-settings-connected svg:last-child {
+  margin-inline-start: auto;
+  color: var(--cds-support-success);
+}
+
+@media (max-width: 41.98rem) {
+  .eg-account-settings.cds--css-grid {
+    padding-block: calc(3rem + var(--cds-spacing-06, 1.5rem)) var(--cds-spacing-06, 1.5rem);
+    row-gap: var(--cds-spacing-05, 1rem);
+  }
+  .eg-settings-title {
+    font-size: var(--cds-heading-04-font-size, 1.75rem);
+  }
+  .eg-settings-links {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    padding: 0;
+  }
+  .eg-settings-links .cds--link {
+    min-block-size: var(--cds-spacing-07, 2rem);
+  }
+  .eg-settings-section.cds--tile {
+    padding: var(--cds-spacing-05, 1rem);
+  }
+}

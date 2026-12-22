@@ -1,0 +1,57 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "account-settings-layout",
+  "type": "fix",
+  "scope": "account",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "administrators"
+  ],
+  "summary": "Give signed-in account settings a responsive Carbon layout separate from the sign-in screen.",
+  "userImpact": [
+    "Profile edits, sign-in methods and navigation are separate. Users can discard name edits and identify connected methods."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "The account session still controls method availability. Provider status comes from the authenticated provider list and linking requires explicit confirmation."
+  ],
+  "documentation": [
+    "docs/reference/documentation-account-access.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "documentation-maintainers",
+    "pages": [],
+    "reason": "The existing account entry points, profile fields, sign-in requirements and documentation return path are unchanged."
+  },
+  "knownLimitations": [],
+  "rollback": [
+    "Redeploy the prior compatible frontend host."
+  ],
+  "validation": [
+    "Frontend tests cover account entry and permission boundaries. Browser fixtures exercise editing, retry, keyboard confirmation, cancellation, reload and responsive layouts."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.33.3",
+      "newVersion": "0.33.4",
+      "impact": "patch"
+    }
+  ]
+}

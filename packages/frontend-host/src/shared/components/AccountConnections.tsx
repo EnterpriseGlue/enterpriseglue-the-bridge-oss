@@ -1,6 +1,8 @@
+import { ArrowRight, CheckmarkFilled, Login } from '@carbon/icons-react';
+import { getLoginProviderBrand, LoginProviderLogo } from './LoginProviderButton';
 import { useAuth } from '../hooks/useAuth';
 import { methodPresentation } from '../../enterprise/accountPanels';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button, InlineLoading, InlineNotification, Stack } from '@carbon/react';
 import { AuthenticatedIdentityProviderLinksSchema, type AuthenticatedIdentityProviderLinks } from '@enterpriseglue/shared/schemas/auth/session.js';
 import { apiClient } from '../api/client';
@@ -10,8 +12,15 @@ type Provider = AuthenticatedIdentityProviderLinks['providers'][number];
 
 // Account-level providers are deliberately independent of tenant federation.
 // A confirmation never supplies the target user, tenant, email or return URL.
-export function AccountConnections({disabled = false, preferred, onConnect}: {disabled?: boolean; preferred?: string; onConnect?: (() => void) | undefined}) {
+export function AccountConnections({ disabled = false, preferred, onConnect, settings = false }: {
+  settings?: boolean;
+  disabled?: boolean;
+  preferred?: string;
+  onConnect?: (() => void) | undefined;
+}) {
   const { logout } = useAuth();
+  const confirmationId = useId();
+  const returnFocus = useRef<string | undefined>(undefined);
   const [expired, setExpired] = useState(false);
   const [providers, setProviders] = useState<Provider[]>();
   const [selected, setSelected] = useState<Provider>();
@@ -52,19 +61,46 @@ export function AccountConnections({disabled = false, preferred, onConnect}: {di
     }
   }
 
-  return <Stack gap={3}>
+  const confirmationActions = selected && <>
+    <Button type="button" autoFocus={settings} aria-describedby={confirmationId} disabled={disabled || busy}
+      onClick={() => void connect(selected)}>Confirm and continue</Button>
+    <Button type="button" kind="ghost" disabled={busy} onClick={() => {
+      if (settings) returnFocus.current = selected.id;
+      setSelected(undefined);
+      setError('');
+    }}>Cancel</Button>
+  </>;
+
+  return <Stack gap={settings && !selected && !error ? '0px' : 3}>
     {error && <InlineNotification kind="error" lowContrast hideCloseButton title={error}/>}
     {!providers && (error
       ? <Button type="button" kind="ghost" onClick={()=>setAttempt(value=>value+1)}>Retry sign-in methods</Button>
       : <InlineLoading description="Loading sign-in methods"/>)}
     {providers?.length === 0 && <p>No additional sign-in methods are available.</p>}
     {expired ? <Button type="button" disabled={busy} onClick={() => void logout()}>Sign out and sign in again</Button> : selected ? <>
-      <p>Connect {selected.displayName} to this account? Choose the account with the same email address when you sign in again.</p>
-      <Button type="button" disabled={disabled || busy} onClick={()=>void connect(selected)}>Confirm and continue</Button>
-      <Button type="button" kind="ghost" disabled={busy} onClick={()=>{setSelected(undefined); setError('');}}>Cancel</Button>
-    </> : providers?.map(provider => <Button key={provider.id} type="button" kind="tertiary" size="sm"
-      disabled={disabled || provider.linked} onClick={()=>setSelected(provider)}>
-      {provider.linked ? provider.displayName+' connected' : (methodPresentation()?.connectionLabel?.(provider.displayName) ?? 'Connect '+provider.displayName)}
-    </Button>)}
+      <p id={confirmationId} className={settings ? 'eg-settings-confirmation' : undefined}>
+        Connect {selected.displayName} to this account?{' '}
+        {settings ? 'You’ll continue to the provider to confirm.' : 'Choose the account with the same email address when you sign in again.'}
+      </p>
+      {settings ? <div className="eg-settings-actions">{confirmationActions}</div> : confirmationActions}
+    </> : providers?.map(provider => {
+      const label = provider.linked ? provider.displayName + ' connected'
+        : methodPresentation()?.connectionLabel?.(provider.displayName) ?? 'Connect ' + provider.displayName;
+      if (!settings) return <Button key={provider.id} type="button" kind="tertiary" size="sm"
+        disabled={disabled || provider.linked} onClick={() => setSelected(provider)}>{label}</Button>;
+
+      const brand = getLoginProviderBrand({ ...provider, loginMethod: 'redirect' });
+      const icon = brand ? <LoginProviderLogo brand={brand} /> : <Login size={20} />;
+      return provider.linked
+        ? <p key={provider.id} className="eg-settings-connected">{icon}{label}<CheckmarkFilled /></p>
+        : <Button key={provider.id} type="button" className="eg-settings-method" kind="ghost" renderIcon={ArrowRight}
+            ref={button => {
+              if (button && returnFocus.current === provider.id) {
+                returnFocus.current = undefined;
+                button.focus();
+              }
+            }}
+            disabled={disabled} onClick={() => setSelected(provider)}>{icon}{label}</Button>;
+    })}
   </Stack>;
 }

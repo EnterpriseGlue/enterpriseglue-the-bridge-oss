@@ -163,7 +163,7 @@ interface PublicAuthShellProps {
   homePath?: string;
   panelSize?: 'default' | 'wide';
   appearance?: 'default' | 'process';
-  layout?: 'panel' | 'grid';
+  layout?: 'panel' | 'grid' | 'settings';
   children: React.ReactNode | ((branding: PublicAuthBrandingState) => React.ReactNode);
 }
 
@@ -209,10 +209,11 @@ export default function PublicAuthShell({
   const branding = workspaceHeader?.branding ?? localBranding;
   const headingId = 'public-auth-page-title';
   const mainAttributes = { id: 'public-auth-main', 'aria-labelledby': headingId, tabIndex: -1 };
+  const settings = layout === 'settings';
   const gridLayout = layout === 'grid';
-  const heading = <h1 id={headingId} className={gridLayout ? 'eg-login-grid-title' : 'eg-login-title'} tabIndex={-1}>{title}</h1>;
+  const heading = <h1 id={headingId} className={settings ? 'eg-settings-title' : gridLayout ? 'eg-login-grid-title' : 'eg-login-title'} tabIndex={-1}>{title}</h1>;
   const content = typeof children === 'function' ? children(branding) : children;
-  const illustrated = appearance === 'process';
+  const illustrated = !settings && appearance === 'process';
   const isWidePanel = panelSize === 'wide';
   const landscape = illustrated && <div className="eg-login-landscape" aria-hidden="true">
     <img src={processLandscape} alt="" />
@@ -234,7 +235,10 @@ export default function PublicAuthShell({
           </HeaderName>
         </Header>
       </Theme>}
-      {gridLayout ? <Grid as="main" {...mainAttributes} className="eg-login-grid">
+      {settings ? <Grid as="main" {...mainAttributes} className="eg-account-settings">
+        <Column sm={4} md={8} lg={16}>{heading}</Column>
+        {content}
+      </Grid> : gridLayout ? <Grid as="main" {...mainAttributes} className="eg-login-grid">
         {landscape}
         <Column sm={4} md={{ start: 2, span: 6 }}
           lg={{ start: illustrated ? 2 : 5, span: illustrated && isWidePanel ? 6 : 8 }}
@@ -257,5 +261,6 @@ export default function PublicAuthShell({
       </main>}
     </div>
   );
+  if (settings) return <Theme theme="g10">{shell}</Theme>;
   return illustrated ? <Theme theme="g100">{shell}</Theme> : shell;
 }
