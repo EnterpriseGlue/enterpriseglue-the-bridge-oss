@@ -1237,13 +1237,14 @@ function registerVariableRead(
       headers: z.object({
         Prefer: z.string().optional().openapi({
           example: 'java-object-view=fields',
-          description: 'Set exactly java-object-view=fields to request a read-only view of supported Java Object values. Omit for serialized values. Native JSON is unchanged.',
+          description: 'Use java-object-view=fields for read-only inspection. To load one deferred object repeat this GET with java-object-view=fields, java-object-ref=<ref> using its current binaryPreview.ref. Access is checked again. Legacy reads omit opaque values when masking applies.',
         }),
       }),
     },
     responses: {
+      503: processInstanceErrorResponse('Variable preview capacity reached. Retry after the indicated delay.'),
       200: {
-        description: description + '. Values require engine:variables:value:view. With the preference, Java values contain decoded fields, arrays, scalars or “Java object preview unavailable”.',
+        description: description + '. Values require engine:variables:value:view. With the preference, Java values contain decoded fields, arrays, scalars or “Java object preview unavailable”. The optional javaPreview carries declared field types or an unavailable reason. binaryPreview supplies a safe kind, status, optional byte count and optional selection reference. Restricted values omit preview metadata.',
         headers: { 'Cache-Control': { schema: { type: 'string', enum: ['no-store'] } } },
         content: { 'application/json': { schema } },
       },

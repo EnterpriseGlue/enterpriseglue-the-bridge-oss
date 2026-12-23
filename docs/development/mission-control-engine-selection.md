@@ -110,7 +110,10 @@ a sanitized engine-response error. This follows the
 Mission Control sends `Prefer: java-object-view=fields` on variable GETs for
 the process overview, instance details, execution details and history. The
 backend also supports this preference on task variable reads. The preference
-ends at the host. Without it, API clients continue receiving serialized values.
+ends at the host. Without it, API clients receive serialized values when
+masking is disabled for that read. When masking is enabled, opaque Java streams
+and recognized binary content are withheld before any external PII provider is invoked. The
+legacy response uses `value: null` and `valueRedacted: true` for that row.
 The backend checks variable-value permissions and historic tenant scope before
 rendering any fields. It applies the configured PII policy to the resulting
 structure, then returns the existing non-cacheable variable response.
@@ -123,20 +126,193 @@ classes or invokes Java code. The result reflects the
 [Java serialization stream](https://docs.oracle.com/en/java/javase/17/docs/specs/serialization/protocol.html)
 and may differ from computed Java getter properties. Supported values include
 default-serialized records, primitives, arrays, enums, common JDK lists, sets
-and string-keyed maps. Large longs and decimal values use strings for precision.
+and maps. Large longs and decimal values use strings for precision.
 The UI disables editing for these binary object previews. Native `Json` and
 JSON-backed `Object` variables retain their existing write paths.
 
 Each stream is limited to 512 KiB of Base64, 32 nesting levels and 10,000
 items. Expanded results share a limit of 25,000 items and 1,048,576 UTF-16
-code units per batch. Cyclic graphs, unknown custom serialization layouts,
-invalid streams and over-limit values show `Java object preview unavailable`.
-No engine re-read or stored data conversion occurs.
+code units per batch. Invalid or over-limit streams and layouts without
+verified boundaries return an unavailable or limited preview. No preview
+changes the stored value.
+
+### Large and binary variables
+
+An opted-in read can return `binaryPreview` with a safe kind, status and
+optional decoded byte count. Files, byte arrays, recognized images, PDFs and
+other opaque Base64 stay metadata-only. The response omits filenames and
+payloads. Only a declared Java object can be decoded. Metadata-only grants and
+adapter restrictions take priority and suppress even this preview metadata.
+
+Java streams over 32 KiB of encoded text and up to 512 KiB return a
+`deferred` status, a null value and an opaque `ref`. To open one, repeat
+the same GET with `Prefer: java-object-view=fields, java-object-ref=<ref>`.
+The server repeats authorization, checks the current stream and applies the
+current masking policy. The reference is scoped to the reader and request.
+It grants no access. Render a detail only when the matching row and reference
+return `loaded`. Clear stale results when the row changes or becomes restricted.
+An invalid selection header returns HTTP 400. Store no variable responses in
+shared caches.
+
+Engines may still send the entire inline payload on each request. The host
+streams unescaped Base64 strings out of variable JSON before parsing the
+retained response. The opted-in read budget is 16 MiB of incoming variable
+data and 5 MiB of retained JSON, shared across scoped history requests.
+Other engine reads retain the 5 MiB limit. Exceeding a transport budget
+returns a sanitized HTTP 502. A single over-limit Java stream within the
+transport budget returns `limit` so other variables remain available.
+
+Each host process admits 16 simultaneous preview reads. Excess requests
+receive HTTP 503 and `Retry-After: 1`. Each decode batch admits up to 256
+streams and 1 MiB of encoded input. Four workers can run concurrently with
+12 queued batches. The two-second deadline includes queue time. Worker
+limits are 64 MiB old generation, 8 MiB young generation and a 2 MiB stack.
+These are per-worker V8 limits. They do not bound total process memory.
+Handle `busy`, `timeout` and `unavailable` as failed previews and allow
+a fresh read. Never fall back to displaying serialized bytes.
+
+### Typed variable inspection
+
+An opted-in, authorized Java response can also include `javaPreview`. Its
+`available` status is separate from the decoded value so a legitimate Java
+string can equal the legacy fallback text. The optional `className` identifies
+the stream descriptor. Each `fields` entry has a `path` array of field names
+or zero-based indices and a `type` from the serialized field declaration.
+For example, `{"path":["document","sizeBytes"],"type":"int"}` describes a
+nested integer. Reference and array signatures map to Java names. An erased
+`List` has no declared element type in the stream. A null value retains its
+field declaration. The JSON column describes the value after conversion
+and masking. Type paths and names pass through the same PII policy as values.
+
+The data-only reader also recognizes UUID, natural-order TreeSet and
+string-keyed TreeMap, and the JDK `java.time.Ser` layouts for dates, times,
+offsets, zones, instants, periods and durations. Dates use years 0000 through
+9999. The host never resolves a zone or executes a comparator. Preview
+metadata counts against the response text budget. Unavailable previews use
+one of `unsupported`, `invalid` or `limit` and have no field list.
+
+### Partial Java previews
+
+For a readable object, `javaPreview.omitted` is present only when fields or
+items could not be interpreted. Each entry pairs a `path` with a fixed
+`reason`. At those paths, `null` is a structural placeholder. A null at
+any other path is an actual null. Clients must test `omitted` before
+offering JSON export or treating the projection as complete. The viewer
+marks unavailable rows and disables both the JSON tab and copying a value.
+An authorized caller might receive the following metadata for a partial
+object.
+
+```json
+{
+  "status": "available",
+  "fields": [{"path": ["attachment"], "type": "java.lang.Object"}],
+  "omitted": [{"path": ["attachment"], "reason": "custom"}]
+}
+```
+
+An unavailable preview may include `diagnostic` with one of the same
+fixed codes. Diagnostics do not log bytes, exception messages, field values
+or class names.
+
+| Code | Reader behaviour |
+| --- | --- |
+| `cycle` | Stop at the handle of a reference to an object still under construction. |
+| `custom` | Skip only fieldless, length-framed primitive blocks with a verified end marker. |
+| `comparator` | Consume the known sorted collection layout without invoking its comparator. |
+| `map-key` | Suppress the map if its keys cannot be safely represented. |
+| `layout` | The reader does not recognize this layout. A class token alone cannot supply a value. |
+
+If no readable value remains, the entire preview is unavailable. Unknown
+custom methods with declared fields, unknown unframed data, truncation,
+trailing bytes or invalid references never trigger a search for the next
+marker. The reader rejects the stream. It accounts for every expanded
+occurrence of a shared reference before constructing paths.
+
+### Standard types and maps
+
+SQL timestamps preserve nine fractional digits. SQL dates and times do
+not carry the producer's time zone. The projection uses UTC, sets
+`utcProjection` and displays a notice. Gregorian calendars carry an
+instant and a zone ID. Standard XML calendar fields are rendered as text
+without parsing an XML document. Other supported values include currency,
+locale, URI, StringBuilder, atomic values and BitSet indices.
+
+The reader normalizes empty, singleton, synchronized and unmodifiable
+collections, Vector, ArrayDeque, CopyOnWriteArrayList, ConcurrentHashMap,
+EnumMap, EnumSet and Properties. For application subclasses with additional
+state, the base collection and extra fields appear under `items` and `fields`.
+String and enum names remain object keys. Numeric, boolean and null keys
+use a list of key/value records. In a mixed map, `stringEntries` retains
+the original names for masking, and `entries` keeps typed keys separate.
+A numeric key and a text key with the same spelling retain both values.
+
+Each runtime, historic and timeline request has its own authorization
+boundary. A rejected refresh clears the matching result. The UI resolves
+history selections by ID against current rows, cancels obsolete reads and
+discards open details when authority is lost. For mixed collections the
+enclosing permission and each individual `valueRedacted` marker govern
+inspection, editing and copying. Historic rows retain their positions even
+when an adapter omits or repeats IDs. No additional read endpoint is needed.
+
+An engine `valueRedacted` marker takes precedence over value grants with
+or without the preview preference. Only the metadata allowlist survives,
+including when an adapter attaches additional fields. For process-specific
+historic collections and execution details, the adapter must return the
+matching `processInstanceId`. Timeline updates must also match
+`variableInstanceId`. When the detail query returns no updates, the fallback
+snapshot must match the process and its own variable `id`. Rows without
+those identifiers are withheld. Collection requests spanning processes
+still use their resource and tenant grants.
+
+When masking is active for a read, the host inspects JSON text carried by
+an `Object` with `application/json` using the same nested field policy as
+native JSON. The API preserves its text representation. Malformed JSON
+in that format is restricted when it cannot be inspected. After an object
+write, the viewer uses the refreshed response so an unmasked draft cannot
+replace masked fields. An open viewer loses its contents on the next
+metadata-only or denied refresh. Previously copied data remains outside
+the application.
+
+The Java reader marks the class descriptor and decoded clock values in
+memory until masking. Only a reader-created `className` skips the accidental
+`ssn` substring match on that key. The descriptor text still passes through
+the configured detectors. For a decoded clock, only local phone and SSN
+matches confined to the seconds and fractional seconds are discarded.
+The clock and plain-text caches are separate. A matching string, a field
+declaration or incoming preview metadata cannot grant this treatment.
+Sensitive field names still mask the entire field. External provider
+findings remain authoritative.
+
+On a process-specific field view the host computes the optional
+`isProcessExecution` flag before masking identifiers. It compares each
+execution ID with the verified process ID and drops any adapter-provided
+flag. The active history menu and completed snapshots use this result to
+distinguish global rows from local ones even when masked IDs look alike.
+The flag is for display only. Every timeline read still requires the
+existing permission and process and variable identity checks.
 
 ### Verification
 
 The PR Mission Control regression suite checks the Java fixtures, permission
 and PII boundaries, request headers and read-only UI alongside native JSON.
+The regression suite reads 48 fixtures for each of JDK 17, 21 and 25.
+Identical streams share the JDK 17 bytes. Different encodings are stored
+under their own version. No JVM is needed to run the committed cases.
+To verify them, set `JDK17_HOME`, `JDK21_HOME` and `JDK25_HOME` and use
+Bash from the repository root. Add `--write` to the last command only when
+intentionally updating the corpus. Review changes in serialized bytes,
+including time-zone rules, alongside the independent expected values.
+
+```bash
+out="$(mktemp -d)"
+source_file=test/e2e/mock-camunda/fixtures/JavaPreviewCases.java
+for version in 17 21 25; do
+  home="JDK${version}_HOME"
+  "${!home}/bin/java" "$source_file" > "$out/cases${version}.tsv"
+done
+node scripts/generate-java-preview-fixtures.mjs "$out"
+```
+
 The focused real-engine check requires an independently started disposable,
 loopback Operaton fixture and removes only its own deployment:
 
@@ -149,9 +325,24 @@ The required release-candidate Operaton browser job runs the same check against
 its existing pinned loopback fixture before browser acceptance. It exercises
 the frontend write adapter and shared read transport against real engine
 persistence. A BPMN output creates a Java list alongside native JSON. The
-browser test verifies both values on a completed instance. The transport
-fixture stubs the host HTTP hop, so API authorization and live tenant
-isolation still require their own gates. Failure blocks candidate qualification.
+browser test verifies both values and Java update history on a completed
+instance. A second fixture pauses at a user task. The test checks the
+history response and UI for a metadata viewer and an investigator with
+process-scoped roles while the instance is active, suspended and completed.
+That fixture includes a deferred Java list and a 4 MiB binary value.
+Operaton 2.1.0 inlines the bytes in the runtime variable map and omits
+them from historic variable instances. With no payload or size available,
+the viewer shows only the binary type. It does not retrieve the attachment.
+The transport fixture stubs the host HTTP hop. The browser test uses real
+host authorization. Live tenant isolation still requires its own gate.
+Failure blocks candidate qualification.
+
+The variable-access browser suite uses seeded PostgreSQL assignments and a
+synthetic Camunda adapter. It checks access to global, local and historical
+values, partial previews, a restricted row, an invalid stream, cross-process snapshot
+rejection and the editor write path. Expiring only the investigator grant
+leaves a metadata grant and exercises a successful refresh. A separate
+simulated HTTP 403 covers a denied refresh.
 
 ## Process instance table
 

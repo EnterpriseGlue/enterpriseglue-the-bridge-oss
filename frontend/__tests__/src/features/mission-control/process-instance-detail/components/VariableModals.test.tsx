@@ -45,6 +45,24 @@ vi.mock('@carbon/react', () => ({
 }));
 
 describe('VariableModals', () => {
+  it('clears stale current and historic values while loading or denied and respects mixed rows', () => {
+    const props = {
+      target: { variableName: 'doc', variableInstanceId: 'v', scope: 'global' as const, currentValue: 'saved' },
+      entries: [
+        { id: '1', variableName: 'doc', variableInstanceId: 'v', value: 'public' },
+        { id: '2', variableName: 'doc', variableInstanceId: 'v', value: 'private', valueRedacted: true },
+      ], isLoading: false, error: null, onClose: vi.fn(),
+    };
+    const { rerender } = render(<VariableHistoryModal {...props} />);
+    expect(screen.getByText('public')).toBeVisible();
+    expect(screen.queryByText(/private/)).toBeNull();
+    expect(screen.getByText(/Current value: saved/)).toBeVisible();
+    rerender(<VariableHistoryModal {...props} entries={props.entries.slice(0, 1)} isLoading />);
+    expect(screen.queryByText(/public|saved/)).toBeNull();
+    rerender(<VariableHistoryModal {...props} entries={props.entries.slice(0, 1)} error="Forbidden" />);
+    expect(screen.queryByText(/public|saved/)).toBeNull();
+  });
+
   it('exports variable modals', () => {
     expect(EditVariableModal).toBeDefined();
     expect(AddVariableModal).toBeDefined();

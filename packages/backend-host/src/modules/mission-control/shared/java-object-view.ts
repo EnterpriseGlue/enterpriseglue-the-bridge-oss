@@ -1,3 +1,8 @@
+import { MAX_BASE64 } from '@enterpriseglue/shared/services/variable-binary-stream.js';
+import { recordClock, recordJavaClass } from '@enterpriseglue/shared/services/pii/projected-text.js';
+import { readJavaTime } from './java-time-view.js';
+import { sqlTemporal, standardValue } from './java-standard-values.js';
+import type { JavaPreview, JavaOmissionReason } from '@enterpriseglue/shared/schemas/mission-control/java-preview.js';
 import { Buffer } from 'node:buffer';
 
 // A data-only subset of the Java Object Serialization Stream Protocol.
@@ -5,24 +10,60 @@ import { Buffer } from 'node:buffer';
 // https://docs.oracle.com/en/java/javase/17/docs/specs/serialization/protocol.html
 const TC = {
   NULL: 0x70, REFERENCE: 0x71, CLASSDESC: 0x72, OBJECT: 0x73, STRING: 0x74,
-  ARRAY: 0x75, BLOCKDATA: 0x77, END: 0x78, LONGSTRING: 0x7c, ENUM: 0x7e,
+  ARRAY: 0x75, CLASS: 0x76, LONG_BLOCK: 0x7a, BLOCKDATA: 0x77, END: 0x78, LONGSTRING: 0x7c, ENUM: 0x7e,
 };
 const MAX_DEPTH = 32;
 const MAX_ITEMS = 10_000;
-const MAX_ENCODED = 512 * 1024;
+
 const UNAVAILABLE = 'Java object preview unavailable';
 
 type Fields = Record<string, unknown>;
 type Descriptor = {
   name: string;
   flags: number;
-  fields: Array<{ type: string; name: string }>;
+  fields: Array<{ type: string; name: string; declared: string }>;
   parent: Descriptor | null;
 };
-type Handle = { descriptor: Descriptor } | { value: unknown };
+type Handle = { descriptor: Descriptor } | { value: unknown; javaClass?: string };
+
+// Internal sentinel only. A real null or similarly named object field is
+// never mistaken for a value we could not read.
+class Omitted {
+  constructor(readonly reason: JavaOmissionReason) {}
+}
+
+// Retain the origin across reference handles, maps and erased Object fields
+// until expansion. Only the plain text reaches the API.
+class DecodedClock {
+  constructor(readonly text: string) {}
+}
+
+class UnsupportedLayout extends Error {
+  constructor(readonly diagnostic: JavaOmissionReason) { super('Unsupported Java layout'); }
+}
 
 function check(condition: unknown): asserts condition {
   if (!condition) throw new Error('Unsupported Java object stream');
+}
+
+class LimitError extends Error {}
+function limit(ok: boolean) {
+  if (!ok) throw new LimitError();
+}
+
+const primitives: Record<string, string> = {
+  Z: 'boolean', B: 'byte', C: 'char', S: 'short', I: 'int', J: 'long', F: 'float', D: 'double',
+};
+
+function declaredType(signature: string): string {
+  limit(signature.length <= 1024);
+  const dimensions = signature.lastIndexOf('[') + 1;
+  check(dimensions <= 255 && signature.startsWith('['.repeat(dimensions)));
+  const base = signature.slice(dimensions);
+  const name = base.length === 1 ? primitives[base]
+    : base.startsWith('L') && base.endsWith(';') ? base.slice(1, -1).split('/').join('.') : undefined;
+  check(name && /^[\p{L}_$][\p{L}\p{N}_$.]*$/u.test(name));
+  return name + '[]'.repeat(dimensions);
 }
 
 function put(record: Fields, key: unknown, value: unknown) {
@@ -33,15 +74,22 @@ function put(record: Fields, key: unknown, value: unknown) {
 
 class StreamReader {
   private cursor = 0;
-  // A reserved but unfinished handle cannot be referenced. Cycles have no JSON representation.
+  // Back-references end exactly at the handle. Descriptor references,
+  // invalid indexes and truncated data still fail the complete preview.
   private readonly handles: Array<Handle | undefined> = [];
   private remaining = MAX_ITEMS;
   private readonly bytes: Buffer;
 
+  private readonly declarations = new WeakMap<object, Map<string, string>>();
+  private className?: string;
+  private lastClass?: string;
+  private utcProjection = false;
+
   constructor(encoded: string) {
-    check(encoded.length <= MAX_ENCODED && encoded.startsWith('rO0AB'));
+    limit(encoded.length <= MAX_BASE64);
+    if (!encoded.startsWith('rO0AB')) throw new RangeError();
     this.bytes = Buffer.from(encoded, 'base64');
-    check(this.bytes.toString('base64') === encoded);
+    if (this.bytes.toString('base64') !== encoded) throw new RangeError();
   }
 
   read() {
@@ -51,10 +99,58 @@ class StreamReader {
     return value;
   }
 
+  // Expand after measuring the graph. Every occurrence of a shared value
+  // needs its own path, including omissions in a repeated collection.
+  preview(value: unknown, budget: number): { value: unknown; javaPreview: JavaPreview } {
+    const fields: Array<{ path: string[]; type: string }> = [];
+    const omitted: Array<{ path: string[]; reason: JavaOmissionReason }> = [];
+    let readable = false;
+    const charge = (path: string[], length: number) => {
+      budget -= length + path.reduce((sum, part) => sum + part.length + 3, 0);
+      limit(budget >= 0);
+    };
+    const visit = (item: unknown, path: string[]): unknown => {
+      if (item instanceof Omitted) {
+        charge(path, 32);
+        omitted.push({ path, reason: item.reason });
+        return null;
+      }
+      if (item instanceof DecodedClock) {
+        readable = true;
+        return item.text;
+      }
+      if (!item || typeof item !== 'object') {
+        readable = true;
+        return item;
+      }
+      const types = this.declarations.get(item);
+      const result = Array.isArray(item) ? [] : Object.create(null);
+      if (!Object.keys(item).length) readable = true;
+      for (const [key, child] of Object.entries(item)) {
+        const next = [...path, key];
+        const type = types?.get(key);
+        if (type) {
+          charge(next, type.length);
+          fields.push({ path: next, type });
+        }
+        result[key] = visit(child, next);
+        if (child instanceof DecodedClock) recordClock(result, key, child.text);
+      }
+      return result;
+    };
+    const projected = visit(value, []);
+    if (!readable && omitted.length) throw new UnsupportedLayout(omitted[0].reason);
+    return { value: projected, javaPreview: {
+      status: 'available', ...(this.className ? { className: this.className } : {}), fields,
+      ...(omitted.length ? { omitted } : {}),
+      ...(this.utcProjection ? { utcProjection: true } : {}),
+    } };
+  }
+
   private take(size: number) {
     const start = this.cursor;
     this.cursor += size;
-    check(size >= 0 && this.cursor <= this.bytes.length);
+    if (size < 0 || this.cursor > this.bytes.length) throw new RangeError();
     return this.bytes.subarray(start, this.cursor);
   }
 
@@ -94,7 +190,7 @@ class StreamReader {
   }
 
   private descriptor(depth = 0): Descriptor | null {
-    check(depth < MAX_DEPTH);
+    limit(depth < MAX_DEPTH);
     const tag = this.byte();
     if (tag === TC.NULL) return null;
     if (tag === TC.REFERENCE) {
@@ -108,15 +204,18 @@ class StreamReader {
     check(name.length <= 1024);
     this.take(8); // serialVersionUID
     const flags = this.byte();
-    // Serializable, writeObject, enum, or the JDK's block-framed time proxy.
-    check(flags === 2 || flags === 3 || flags === 0x12 || (flags === 12 && name === 'java.time.Ser'));
+    // Externalizable without block framing cannot be safely skipped.
+    if (flags !== 2 && flags !== 3 && flags !== 0x12 && flags !== 12) throw new UnsupportedLayout('layout');
     const fields = [];
     const count = this.take(2).readUInt16BE();
-    check(count <= 512);
+    limit(count <= 512);
+    if (flags === 12) check(count === 0);
     for (let i = 0; i < count; i++) {
       const type = String.fromCharCode(this.byte());
-      fields.push({ type, name: this.utf() });
-      if (type === 'L' || type === '[') this.stringToken(this.byte());
+      const field = this.utf();
+      const signature = type === 'L' || type === '[' ? this.stringToken(this.byte()) : type;
+      check(signature.startsWith(type));
+      fields.push({ type, name: field, declared: declaredType(signature) });
     }
     check(this.byte() === TC.END); // no class annotations or proxies
     const descriptor = { name, flags, fields, parent: this.descriptor(depth + 1) };
@@ -138,7 +237,7 @@ class StreamReader {
 
   private field(type: string, depth: number): unknown {
     if (type === 'L' || type === '[') return this.content(depth);
-    check(--this.remaining >= 0);
+    limit(--this.remaining >= 0);
     switch (type) {
       case 'Z': return this.byte() !== 0;
       case 'B': return this.take(1).readInt8();
@@ -159,26 +258,34 @@ class StreamReader {
   }
 
   private sequence(count: number, type: string, depth: number) {
-    check(count >= 0 && count <= this.remaining);
+    check(count >= 0);
+    limit(count <= this.remaining);
     return Array.from({ length: count }, () => this.field(type, depth));
   }
 
   private content(depth: number): unknown {
-    check(depth < MAX_DEPTH && --this.remaining >= 0);
+    limit(depth < MAX_DEPTH && --this.remaining >= 0);
     const tag = this.byte();
+    this.lastClass = undefined;
     if (tag === TC.NULL) return null;
     if (tag === TC.REFERENCE) {
       const handle = this.reference();
       check('value' in handle);
+      this.lastClass = handle.javaClass;
       return handle.value;
     }
     if (tag === TC.STRING || tag === TC.LONGSTRING) return this.stringToken(tag);
-    check(tag === TC.ARRAY || tag === TC.OBJECT || tag === TC.ENUM);
+    check(tag === TC.ARRAY || tag === TC.OBJECT || tag === TC.ENUM || tag === TC.CLASS);
     const desc = this.descriptor();
     check(desc);
-    const index = this.handles.push(undefined) - 1;
+    if (depth === 0) this.className = declaredType(desc.name.startsWith('[') ? desc.name : 'L' + desc.name + ';');
+    const index = this.handles.push({ value: new Omitted('cycle') }) - 1;
     let value;
-    if (tag === TC.ARRAY) {
+    if (tag === TC.CLASS) {
+      // EnumMap and EnumSet store the enum class alongside the members.
+      // Consume the type token without resolving a Java class.
+      value = new Omitted('layout');
+    } else if (tag === TC.ARRAY) {
       check(desc.name.startsWith('['));
       value = this.sequence(this.int(), desc.name[1], depth + 1);
     } else if (tag === TC.ENUM) {
@@ -187,7 +294,8 @@ class StreamReader {
     } else {
       value = this.object(desc, depth + 1);
     }
-    this.handles[index] = { value };
+    this.lastClass = desc.name;
+    this.handles[index] = { value, javaClass: desc.name };
     return value;
   }
 
@@ -198,30 +306,77 @@ class StreamReader {
       hierarchy.unshift(d);
     }
     const fields: Fields = Object.create(null);
+    const types = new Map<string, string>();
     let custom: unknown;
+    let base: string | undefined;
+    const extras: Fields = Object.create(null);
+    const extraTypes = new Map<string, string>();
+    const fieldClasses = new Map<string, string | undefined>();
     for (const d of hierarchy) {
-      for (const field of d.fields) put(fields, field.name, this.field(field.type, depth));
+      if (d.flags === 12) check(hierarchy.length === 1);
+      // Unknown writeObject methods can omit the default fields. Stop before
+      // consuming any of those bytes or treating them as object handles.
+      if (d.flags === 3 && !d.name.startsWith('java.') && d.fields.length) throw new UnsupportedLayout('custom');
+      const extending = base !== undefined && !d.name.startsWith('java.');
+      for (const field of d.fields) {
+        put(extending ? extras : fields, field.name, this.field(field.type, depth));
+        if (field.type === 'L') fieldClasses.set(field.name, this.lastClass);
+        (extending ? extraTypes : types).set(field.name, field.declared);
+      }
       if (d.flags === 3 || d.flags === 12) {
-        check(custom === undefined);
-        custom = this.customData(d.name, fields, depth);
-        check(this.byte() === TC.END);
+        // JDK 25 also frames the synchronized subclass's default fields.
+        if (base && (base === 'java.util.Collections$SynchronizedCollection' || base === 'java.util.Collections$SynchronizedMap')
+          && d.name.startsWith('java.util.Collections$Synchronized')) {
+          check(this.byte() === TC.END);
+        } else {
+          if (base) throw new UnsupportedLayout('custom');
+          custom = this.customData(d.name, fields, depth, d.fields.length);
+          check(this.byte() === TC.END);
+          base = d.name;
+        }
+      }
+      if (base === 'java.util.Date' && ['java.sql.Timestamp', 'java.sql.Date', 'java.sql.Time'].includes(d.name)) {
+        check(typeof custom === 'string');
+        if (d.name !== 'java.sql.Timestamp') this.utcProjection = true;
+        const text = sqlTemporal(d.name, custom, fields.nanos);
+        custom = d.name === 'java.sql.Timestamp' ? new DecodedClock(text) : text;
+      }
+      if (d.name === 'java.util.Properties' && fields.defaults != null) {
+        custom = { entries: custom, defaults: fields.defaults };
       }
     }
-    if (custom !== undefined) return custom;
-    if (desc.name === 'java.util.Arrays$ArrayList') {
-      check(Array.isArray(fields.a));
-      return fields.a;
+    const normalized = standardValue(desc.name, fields);
+    if (desc.name === 'com.sun.org.apache.xerces.internal.jaxp.datatype.XMLGregorianCalendarImpl'
+      && typeof normalized === 'string') return new DecodedClock(normalized);
+    if (normalized !== undefined) return normalized;
+    if (desc.name === 'java.util.Collections$SingletonMap') {
+      return this.entries([{ key: fields.k, type: fieldClasses.get('k'), value: fields.v }]);
+    }
+    if (custom !== undefined) {
+      if (!Object.keys(extras).length) return custom;
+      // Preserve subclass state separately from collection entries.
+      this.declarations.set(extras, extraTypes);
+      return { items: custom, fields: extras };
     }
     if (/^java\.lang\.(Integer|Long|Double|Float|Short|Byte|Boolean|Character)$/.test(desc.name)) {
       check(Object.prototype.hasOwnProperty.call(fields, 'value'));
       return fields.value;
     }
+    if (desc.name === 'java.util.UUID') {
+      const hex = (n: unknown) => {
+        check(typeof n === 'number' || typeof n === 'string');
+        return BigInt.asUintN(64, BigInt(n)).toString(16).padStart(16, '0');
+      };
+      return (hex(fields.mostSigBits) + hex(fields.leastSigBits))
+        .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+    }
+    this.declarations.set(fields, types);
     return fields;
   }
 
   // Only accept known JDK custom layouts. Guessing where arbitrary optional
   // class data ends could silently associate a value with the wrong field.
-  private customData(name: string, fields: Fields, depth: number): unknown {
+  private customData(name: string, fields: Fields, depth: number, fieldCount: number): unknown {
     // The JDK writes BigInteger and BigDecimal through default fields plus
     // an end marker. Preserve exact decimal text, including trailing zeros.
     if (name === 'java.math.BigInteger') {
@@ -240,32 +395,143 @@ class StreamReader {
       const digits = intVal.replace(/^-/, '').padStart(scale + 1, '0');
       return (intVal.startsWith('-') ? '-' : '') + digits.slice(0, -scale) + '.' + digits.slice(-scale);
     }
-    check(this.byte() === TC.BLOCKDATA);
-    const block = this.take(this.byte());
+    if (name === 'java.util.Locale') {
+      const { language, script, country, variant, extensions } = fields;
+      return [language || 'und', script, country, variant, extensions].filter(Boolean).join('-');
+    }
+    if (name === 'java.net.URI') {
+      check(typeof fields.string === 'string');
+      return fields.string;
+    }
+    if (name === 'java.util.Vector') {
+      const { elementCount, elementData } = fields;
+      check(Array.isArray(elementData) && typeof elementCount === 'number'
+        && elementCount >= 0 && elementCount <= elementData.length);
+      return elementData.slice(0, elementCount);
+    }
+    if (name === 'java.util.BitSet') {
+      check(Array.isArray(fields.bits));
+      const indexes: number[] = [];
+      for (const [index, word] of fields.bits.entries()) {
+        check(typeof word === 'number' || typeof word === 'string');
+        const bits = BigInt.asUintN(64, BigInt(word));
+        for (let bit = 0; bit < 64; bit++) {
+          if (bits & (1n << BigInt(bit))) {
+            limit(--this.remaining >= 0);
+            indexes.push(index * 64 + bit);
+          }
+        }
+      }
+      return indexes;
+    }
+    if (name === 'java.util.Collections$SynchronizedCollection') return fields.c;
+    if (name === 'java.util.Collections$SynchronizedMap') return fields.m;
+    if (name === 'java.util.SimpleTimeZone') {
+      const rules = this.block();
+      check(rules.length >= 4 && rules.readInt32BE() === rules.length - 4);
+      check(Array.isArray(this.content(depth)));
+      return fields.ID;
+    }
+    if (name === 'java.util.Calendar') {
+      this.content(depth); // Optional full zone rules follow the compatibility zone.
+      check(fields.isTimeSet === true && typeof fields.zone === 'string');
+      return { instant: new Date(Number(fields.time)).toISOString(), zone: fields.zone };
+    }
+    if (name === 'java.util.concurrent.ConcurrentHashMap') {
+      const pairs = [];
+      for (;;) {
+        const key = this.content(depth);
+        const type = this.lastClass;
+        const value = this.content(depth);
+        if (key === null && value === null) break;
+        check(key !== null && value !== null);
+        pairs.push({ key, type, value });
+      }
+      return this.entries(pairs);
+    }
+    if (name === 'java.lang.StringBuilder') {
+      const count = this.block();
+      check(count.length === 4);
+      const chars = this.content(depth);
+      const size = count.readInt32BE();
+      check(Array.isArray(chars) && size >= 0 && size <= chars.length && chars.every(c => typeof c === 'string'));
+      return chars.slice(0, size).join('');
+    }
     if (name === 'java.util.Date') {
+      const block = this.block();
       check(block.length === 8);
       return new Date(Number(block.readBigInt64BE())).toISOString();
     }
     if (name === 'java.time.Ser') {
-      check(block[0] === 3 && block.length === 7); // LocalDate
-      const year = block.readInt32BE(1);
-      check(year >= 0 && year <= 9999);
-      return [String(year).padStart(4, '0'), String(block[5]).padStart(2, '0'), String(block[6]).padStart(2, '0')].join('-');
+      const result = readJavaTime(this.block());
+      if (depth === 1) this.className = result.type;
+      return /^java\.time\.(Instant|LocalTime|LocalDateTime|ZonedDateTime|OffsetTime|OffsetDateTime)$/.test(result.type)
+        ? new DecodedClock(result.value) : result.value;
     }
-    const map = name === 'java.util.HashMap';
-    const set = name === 'java.util.HashSet';
+    const map = ['java.util.HashMap', 'java.util.TreeMap', 'java.util.Hashtable', 'java.util.EnumMap'].includes(name);
+    const set = name === 'java.util.HashSet' || name === 'java.util.TreeSet';
     const immutable = name === 'java.util.CollSer';
-    check(map || set || immutable || name === 'java.util.ArrayList' || name === 'java.util.LinkedList');
-    check(block.length === (map ? 8 : set ? 12 : 4));
+    const list = ['java.util.ArrayList', 'java.util.LinkedList', 'java.util.ArrayDeque',
+      'java.util.concurrent.CopyOnWriteArrayList'].includes(name);
+    if (!map && !set && !immutable && !list) {
+      // Only a fieldless, block-framed primitive payload can be skipped.
+      // Never scan for END bytes or assume defaultWriteObject was called.
+      if (fieldCount) throw new UnsupportedLayout('custom');
+      while (this.bytes[this.cursor] !== TC.END) {
+        limit(--this.remaining >= 0);
+        const next = this.bytes[this.cursor];
+        if (next !== TC.BLOCKDATA && next !== TC.LONG_BLOCK) throw new UnsupportedLayout('custom');
+        this.block();
+      }
+      return new Omitted('custom');
+    }
+    const comparator = name === 'java.util.TreeSet' ? this.content(depth)
+      : name === 'java.util.TreeMap' ? fields.comparator : null;
+    const block = this.block();
+    check(block.length === (name === 'java.util.HashMap' || name === 'java.util.Hashtable' ? 8 : name === 'java.util.HashSet' ? 12 : 4));
     const count = block.readInt32BE(block.length - 4);
     if (name === 'java.util.ArrayList') check(count === fields.size);
     if (immutable) check(typeof fields.tag === 'number' && [1, 2, 3, 4].includes(fields.tag));
-    const items = this.sequence(map ? count * 2 : count, 'L', depth);
-    if (!map && !(immutable && fields.tag === 3)) return items;
-    check(items.length % 2 === 0);
-    const entries: Fields = Object.create(null);
-    for (let i = 0; i < items.length; i += 2) put(entries, items[i], items[i + 1]);
-    return entries;
+    if (comparator !== null) {
+      this.sequence(map ? count * 2 : count, 'L', depth);
+      return new Omitted('comparator');
+    }
+    if (!map && !(immutable && fields.tag === 3)) return this.sequence(count, 'L', depth);
+    const size = map ? count : count / 2;
+    check(Number.isInteger(size) && size >= 0);
+    limit(size * 2 <= this.remaining);
+    const pairs = [];
+    for (let i = 0; i < size; i++) {
+      const key = this.content(depth);
+      const type = this.lastClass;
+      pairs.push({ key, type, value: this.content(depth) });
+    }
+    return this.entries(pairs);
+  }
+
+  private block() {
+    const tag = this.byte();
+    check(tag === TC.BLOCKDATA || tag === TC.LONG_BLOCK);
+    return this.take(tag === TC.BLOCKDATA ? this.byte() : this.int());
+  }
+
+  private entries(pairs: Array<{ key: unknown; type?: string; value: unknown }>) {
+    const strings: Fields = Object.create(null);
+    const entries = [];
+    for (const { key: rawKey, type, value } of pairs) {
+      const key = rawKey instanceof DecodedClock ? rawKey.text : rawKey;
+      const numeric = typeof key === 'number' || (type && ['java.lang.Long', 'java.math.BigInteger', 'java.math.BigDecimal'].includes(type));
+      if (typeof key === 'string' && !numeric) {
+        put(strings, key, value);
+      } else if (numeric || key === null || typeof key === 'boolean') {
+        const entry = { key, value };
+        if (type) this.declarations.set(entry, new Map([['key', type]]));
+        entries.push(entry);
+      } else return new Omitted('map-key');
+    }
+    // Preserve key types and keep string keys in place for PII masking.
+    if (!entries.length) return strings;
+    return Object.keys(strings).length ? { stringEntries: strings, entries } : entries;
   }
 }
 
@@ -274,7 +540,8 @@ class StreamReader {
 type Cost = { items: number; text: number; depth: number };
 
 function measure(value: unknown, seen: WeakMap<object, Cost>, depth = 0): Cost {
-  check(depth <= MAX_DEPTH);
+  limit(depth <= MAX_DEPTH);
+  if (value instanceof DecodedClock) return { items: 1, text: value.text.length, depth: 0 };
   const cost = { items: 1, text: typeof value === 'string' ? value.length : 0, depth: 0 };
   if (!value || typeof value !== 'object') return cost;
   const previous = seen.get(value);
@@ -295,20 +562,35 @@ export function javaObjectView() {
   const budget = { items: 25_000, text: 1024 * 1024 };
   return (input: unknown): unknown => {
     if (!input || typeof input !== 'object') return input;
-    const variable = input as Record<string, unknown>;
+    const { javaPreview: supplied, ...variable } = input as Record<string, unknown>;
     const info = variable.valueInfo as Record<string, unknown> | undefined;
-    if (variable.valueRedacted === true) return { ...variable, value: null };
+    if (variable.valueRedacted === true) {
+      delete variable.valueInfo;
+      return { ...variable, value: null };
+    }
     if (variable.type !== 'Object' || info?.serializationDataFormat !== 'application/x-java-serialized-object'
-      || typeof variable.value !== 'string') return input;
+      || typeof variable.value !== 'string') return supplied === undefined ? input : variable;
     try {
-      const value = new StreamReader(variable.value).read();
+      const reader = new StreamReader(variable.value);
+      const value = reader.read();
       const cost = measure(value, new WeakMap());
-      check(cost.depth <= MAX_DEPTH && cost.items <= budget.items && cost.text <= budget.text);
+      limit(cost.depth <= MAX_DEPTH && cost.items <= budget.items && cost.text <= budget.text);
+      const projected = reader.preview(value, budget.text - cost.text);
+      const { javaPreview } = projected;
+      const text = cost.text + JSON.stringify(javaPreview).length;
+      limit(text <= budget.text);
       budget.items -= cost.items;
-      budget.text -= cost.text;
-      return { ...variable, value };
-    } catch {
-      return { ...variable, value: UNAVAILABLE };
+      budget.text -= text;
+      const row = { ...variable, ...projected };
+      if (javaPreview.status === 'available') recordJavaClass(javaPreview);
+      if (value instanceof DecodedClock) recordClock(row, 'value', value.text);
+      return row;
+    } catch (error) {
+      const reason = error instanceof LimitError ? 'limit' : error instanceof RangeError ? 'invalid' : 'unsupported';
+      const diagnostic = error instanceof UnsupportedLayout ? error.diagnostic
+        : reason === 'unsupported' ? 'layout' : undefined;
+      return { ...variable, value: UNAVAILABLE, javaPreview: { status: 'unavailable', reason,
+        ...(diagnostic ? { diagnostic } : {}) } };
     }
   };
 }

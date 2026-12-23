@@ -1,3 +1,4 @@
+import { BinaryPreviewSchema, JavaPreviewSchema } from './java-preview.js';
 import { z } from 'zod';
 
 // Historic task schemas (API-only, no DB persistence)
@@ -39,10 +40,13 @@ export const HistoricVariableInstanceSchema = z.object({
   type: z.string().optional().nullable(),
   value: z.any().optional(),
   valueInfo: z.unknown().optional(),
+  javaPreview: JavaPreviewSchema.optional(),
+  binaryPreview: BinaryPreviewSchema.optional(),
   valueRedacted: z.boolean().optional(),
   processDefinitionKey: z.string().optional().nullable(),
   processDefinitionId: z.string().optional().nullable(),
   processInstanceId: z.string().optional().nullable(),
+  isProcessExecution: z.boolean().optional(),
   executionId: z.string().optional().nullable(),
   activityInstanceId: z.string().optional().nullable(),
   caseDefinitionKey: z.string().optional().nullable(),
@@ -213,6 +217,9 @@ export const VariableHistoryEntrySchema = z.object({
   variableInstanceId: z.string(),
   variableName: z.string(),
   value: z.any(),
+  valueInfo: z.unknown().optional(),
+  javaPreview: JavaPreviewSchema.optional(),
+  binaryPreview: BinaryPreviewSchema.optional(),
   valueRedacted: z.boolean().optional(),
   type: z.string().optional().nullable(),
   time: z.string().optional().nullable(),

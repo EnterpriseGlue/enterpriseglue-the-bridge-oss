@@ -90,15 +90,18 @@ vi.mock('../../../../../packages/backend-host/src/modules/mission-control/shared
   getProcessInstanceById: vi.fn().mockResolvedValue({}),
   getProcessInstanceVariables: vi.fn().mockResolvedValue({}),
   listProcessInstanceActivityHistory: vi.fn().mockResolvedValue([]),
-  getProcessInstanceExecutionDetails: vi.fn().mockResolvedValue({
+  getProcessInstanceExecutionDetails: vi.fn(async (_engineId: string, processInstanceId: string) => ({
     activityInstanceId: 'act-inst-1',
     executionId: 'exec-1',
     taskId: 'task-1',
-    variables: [{ id: 'var-1', name: 'approvalReason', type: 'String', value: 'Need manager sign-off' }],
+    variables: [
+      { processInstanceId, id: 'var-1', name: 'approvalReason', type: 'String', value: 'Need manager sign-off' },
+      { processInstanceId: 'other', id: 'var-2', name: 'other', type: 'String', value: 'private' },
+    ],
     tasks: [],
     decisions: [],
     userOperations: [],
-  }),
+  })),
   listProcessInstanceJobs: vi.fn().mockResolvedValue([]),
   getHistoricProcessInstanceById: vi.fn().mockResolvedValue({}),
   listHistoricProcessInstances: vi.fn().mockResolvedValue([]),
@@ -584,6 +587,7 @@ describe('mission-control shared mission_control routes', () => {
         variableInstanceId: 'var-1',
         variableName: 'amount',
         value: 100,
+        valueInfo: { serializationDataFormat: 'application/json' },
         type: 'Integer',
         time: '2026-03-08T10:00:00.000Z',
         activityInstanceId: 'act-1',
@@ -598,6 +602,8 @@ describe('mission-control shared mission_control routes', () => {
       .get('/mission-control-api/process-instances/pi-1/variable-history?variableInstanceId=var-1&engineId=engine-77');
 
     expect(response.status).toBe(200);
+    expect(response.body[0]).not.toHaveProperty('valueInfo');
+    expect(response.body[0]).not.toHaveProperty('javaPreview');
     expect(response.body).toEqual([
       expect.objectContaining({
         id: 'detail-1',
@@ -624,6 +630,7 @@ describe('mission-control shared mission_control routes', () => {
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.body).toEqual({
       statuses: { type: 'Object', valueInfo: { serializationDataFormat: 'application/x-java-serialized-object' },
+        javaPreview: { status: 'available', className: 'java.util.ArrayList', fields: [] },
         value: ['ISSUED', 'LAPSED'] },
       details: { type: 'Json', value: { approved: true } },
     });
@@ -631,6 +638,7 @@ describe('mission-control shared mission_control routes', () => {
 
   it('serializes process variables through the shared passthrough contract', async () => {
     vi.mocked(getProcessInstanceVariables).mockResolvedValueOnce({
+      details: { type: 'Object', value: '{"a":1}', valueInfo: { serializationDataFormat: 'application/json' } },
       approvalReason: {
         value: 'Need manager sign-off',
         type: 'String',
@@ -645,13 +653,14 @@ describe('mission-control shared mission_control routes', () => {
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({
+      details: { type: 'Object', value: '{"a":1}' },
       approvalReason: expect.objectContaining({
         type: 'String',
         value: 'Need manager sign-off',
         adapterDiagnostic: { retained: true },
       }),
     });
-    expect(getProcessInstanceVariables).toHaveBeenCalledWith('engine-77', 'pi-1', false);
+    expect(getProcessInstanceVariables).toHaveBeenCalledWith('engine-77', 'pi-1', true);
   });
 
   it('redacts process-variable history and execution-detail values without value access', async () => {
@@ -672,7 +681,7 @@ describe('mission-control shared mission_control routes', () => {
     expect(history.status).toBe(200);
     expect(history.body).toEqual([{ id: 'detail-1', variableInstanceId: 'var-1', variableName: 'amount', type: 'Integer', value: null, valueRedacted: true }]);
     expect(details.status).toBe(200);
-    expect(details.body.variables).toEqual([{ id: 'var-1', name: 'approvalReason', type: 'String', value: null, valueRedacted: true }]);
+    expect(details.body.variables).toEqual([{ processInstanceId: 'pi-1', id: 'var-1', name: 'approvalReason', type: 'String', value: null, valueRedacted: true }]);
   });
 
   it('serializes activity history through the shared passthrough contract', async () => {

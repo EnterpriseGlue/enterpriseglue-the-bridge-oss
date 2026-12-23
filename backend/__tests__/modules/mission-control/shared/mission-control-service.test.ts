@@ -200,6 +200,7 @@ describe('mission-control-service', () => {
       {
         id: 'detail-older',
         variableInstanceId: 'var-1',
+        processInstanceId: 'proc-1',
         variableName: 'amount',
         value: 100,
         variableType: 'Integer',
@@ -211,6 +212,7 @@ describe('mission-control-service', () => {
       {
         id: 'detail-newer',
         variableInstanceId: 'var-1',
+        processInstanceId: 'proc-1',
         variableName: 'amount',
         value: 200,
         variableType: 'Integer',
@@ -239,6 +241,7 @@ describe('mission-control-service', () => {
       .mockResolvedValueOnce([] as any)
       .mockResolvedValueOnce({
         id: 'var-1',
+        processInstanceId: 'proc-1',
         name: 'amount',
         value: 250,
         type: 'Integer',

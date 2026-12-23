@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { getE2ECredentials } from './utils/credentials';
+import { getE2ECredentials, getE2EVariableAccessFixture } from './utils/credentials';
 import { monitorBrowserDiagnostics } from './utils/browserDiagnostics';
 
 const baseUrl = process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:5173';
@@ -43,8 +43,7 @@ async function mutation(page: Page, data?: unknown, timeout = 30_000) {
   return { headers: { 'X-XSRF-TOKEN': await csrf(page, timeout) }, timeout, ...(data === undefined ? {} : { data }) };
 }
 
-async function login(page: Page): Promise<void> {
-  const { email, password } = getE2ECredentials();
+async function login(page: Page, { email, password } = getE2ECredentials()): Promise<void> {
   if (!email || !password) throw new Error('Disposable local browser credentials are unavailable');
   await page.goto('/login?local=1');
   await page.getByLabel(/email/i).fill(email);
@@ -77,13 +76,148 @@ async function restartLocalBackend(page: Page): Promise<void> {
   throw new Error(`EnterpriseGlue backend did not become ready after its durability restart (last status ${lastStatus})`);
 }
 
+// Let Operaton serialize a real ArrayList over the inline preview threshold.
+// A separate Bytes variable takes the combined engine JSON over 5 MiB.
+const reviewText = 'Reviewed item. '.repeat(2000);
+const attachmentBytes = 4 * 1024 * 1024;
+
 async function deployFixture(page: Page): Promise<void> {
-  for (const file of ['authorization-process.bpmn', 'authorization-decision.dmn']) {
-    const content = await readFile(resolve(process.cwd(), 'test/e2e/operaton-container/fixtures', file));
+  for (const file of ['authorization-process.bpmn', 'authorization-decision.dmn', 'variable-viewer.bpmn']) {
+    const template = await readFile(resolve(process.cwd(), 'test/e2e/operaton-container/fixtures', file), 'utf8');
+    const content = Buffer.from(template.replace('__LARGE_REVIEW_TEXT__', reviewText.trim()));
     const response = await page.request.post(`${operatonUrl}/deployment/create`, {
       multipart: { 'deployment-name': `enterpriseglue-backstop-${file}`, [file]: { name: file, mimeType: 'application/xml', buffer: content } },
     });
     expect(response.ok(), `deploy ${file} to Operaton failed (${response.status()}): ${await response.text()}`).toBe(true);
+  }
+}
+
+async function checkScopedObjects(actor: Page, engineId: string, instanceId: string, phase: string, canInspect: boolean) {
+  const runtime = phase === 'Completed' ? null : actor.waitForResponse(response =>
+    response.url().includes(`/process-instances/${instanceId}/variables?`));
+  const history = actor.waitForResponse(response =>
+    response.url().includes('/history/variable-instances?') && response.url().includes(instanceId));
+  await actor.goto(`/t/default/mission-control/processes/instances/${instanceId}?engineId=${encodeURIComponent(engineId)}`);
+  const [response, liveResponse] = await Promise.all([history, runtime]);
+  if (liveResponse) expect(liveResponse.status()).toBe(200);
+  const live = await liveResponse?.json();
+  expect(response.status()).toBe(200);
+  const rows: Array<{ name: string; value: unknown }> = await response.json();
+  await expect(actor.getByText(phase, { exact: true }).first()).toBeVisible();
+  const values = [
+    { name: 'statuses', label: 'View object statuses', expected: ['ISSUED', 'LAPSED'] },
+    { name: 'details', label: 'View JSON details', expected: { approved: true } },
+  ];
+  for (const { name, label, expected } of values) {
+    const row = rows.find(item => item.name === name);
+    const open = actor.getByRole('button', { name: label });
+    if (!canInspect) {
+      expect(row).toMatchObject({ value: null, valueRedacted: true });
+      expect(JSON.stringify(row)).not.toMatch(/ISSUED|LAPSED|approved|rO0AB|javaPreview|valueInfo/);
+      await expect(actor.getByRole('row').filter({ hasText: name })).toContainText('Restricted');
+      await expect(open).toHaveCount(0);
+      continue;
+    }
+    expect(row?.value).toEqual(expected);
+    await open.click();
+    const dialog = actor.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'JSON', exact: true }).click();
+    expect(JSON.parse(await dialog.locator('pre').innerText())).toEqual(expected);
+    await actor.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  }
+  const queue = rows.find(row => row.name === 'reviewQueue');
+  const attachment = rows.find(row => row.name === 'largeAttachment');
+  const load = actor.getByRole('button', { name: 'Load object reviewQueue' });
+  expect(JSON.stringify([rows, live])).not.toMatch(/rO0AB|JVBER|Reviewed item/);
+  if (canInspect) {
+    // Operaton omits byte content from history while returning it at runtime.
+    // The host must never infer a zero length or fetch a second binary endpoint.
+    expect(attachment?.value).toBeNull();
+    expect(attachment).toHaveProperty('binaryPreview', { kind: 'Bytes', status: 'metadata' });
+    if (liveResponse) {
+      expect(live.largeAttachment).toMatchObject({ value: null,
+        binaryPreview: { kind: 'PDF', status: 'metadata', sizeBytes: attachmentBytes } });
+      expect(live.reviewQueue).toMatchObject({ value: null, binaryPreview: { kind: 'Java', status: 'deferred' } });
+    }
+    expect(queue).toMatchObject({ value: null, binaryPreview: { kind: 'Java', status: 'deferred' } });
+    await expect(actor.getByRole('row').filter({ hasText: 'largeAttachment' }))
+      .toContainText(liveResponse ? 'PDF · 4.0 MiB' : 'Bytes · Metadata only');
+    await load.click();
+    const dialog = actor.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'JSON', exact: true }).click();
+    const items = JSON.parse(await dialog.locator('pre').innerText());
+    expect(items[0]).toBe('READY');
+    expect(items[1] === reviewText.trim()).toBe(true);
+    await actor.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  } else {
+    for (const row of [queue, attachment, ...(liveResponse ? [live.largeAttachment, live.reviewQueue] : [])]) {
+      expect(row).toMatchObject({ value: null, valueRedacted: true });
+      expect(row).not.toHaveProperty('binaryPreview');
+    }
+    await expect(load).toHaveCount(0);
+  }
+  await actor.goto('about:blank');
+}
+
+async function verifyScopedVariableLifecycle(
+  admin: Page, engineId: string, resourceId: string, navigationRoleId: string, assignmentIds: string[],
+) {
+  const fixture = getE2EVariableAccessFixture();
+  const browser = admin.context().browser()!;
+  const actors: Array<{ page: Page; canInspect: boolean }> = [];
+  const attachment = Buffer.alloc(attachmentBytes, 65);
+  attachment.write('%PDF-1.7 ');
+  const { id } = await json<{ id: string }>(await admin.request.post(
+    `${operatonUrl}/process-definition/key/egvariableviewer/start`, {
+      data: { variables: {
+        details: { type: 'Json', value: JSON.stringify({ approved: true }) },
+        largeAttachment: { type: 'Bytes', value: attachment.toString('base64') },
+      } },
+    }), 'start variable lifecycle');
+  try {
+    for (const user of [
+      { id: fixture.metadataUserId, email: fixture.metadataEmail, password: fixture.metadataPassword, canInspect: false },
+      { id: fixture.valueUserId, email: fixture.valueEmail, password: fixture.valuePassword, canInspect: true },
+    ]) {
+      if (!user.id) throw new Error('Missing seeded variable access principal');
+      const scopedRole = user.canInspect ? 'system.engine.runtime_investigator' : 'system.engine.runtime_viewer';
+      for (const grant of [
+        { roleId: navigationRoleId, resourceType: 'engine', resourceId: engineId },
+        { roleId: scopedRole, resourceType: 'engine_runtime_resource', resourceId },
+      ]) {
+        const assignment = await json<{ id: string }>(
+          await admin.request.post('/api/authz/role-assignments', await mutation(admin, {
+            principalType: 'user', principalId: user.id, ...grant,
+          })), 'grant scoped variable access');
+        assignmentIds.push(assignment.id);
+      }
+      const page = await browser.newPage({ baseURL: baseUrl });
+      actors.push({ page, canInspect: user.canInspect });
+      await login(page, user);
+    }
+
+    for (const phase of ['Active', 'Suspended', 'Completed']) {
+      if (phase !== 'Active') {
+        const changed = await admin.request.put(`${operatonUrl}/process-instance/${id}/suspended`, {
+          data: { suspended: phase === 'Suspended' },
+        });
+        expect(changed.ok()).toBe(true);
+      }
+      if (phase === 'Completed') {
+        const tasks = await json<Array<{ id: string }>>(
+          await admin.request.get(`${operatonUrl}/task?processInstanceId=${id}`), 'read waiting task');
+        expect(tasks).toHaveLength(1);
+        expect((await admin.request.post(`${operatonUrl}/task/${tasks[0].id}/complete`, { data: {} })).ok()).toBe(true);
+      }
+      for (const actor of actors) {
+        await test.step(`${phase} · ${actor.canInspect ? 'investigator' : 'metadata viewer'}`, () =>
+          checkScopedObjects(actor.page, engineId, id, phase, actor.canInspect));
+      }
+    }
+  } finally {
+    await Promise.all(actors.map(({ page }) => page.close()));
   }
 }
 
@@ -213,8 +347,34 @@ test.describe('Operaton native authorization backstop browser workflow', () => {
         await expect(page).toHaveURL(new RegExp(`/mission-control/processes/instances/${started.id}(?:\\?|$)`));
         await expect(page.getByText(/Variables|Instance History/i).first()).toBeVisible({ timeout: 30_000 });
         await expect(page.getByText('completionNote', { exact: true })).toBeVisible();
-        await expect(page.getByRole('row').filter({ hasText: 'statuses' })).toContainText('["ISSUED","LAPSED"]');
-        await expect(page.getByRole('row').filter({ hasText: 'details' })).toContainText('{"approved":true}');
+        const statuses = page.getByRole('button', { name: 'View object statuses' });
+        await statuses.focus();
+        await statuses.press('Enter');
+        const inspector = page.getByRole('dialog');
+        await expect(inspector.getByText('ISSUED', { exact: true })).toBeVisible();
+        await expect(inspector.getByText('LAPSED', { exact: true })).toBeVisible();
+        await expect(inspector.getByText('Read only')).toBeVisible();
+        if (process.env.EG_VIEWER_SCREENSHOTS) {
+          await page.screenshot({ path: resolve(process.env.EG_VIEWER_SCREENSHOTS, 'operaton-list.png') });
+        }
+        await inspector.getByRole('button', { name: 'JSON', exact: true }).click();
+        expect(JSON.parse(await inspector.locator('pre').innerText())).toEqual(['ISSUED', 'LAPSED']);
+        await page.keyboard.press('Escape');
+        await expect(inspector).toBeHidden();
+        await page.getByRole('button', { name: 'Actions for statuses' }).click();
+        await page.getByRole('menuitem', { name: 'History' }).click();
+        await inspector.getByRole('row').getByRole('button', { name: 'View object statuses' }).first().click();
+        await expect(page.getByText(/History · 2 items/)).toBeVisible();
+        await expect(page.getByText('ISSUED', { exact: true })).toBeVisible();
+        await page.keyboard.press('Escape');
+        if (await inspector.isVisible()) await page.keyboard.press('Escape');
+        await expect(inspector).toBeHidden();
+        await page.getByRole('button', { name: 'View JSON details' }).click();
+        await expect(inspector.getByText('approved', { exact: true })).toBeVisible();
+        await inspector.getByRole('button', { name: 'JSON', exact: true }).click();
+        expect(JSON.parse(await inspector.locator('pre').innerText())).toEqual({ approved: true });
+        await page.keyboard.press('Escape');
+        await expect(inspector).toBeHidden();
         await expect(page.getByText('completed by Operaton 2.1 browser qualification', { exact: true })).toBeVisible();
         await expect(page.locator('.djs-container svg[data-element-id]')).toBeVisible();
         await expect(page.locator('body')).not.toContainText(/Failed to load|Error loading XML|No diagram XML/i);
@@ -227,6 +387,11 @@ test.describe('Operaton native authorization backstop browser workflow', () => {
           await page.request.get(`/engines-api/engines/${encodeURIComponent(engine.id)}/runtime-resources`),
           'read reconciled Operaton runtime resources',
         );
+        const viewerResource = resources.find(resource =>
+          resource.resourceKind === 'process_definition' && resource.resourceKey === 'egvariableviewer');
+        if (!viewerResource) throw new Error('Missing variable inspection runtime resource');
+        await page.goto('about:blank');
+        await verifyScopedVariableLifecycle(page, engine.id, viewerResource.id, roleId, assignmentIds);
         const projectedResources = resources.filter((resource) => (
           (resource.resourceKind === 'process_definition' && resource.resourceKey === 'egprocess')
           || (resource.resourceKind === 'decision_definition' && resource.resourceKey === 'egdecision')

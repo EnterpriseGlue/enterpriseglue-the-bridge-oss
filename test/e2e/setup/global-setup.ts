@@ -387,7 +387,7 @@ export default async function globalSetup() {
   );
   const operatorRoleId = 'system.engine.operator';
 
-  // Variable disclosure browser evidence needs three distinct principals at
+  // Variable disclosure browser evidence needs separate test principals at
   // the same process-definition scope. This makes the test prove that the
   // backend redacts before data reaches the UI, instead of relying on a
   // frontend-only hide. Use the shipped system roles so this also validates
@@ -417,6 +417,7 @@ export default async function globalSetup() {
   for (const [kind, roleId] of [
     ['metadata', 'system.engine.runtime_viewer'],
     ['value', 'system.engine.runtime_investigator'],
+    ['downgrade', 'system.engine.runtime_investigator'],
     ['editor', 'system.engine.variable_operator'],
   ]) {
     const variableUserId = randomUUID();
@@ -452,19 +453,25 @@ export default async function globalSetup() {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
       [randomUUID(), 'tenant-default', 'user', variableUserId, variableNavigationRoleId, 'engine', engineId, 'system', scopedSourceRef, navigationAssignmentKey, now, now],
     );
-    const assignmentKey = canonicalRoleAssignmentKey({
-      tenantId: 'tenant-default', principalType: 'user', principalId: variableUserId,
-      roleId, scopeType: 'engine_runtime_resource', scopeId: primaryProcessRuntimeResourceId,
-      source: 'system', sourceRef: scopedSourceRef,
-    });
-    await pool.query(
-      `INSERT INTO ${schema}.role_assignments
-        (id, tenant_id, principal_type, principal_id, role_id, scope_type, scope_id,
-         source, source_ref, assignment_key, created_at, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-      [randomUUID(), 'tenant-default', 'user', variableUserId, roleId, 'engine_runtime_resource', primaryProcessRuntimeResourceId, 'system', scopedSourceRef, assignmentKey, now, now],
-    );
+    // Keep an independent metadata grant when the investigator grant expires.
+    const assignmentId = randomUUID();
+    const scopedRoles = kind === 'downgrade' ? [roleId, 'system.engine.runtime_viewer'] : [roleId];
+    for (const scopedRole of scopedRoles) {
+      const assignmentKey = canonicalRoleAssignmentKey({
+        tenantId: 'tenant-default', principalType: 'user', principalId: variableUserId,
+        roleId: scopedRole, scopeType: 'engine_runtime_resource', scopeId: primaryProcessRuntimeResourceId,
+        source: 'system', sourceRef: scopedSourceRef,
+      });
+      await pool.query(
+        `INSERT INTO ${schema}.role_assignments
+          (id, tenant_id, principal_type, principal_id, role_id, scope_type, scope_id,
+           source, source_ref, assignment_key, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [scopedRole === roleId ? assignmentId : randomUUID(), 'tenant-default', 'user', variableUserId, scopedRole, 'engine_runtime_resource', primaryProcessRuntimeResourceId, 'system', scopedSourceRef, assignmentKey, now, now],
+      );
+    }
     variableAccessFixtures[kind] = {
+      assignmentId,
       userId: variableUserId,
       email: variableEmail,
       password: variablePassword,
@@ -946,8 +953,13 @@ export default async function globalSetup() {
       variableAccessEngineId: engineId,
       variableAccessProcessInstanceId,
       variableAccessDeniedProcessInstanceId,
+      variableMetadataUserId: variableAccessFixtures.metadata.userId,
       variableMetadataEmail: variableAccessFixtures.metadata.email,
       variableMetadataPassword: variableAccessFixtures.metadata.password,
+      variableDowngradeEmail: variableAccessFixtures.downgrade.email,
+      variableDowngradePassword: variableAccessFixtures.downgrade.password,
+      variableDowngradeAssignmentId: variableAccessFixtures.downgrade.assignmentId,
+      variableValueUserId: variableAccessFixtures.value.userId,
       variableValueEmail: variableAccessFixtures.value.email,
       variableValuePassword: variableAccessFixtures.value.password,
       variableEditorEmail: variableAccessFixtures.editor.email,

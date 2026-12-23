@@ -1,3 +1,4 @@
+import { useVariableRead } from '../../../shared/api/useVariableRead.js'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import type { ActivityInstance, ProcessDefinition } from '../types'
@@ -60,20 +61,30 @@ export function flattenRuntimeActivityTree(tree: RuntimeActivityInstanceTree | n
   return flattened
 }
 
+// The host compares raw identifiers for process-specific history. Keep
+// the previous matching behavior for older hosts and unscoped adapters.
+export function processExecutionRows(entries: HistoricVariableInstance[], instanceId: string) {
+  const scoped = entries.some(entry => entry.executionId != null || typeof entry.isProcessExecution === 'boolean')
+  return entries.filter(entry => typeof entry.isProcessExecution === 'boolean'
+    ? entry.isProcessExecution
+    : !scoped || entry.executionId === instanceId)
+}
+
 export function historicProcessVariables(
   entries: HistoricVariableInstance[],
   processInstanceId: string,
 ): Variables {
   const variables: Variables = Object.create(null)
-  const hasExecutionScope = entries.some((entry) => entry.executionId !== undefined && entry.executionId !== null)
-
-  for (const entry of entries) {
+  for (const entry of processExecutionRows(entries, processInstanceId)) {
     if (!entry?.name || Object.prototype.hasOwnProperty.call(variables, entry.name)) continue
-    if (hasExecutionScope && String(entry.executionId ?? '') !== processInstanceId) continue
     variables[entry.name] = {
       type: entry.type || 'String',
-      value: entry.value,
-      ...(entry.valueRedacted === true ? { valueRedacted: true } : {}),
+      ...(entry.valueRedacted === true ? { valueRedacted: true, value: null } : {
+        value: entry.value,
+        ...(entry.valueInfo ? { valueInfo: entry.valueInfo } : {}),
+        ...(entry.binaryPreview ? { binaryPreview: entry.binaryPreview } : {}),
+        ...(entry.javaPreview ? { javaPreview: entry.javaPreview } : {}),
+      }),
     }
   }
 
@@ -132,16 +143,16 @@ export function useInstanceData(instanceId: string, options: UseInstanceDataOpti
   })
 
   // Variables
-  const varsQ = useQuery({
+  const varsQ = useVariableRead({
     queryKey: ['mission-control', 'vars', instanceId, selectedEngineId],
-    queryFn: () => getProcessInstanceVariables(instanceId, selectedEngineId),
+    queryFn: (signal) => getProcessInstanceVariables(instanceId, selectedEngineId, signal),
     enabled: variablesEnabled && !!instanceId && !!selectedEngineId && histQ.isFetched && !histQ.data?.endTime,
   })
 
   // Historical variables
-  const histVarsQ = useQuery({
+  const histVarsQ = useVariableRead({
     queryKey: ['mission-control', 'hist-vars', instanceId, selectedEngineId],
-    queryFn: () => getHistoricalVariableInstances(instanceId, selectedEngineId),
+    queryFn: (signal) => getHistoricalVariableInstances(instanceId, selectedEngineId, signal),
     enabled: historicVariablesEnabled && !!instanceId && !!selectedEngineId,
   })
 
@@ -152,9 +163,12 @@ export function useInstanceData(instanceId: string, options: UseInstanceDataOpti
   const completed = Boolean(histQ.data?.endTime)
   const displayVarsQ = useMemo(() => ({
     ...varsQ,
-    data: completed ? completedVariables : varsQ.data,
+    data: completed ? (histVarsQ.data ? completedVariables : undefined) : varsQ.data,
+    error: completed ? histVarsQ.error : varsQ.error,
+    historyError: histVarsQ.error,
+    isError: completed ? histVarsQ.isError : varsQ.isError,
     isLoading: completed ? histVarsQ.isLoading : varsQ.isLoading,
-  }), [completed, completedVariables, histVarsQ.isLoading, varsQ])
+  }), [completed, completedVariables, histVarsQ, varsQ])
 
   // Variable type map
   const variableTypeMap = useMemo(() => {

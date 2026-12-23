@@ -34,7 +34,7 @@ import { requireAuth } from '@enterpriseglue/shared/middleware/auth.js'
 import { requireAction, requireRuntimeCollectionAction, requireRuntimeDefinitionAction } from '@enterpriseglue/shared/middleware/requireAction.js'
 import { piiRedactionService } from '@enterpriseglue/shared/services/pii/PiiRedactionService.js'
 import { processInstanceLookupError, withProcessInstanceLookupError } from './process-instance-lookup-error.js'
-import { prefersJavaFields, presentHistoricVariables, presentRuntimeVariables, presentVariableHistory, preventVariableResponseCaching, requireVariableValueFilterAccess } from './variable-visibility.js'
+import { variablePreviewRead, prefersJavaFields, presentHistoricVariables, presentRuntimeVariables, presentVariableHistory, preventVariableResponseCaching, requireVariableValueFilterAccess } from './variable-visibility.js'
 import {
   filterRuntimeItemsByProcessDefinitionKeys,
   filterRuntimeItemsByResourceKey,
@@ -294,13 +294,21 @@ r.get('/mission-control-api/process-instances/:id', requireProcessInstanceAction
   }
 }))
 
-r.get('/mission-control-api/process-instances/:id/variables', requireProcessInstanceAction('engine.runtime.process-instances.variables.read'), asyncHandler(async (req: Request, res: Response) => {
+r.get('/mission-control-api/process-instances/:id/variables', requireProcessInstanceAction('engine.runtime.process-instances.variables.read'), variablePreviewRead, asyncHandler(async (req: Request, res: Response) => {
   try {
     const engineId = (req as any).engineId as string
     const instanceId = String(req.params.id)
-    const data = await getProcessInstanceVariables(engineId, instanceId, prefersJavaFields(req))
+    // Retain the format until PII policy has inspected JSON-backed objects,
+    // including for clients that did not opt into Java field previews.
+    const data = await getProcessInstanceVariables(engineId, instanceId, true)
     preventVariableResponseCaching(res)
-    res.json(VariablesSchema.parse(await presentRuntimeVariables(req, data)))
+    const variables = VariablesSchema.parse(await presentRuntimeVariables(req, data))
+    if (!prefersJavaFields(req)) {
+      for (const entry of Object.values(variables)) {
+        if (entry.type === 'Object') delete entry.valueInfo
+      }
+    }
+    res.json(variables)
   } catch (error) {
     const normalized = processInstanceLookupError(error)
     if (normalized instanceof AppError) throw normalized
@@ -322,7 +330,7 @@ r.get('/mission-control-api/process-instances/:id/history/activity-instances', r
   }
 }))
 
-r.get('/mission-control-api/process-instances/:id/execution-details', requireProcessInstanceAction('engine.runtime.process-instances.execution-details.read'), validateQuery(executionDetailsQuerySchema), asyncHandler(async (req: Request, res: Response) => {
+r.get('/mission-control-api/process-instances/:id/execution-details', requireProcessInstanceAction('engine.runtime.process-instances.execution-details.read'), validateQuery(executionDetailsQuerySchema), variablePreviewRead, asyncHandler(async (req: Request, res: Response) => {
   try {
     const engineId = (req as any).engineId as string
     const instanceId = String(req.params.id)
@@ -334,7 +342,7 @@ r.get('/mission-control-api/process-instances/:id/execution-details', requirePro
     preventVariableResponseCaching(res)
     res.json(ProcessInstanceExecutionDetailsSchema.parse({
       ...redacted,
-      variables: await presentHistoricVariables(req, variables),
+      variables: await presentHistoricVariables(req, variables, instanceId),
     }))
   } catch (error) {
     const normalized = processInstanceLookupError(error)
@@ -397,14 +405,19 @@ r.get('/mission-control-api/history/process-instances', requireRuntimeCollection
   }
 }))
 
-r.get('/mission-control-api/process-instances/:id/variable-history', requireProcessInstanceAction('engine.runtime.process-instances.variable-history.read'), validateQuery(variableHistoryQuerySchema), asyncHandler(async (req: Request, res: Response) => {
+r.get('/mission-control-api/process-instances/:id/variable-history', requireProcessInstanceAction('engine.runtime.process-instances.variable-history.read'), validateQuery(variableHistoryQuerySchema), variablePreviewRead, asyncHandler(async (req: Request, res: Response) => {
   try {
     const engineId = (req as any).engineId as string
     const instanceId = String(req.params.id)
     const { variableInstanceId } = req.query as { variableInstanceId: string }
     const data = await getProcessInstanceVariableHistory(engineId, instanceId, variableInstanceId)
     preventVariableResponseCaching(res)
-    res.json(z.array(VariableHistoryEntrySchema).parse(await presentVariableHistory(req, data)))
+    // The legacy timeline omitted serializer metadata. Keep it opt-in,
+    // just like the typed preview it describes.
+    const schema = prefersJavaFields(req)
+      ? VariableHistoryEntrySchema
+      : VariableHistoryEntrySchema.omit({ valueInfo: true, javaPreview: true })
+    res.json(z.array(schema).parse(await presentVariableHistory(req, data)))
   } catch (error) {
     const normalized = processInstanceLookupError(error)
     if (normalized instanceof AppError) throw normalized
@@ -427,7 +440,7 @@ r.get('/mission-control-api/process-instances/:id/incidents', requireProcessInst
 }))
 
 // History: variable instances
-r.get('/mission-control-api/history/variable-instances', requireRuntimeCollectionAction('engine.runtime.history.variables.read', { resourceKind: 'process_definition' }), asyncHandler(async (req: Request, res: Response) => {
+r.get('/mission-control-api/history/variable-instances', requireRuntimeCollectionAction('engine.runtime.history.variables.read', { resourceKind: 'process_definition' }), variablePreviewRead, asyncHandler(async (req: Request, res: Response) => {
   try {
     const engineId = (req as any).engineId as string
     await requireVariableValueFilterAccess(req)

@@ -1,3 +1,5 @@
+import viewerStyles from '../../../process-instance-detail/styles/ObjectViewer.module.css'
+import { VariableValue } from '../../../process-instance-detail/components/ObjectViewer'
 import React from 'react'
 import { Modal } from '@carbon/react'
 import type { ActivityInstance, Variables } from '@enterpriseglue/shared/schemas/mission-control/process.js'
@@ -24,6 +26,7 @@ export function InstanceDetailsModal({
   return (
     <Modal 
       open={open} 
+      selectorsFloatingMenus={[`.${viewerStyles.viewer}`]}
       onRequestClose={onClose} 
       passiveModal 
       modalHeading={instanceId ? `Instance ${instanceId}` : 'Instance'}
@@ -54,7 +57,8 @@ export function InstanceDetailsModal({
                 {Object.entries(varsQData).map(([k, v]) => (
                   <tr key={k}>
                     <td>{k}</td>
-                    <td>{v.valueRedacted ? 'Restricted' : typeof v.value === 'object' ? JSON.stringify(v.value) : String(v.value)}</td>
+                    <td>{v.valueRedacted ? 'Restricted' : <VariableValue variable={v} name={k} scope="Global"
+                      fallback={typeof v.value === 'object' ? JSON.stringify(v.value) : String(v.value)} />}</td>
                     <td>{v.type}</td>
                   </tr>
                 ))}

@@ -37,6 +37,9 @@ export type VariableHistoryTarget = {
   activityInstanceId?: string | null
   currentType?: string | null
   currentValue?: any
+  valueInfo?: unknown
+  javaPreview?: HistoricVariableInstance['javaPreview']
+  binaryPreview?: HistoricVariableInstance['binaryPreview']
   valueRedacted?: boolean
 }
 

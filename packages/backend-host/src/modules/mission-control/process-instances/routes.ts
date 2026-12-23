@@ -15,7 +15,7 @@ import {
 import { filterRuntimeItemsByProcessDefinitionKeys, getBoundedRuntimeResourceQuery, withAuthorizedRuntimeTenantQuery } from '../shared/runtime-resource-filter.js'
 import { addRuntimeProcessInstanceActionDecisions } from '../shared/runtime-row-action-decisions.js'
 import { ProcessInstanceDetailSchema, ProcessInstanceSchema, ProcessInstanceVariablesModifyRequestSchema, RuntimeActivityInstanceTreeSchema, VariablesSchema } from '@enterpriseglue/shared/schemas/mission-control/process.js'
-import { presentRuntimeVariables, preventVariableResponseCaching, requireVariableValueAccess } from '../shared/variable-visibility.js'
+import { variablePreviewRead, presentRuntimeVariables, preventVariableResponseCaching, requireVariableValueAccess } from '../shared/variable-visibility.js'
 import { withProcessInstanceLookupError, rethrowProcessInstanceLookupError } from '../shared/process-instance-lookup-error.js'
 
 const r = Router()
@@ -89,7 +89,7 @@ r.get('/mission-control-api/process-instances/:id', requireAuth, requireProcessI
 }))
 
 // Get process instance variables
-r.get('/mission-control-api/process-instances/:id/variables', requireAuth, requireProcessInstanceAction('engine.runtime.process-instances.variables.read'), asyncHandler(async (req: Request, res: Response) => {
+r.get('/mission-control-api/process-instances/:id/variables', requireAuth, requireProcessInstanceAction('engine.runtime.process-instances.variables.read'), variablePreviewRead, asyncHandler(async (req: Request, res: Response) => {
   const engineId = (req as any).engineId as string
   const instanceId = String(req.params.id)
   const data = await getProcessInstanceVariables(engineId, instanceId).catch(rethrowProcessInstanceLookupError)

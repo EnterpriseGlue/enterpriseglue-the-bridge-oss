@@ -1,6 +1,6 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { historicProcessVariables, useInstanceData } from '@src/features/mission-control/process-instance-detail/components/hooks/useInstanceData';
 import {
@@ -71,6 +71,42 @@ describe('useInstanceData', () => {
       processDefinitionId: 'process:1:def',
       processDefinitionKey: 'process',
     });
+  });
+
+  it('purges the exact runtime and history results on failed permission refresh', async () => {
+    const client = new QueryClient();
+    const variable = { id: 'v', type: 'Json', name: 'doc', value: { secret: 'private' } };
+    vi.mocked(getProcessInstanceVariables).mockResolvedValueOnce({ doc: variable });
+    vi.mocked(getHistoricalVariableInstances).mockResolvedValueOnce([variable]);
+    const { result } = renderHook(() => useInstanceData('pi-1', { externalTasksEnabled: false }), {
+      wrapper: ({ children }) => React.createElement(QueryClientProvider, { client }, children),
+    });
+    await waitFor(() => {
+      expect(result.current.varsQ.data?.doc.value).toEqual(variable.value);
+      expect(result.current.histVarsQ.data?.[0].value).toEqual(variable.value);
+    });
+    const error = Object.assign(new Error('Forbidden'), { status: 403 });
+    vi.mocked(getProcessInstanceVariables).mockRejectedValueOnce(error);
+    vi.mocked(getHistoricalVariableInstances).mockRejectedValueOnce(error);
+    await act(async () => { await Promise.all([result.current.varsQ.refetch(), result.current.histVarsQ.refetch()]); });
+    await waitFor(() => {
+      expect(result.current.varsQ.error).toBe(error);
+      expect(result.current.histVarsQ.error).toBe(error);
+      expect(result.current.varsQ.data).toBeUndefined();
+      expect(result.current.histVarsQ.data).toBeUndefined();
+    });
+    for (const kind of ['vars', 'hist-vars']) {
+      expect(client.getQueryData(['mission-control', kind, 'pi-1', 'engine-1'])).toBeNull();
+    }
+  });
+
+  it('preserves authorized typed previews only in the completed snapshot', () => {
+    const row = { id: 'v', type: 'Object', name: 'doc', value: { note: null },
+      valueInfo: { serializationDataFormat: 'application/x-java-serialized-object' },
+      javaPreview: { status: 'available' as const, fields: [{ path: ['note'], type: 'java.lang.String' }] } };
+    const result = historicProcessVariables([row, { ...row, name: 'hidden', valueRedacted: true }], 'pi-1');
+    expect(result.doc.javaPreview).toEqual(row.javaPreview);
+    expect(result.hidden).toEqual({ type: 'Object', value: null, valueRedacted: true });
   });
 
   it('exports useInstanceData hook', () => {
@@ -191,7 +227,7 @@ describe('useInstanceData', () => {
     await waitFor(() => {
       expect(result.current.varsQ.data).toEqual({ amount: { type: 'Integer', value: 42 } });
     });
-    expect(getProcessInstanceVariables).toHaveBeenCalledWith('pi-1', 'engine-1');
+    expect(getProcessInstanceVariables).toHaveBeenCalledWith('pi-1', 'engine-1', expect.any(AbortSignal));
   });
 
   it('derives breadcrumb identity from the opened instance instead of overview state', async () => {
@@ -221,6 +257,16 @@ describe('useInstanceData', () => {
       expect(result.current.defName).toBe('Actual process');
       expect(result.current.defVersion).toBe(2);
     });
+  });
+
+  it('preserves verified global scope for masked execution IDs and rejects local namesakes', () => {
+    const entry = { id: 'var1', name: 'review', type: 'String', executionId: 'ef[hidden]' };
+    const entries = [
+      { ...entry, value: 'local', isProcessExecution: false },
+      { ...entry, id: 'var2', value: 'global', isProcessExecution: true },
+      { ...entry, id: 'var3', name: 'unknown', value: 'unverified' },
+    ];
+    expect(historicProcessVariables(entries, 'pi-1')).toEqual({ review: { value: 'global', type: 'String' } });
   });
 
   it('retains prototype-like variable names in the completed process snapshot', () => {

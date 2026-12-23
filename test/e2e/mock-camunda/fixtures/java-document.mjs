@@ -1,0 +1,7 @@
+// Synthetic JDK 17 record, with a nested file, date, typed null and list.
+// The engine returns the serialized form on deserializeValues=false reads.
+export const documentDetails = {
+  type: 'Object',
+  valueInfo: { serializationDataFormat: 'application/x-java-serialized-object' },
+  value: 'rO0ABXNyABVQcm9iZSREb2N1bWVudERldGFpbHMAAAAAAAAAAAIAB0kABXBhZ2VzWgAIdmVyaWZpZWRMAAhkb2N1bWVudHQAEExQcm9iZSRGaWxlSW5mbztMAARub3RldAASTGphdmEvbGFuZy9TdHJpbmc7TAAKcmVjZWl2ZWRPbnQAFUxqYXZhL3RpbWUvTG9jYWxEYXRlO0wACXJldmlld2Vyc3QAEExqYXZhL3V0aWwvTGlzdDtMAAZzdGF0dXNxAH4AAnhwAAAABAFzcgAOUHJvYmUkRmlsZUluZm8AAAAAAAAAAAIAA0kACXNpemVCeXRlc0wABmZvcm1hdHEAfgACTAAEbmFtZXEAfgACeHAAAIJXdAADUERGdAAOc3VibWlzc2lvbi5wZGZwc3IADWphdmEudGltZS5TZXKVXYS6GyJIsgwAAHhwdwcDAAAH6gwHeHNyABFqYXZhLnV0aWwuQ29sbFNlcleOq7Y6G6gRAwABSQADdGFneHAAAAABdwQAAAACdAALSW50YWtlIHRlYW10AAxGaW5hbCByZXZpZXd4dAAOUGVuZGluZyByZXZpZXc=',
+}

@@ -23,7 +23,7 @@ describe('InstanceDetailsModal', () => {
         request: { type: 'Object', value: { statuses: ['ISSUED'] } },
         hidden: { type: 'Object', value: { private: true }, valueRedacted: true },
       }} />);
-    expect(screen.getByText('{"statuses":["ISSUED"]}')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View JSON request' })).toBeVisible();
     expect(screen.getByText('Restricted')).toBeInTheDocument();
     expect(screen.queryByText(/private/)).not.toBeInTheDocument();
   });

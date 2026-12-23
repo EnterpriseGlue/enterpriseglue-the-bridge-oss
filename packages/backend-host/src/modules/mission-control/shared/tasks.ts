@@ -30,7 +30,7 @@ import {
 } from '@enterpriseglue/shared/schemas/mission-control/task.js';
 import { VariablesSchema } from '@enterpriseglue/shared/schemas/mission-control/process.js';
 import { filterRuntimeItemsByProcessDefinitionKeys, getBoundedRuntimeResourceQuery, withAuthorizedRuntimeTenantQuery } from './runtime-resource-filter.js';
-import { presentRuntimeVariables, preventVariableResponseCaching, requireVariableValueAccess } from './variable-visibility.js';
+import { variablePreviewRead, presentRuntimeVariables, preventVariableResponseCaching, requireVariableValueAccess } from './variable-visibility.js';
 
 const r = Router();
 
@@ -83,7 +83,7 @@ r.get('/mission-control-api/tasks/:id', requireTaskAction('engine.runtime.tasks.
 }));
 
 // Get task variables
-r.get('/mission-control-api/tasks/:id/variables', requireTaskAction('engine.runtime.tasks.variables.read'), asyncHandler(async (req: Request, res: Response) => {
+r.get('/mission-control-api/tasks/:id/variables', requireTaskAction('engine.runtime.tasks.variables.read'), variablePreviewRead, asyncHandler(async (req: Request, res: Response) => {
   const engineId = (req as any).engineId as string;
   const taskId = String(req.params.id);
   const data = await getTaskVariablesById(engineId, taskId);
