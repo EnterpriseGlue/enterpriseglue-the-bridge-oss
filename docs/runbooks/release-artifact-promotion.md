@@ -341,8 +341,14 @@ alias promotion are recovery events for the existing release.
 
 ## Oracle image publication and recovery
 
-Approved Release Please publication dispatches include the Oracle Thick-mode
-image by default. Set `publish_oracle_image=false` for an approved exception.
+Every approved release requires the Oracle Thick-mode backend image.
+The GitHub release can exist while Oracle qualification is still running.
+Check the latest signed publication observation before announcing completion.
+Its Oracle entry requires a successful publisher, the signed image and receipt,
+and the matching Linux AMD64 and ARM64 image IDs. Earlier observations that
+omit Oracle describe only the core artifacts. An Oracle failure requires
+the separate recovery procedure below.
+
 The release workflow queues the Oracle publisher for the approved tag and
 commit after verifying the GitHub release and publishing its detailed notes.
 Its job summary links to the Oracle run. A handoff retry links an existing run
@@ -359,13 +365,36 @@ Chromium installation step is qualified with Chromium from its own Playwright
 lockfile. Both paths run the release's Oracle SSO rehearsal and encryption
 negotiation checks on the retained image.
 
-`oracle-image-release.yml` publishes the optional Oracle backend only from an
+`oracle-image-release.yml` publishes the required Oracle backend only from an
 existing stable release source. Its pinned Cosign OCI 1.1 signing mode requires
 `COSIGN_EXPERIMENTAL=1` in the publisher environment. The pinned `attest` command
 does not accept `--registry-referrers-mode`; CycloneDX attestations use its
 supported default storage. The release canary checks every publisher Cosign
 invocation against that exact CLI and publishes and verifies an SBOM attestation
 only on its scratch backend digest before a control repair can merge.
+
+The Oracle publisher reads the upload helper from the protected workflow
+revision. The retained image archives, scan policy and application source
+remain bound to the released revision. Before any image upload, the publisher
+checks both qualification receipts and repeats both security scans. For each
+architecture it verifies the saved configuration against the scanned image ID
+and each uncompressed layer against the ordered digests in that configuration.
+
+The publisher uploads one blob at a time and checks its registry digest and
+size. After an explicit `BLOB_UNKNOWN` rejection, it checks immediately and
+again after 1, 2 and 4 seconds. Only consistent missing responses for that
+exact digest allow one more upload of that blob. An acknowledged upload
+with no visible blob, a second rejection, a conflicting descriptor or an
+uncertain registry response stops publication. Inspect the reported digest
+and the run's architecture tag before deciding on recovery.
+
+Only a complete set of blobs can receive a run-specific architecture tag.
+The publisher signs each verified manifest by digest. It checks both platform
+entries in the combined index and confirms the stable tag is still absent
+before publishing it. The tag must resolve to the exact index digest.
+The release canary runs this upload path on both architectures in the
+scratch backend repository. It pulls the resulting images and checks their
+configuration IDs.
 
 When publication fails before the stable Oracle image tag exists, supply
 `qualification_run_id` to reuse the original run's retained AMD64 and ARM64

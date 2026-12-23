@@ -3,7 +3,7 @@ run-name: 'Publication observation / ${{ inputs.source_ref || github.event.workf
 
 on:
   workflow_run:
-    workflows: [Docker Images, Publish Plugin/API Packages, Publish Host Packages, OSS Host Chart, Publish plugin installation toolchain]
+    workflows: [Docker Images, Publish Plugin/API Packages, Publish Host Packages, OSS Host Chart, Publish plugin installation toolchain, Publish Qualified Oracle Backend Image]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -132,12 +132,20 @@ jobs:
 
       - name: Retain the immutable signed observation attempt
         if: always()
+        env:
+          ORACLE_COMPLETED: ${{ github.event.workflow_run.name == 'Publish Qualified Oracle Backend Image' }}
         run: |
           set -euo pipefail
           if [[ -f .artifacts/release-publication/observation.json ]]; then
             bash scripts/release-publication-record-store.sh save .artifacts/release-publication/observation.json result
             state="$(jq -er '.state' .artifacts/release-publication/observation.json)"
             echo "Publication state: $state" >> "$GITHUB_STEP_SUMMARY"
+            oracle="$(jq -er '.observations[] | select(.name == "oracle-thick") | .status' .artifacts/release-publication/observation.json)"
+            echo "Required Oracle Thick-mode image: $oracle" >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$oracle" == failed || ( "$ORACLE_COMPLETED" == true && "$oracle" != verified ) ]]; then
+              echo "::error::Release incomplete. Inspect the Oracle publisher and its signed receipt before recovery."
+              exit 1
+            fi
           fi
 
       - name: Retain non-secret diagnostics

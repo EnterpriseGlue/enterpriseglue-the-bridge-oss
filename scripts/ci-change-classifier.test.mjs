@@ -124,6 +124,7 @@ test('observability reporting selects existing CI controls without application/d
 test('release publication policy and legacy skill entrypoints select their maintained lanes', () => {
   for (const path of ['scripts/release-publication-approval.mjs', 'scripts/lib/release-publication-policy.mjs', 'scripts/release-publication-policy.test.mjs', 'scripts/release-batch-integration.test.mjs', 'scripts/release-publication-canary.mjs', 'scripts/release-publication-canary.test.mjs', 'scripts/lib/release-publication-canary-fixture.mjs',
     'scripts/lib/release-publication-record.mjs','scripts/lib/release-publication-observation.mjs','scripts/lib/release-publication-security.mjs',
+    'scripts/lib/release-publication-oracle.mjs',
     'scripts/release-publication-observe.mjs','scripts/release-publication-record.mjs','scripts/release-publication-record-store.sh',
     'scripts/release-publication-security.sh','scripts/release-publication-labels.mjs','scripts/release-publication-ledger-canary.mjs',
     'scripts/release-publication-signature-recovery.mjs','scripts/release-publication-registry.mjs',
@@ -654,6 +655,7 @@ test('Oracle native encryption selects its required acceptance without broad unk
     'scripts/run-ci-playwright.sh', 'scripts/check-rehearsal-chromium.sh',
     'scripts/run-local-oidc-rehearsal-test.sh', 'scripts/run-local-saml-rehearsal-test.sh',
     'scripts/run-local-ldap-rehearsal-test.sh',
+    'scripts/oracle-image-upload.py', 'scripts/test-oracle-image-upload.py',
     'test/e2e/playwright.config.ts', '.github/workflows/oracle-image-release.yml']) {
     const result = classifyChangedFiles([path]);
     assert.equal(result.run_oracle_nne, true, path);

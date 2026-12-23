@@ -1,0 +1,55 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "oracle-image-layer-verification",
+  "type": "fix",
+  "scope": "release",
+  "breaking": false,
+  "audiences": [
+    "operators",
+    "developers"
+  ],
+  "summary": "Require the Oracle Thick-mode backend for release completion and verify every image layer before publishing.",
+  "userImpact": [
+    "Operators can check the signed release observation for the Oracle image on both Linux architectures."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [
+    "Release dispatches always include the Oracle image. Remove the publish_oracle_image input from dispatch commands."
+  ],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "The publisher checks the scanned image ID, platform and uncompressed layer digests before upload. Signing and attestation remain mandatory.",
+    "Completion requires a signed Oracle receipt matching the release source, protected workflow and both published image IDs."
+  ],
+  "documentation": [
+    "docs/runbooks/release-artifact-promotion.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "Engineering",
+    "pages": [],
+    "reason": "Only the release automation and its operator inputs change. The image reference and deployment steps stay the same."
+  },
+  "knownLimitations": [
+    "Missing layers, uncertain registry responses and conflicting tags block publication."
+  ],
+  "rollback": [
+    "Revert the publisher change through review. Preserve all existing release tags and signed receipts."
+  ],
+  "validation": [
+    "Publication tests cover rejected layers, delayed visibility, conflicting tags and retained image identity. A scratch registry rehearsal exercises the same upload path before release."
+  ],
+  "packages": []
+}

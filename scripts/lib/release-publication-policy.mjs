@@ -54,6 +54,7 @@ export function resolveReleasePublication({ eventName, ref, sha, sourceSha = sha
   }
 
   requireValue(eventName === 'workflow_dispatch', 'Automatic events cannot authorize release publication.')
+  requireValue(oracleRequested !== false && oracleRequested !== 'false', 'Oracle Thick-mode publication is required.')
   requireValue(commitSha.test(inputs.source_ref ?? '') && inputs.source_ref === sourceSha,
     'Approved source_ref must equal the exact protected-main workflow commit; refresh approval after source drift.')
   requireValue(inputs.release_tag === `v${manifestVersion}` && releaseVersion === manifestVersion,
@@ -76,7 +77,7 @@ export function resolveReleasePublication({ eventName, ref, sha, sourceSha = sha
     'A different workflow revision requires an explicit recovery_prs list; unchanged sources cannot accept repair PRs.')
   return { mode: 'publish', shouldPrepare: false, shouldPublish: true, sourceRef: sourceSha, controlRef: sha,
     releaseTag: inputs.release_tag, releasePR, requiredPRs, recoveryPRs,
-    publishOracleImage: oracleRequested !== false && oracleRequested !== 'false' }
+    publishOracleImage: true }
 }
 
 // Deliberately excludes application sources, manifests, lockfiles, Dockerfiles,

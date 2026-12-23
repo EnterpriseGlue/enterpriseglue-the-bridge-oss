@@ -111,6 +111,7 @@ const oracleNativePatterns = [
   /^infra\/docker\/(?:oracle\/|compose\/docker-compose\.oracle-nne)/,
   /^infra\/kubernetes\/(?:helm\/enterpriseglue-host\/|openshift\/kustomize\/components\/oracle-nne\/)/,
   /^scripts\/deploy-openshift\.sh$/,
+  /^scripts\/(?:test-)?oracle-image-upload\.py$/,
   /^scripts\/(?:run-ci-identity-protocol-rehearsals|verify-oracle-session-encryption|oracle-native-encryption-contract|run-oracle-native-encryption|scan-oracle-image|complete-oracle-image-sbom)/,
   /^scripts\/(?:run-ci-playwright|check-rehearsal-chromium)\.sh$/,
   /^scripts\/run-local-(?:oidc|saml|ldap)-rehearsal-test\.sh$/,

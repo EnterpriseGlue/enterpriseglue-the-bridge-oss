@@ -74,7 +74,11 @@ export function validatePublicationRecord(record) {
   assert.ok(['qualified', 'approved', 'publishing', 'partially-published', 'published'].includes(record.state))
   assert.ok(Array.isArray(record.observations))
   if (record.observations.length) {
-    const expected = ['github-release', 'distribution', ...record.identity.targets.map(({ name }) => name),
+    // Historical signed observations have no version. Keep their original
+    // inventory readable while enforcing Oracle for every fresh observation.
+    assert.ok(record.observationVersion === undefined || record.observationVersion === 2)
+    const expected = ['github-release', 'distribution', ...(record.observationVersion === 2 ? ['oracle-thick'] : []),
+      ...record.identity.targets.map(({ name }) => name),
       ...[...new Set(record.identity.targets.map(({ publisher }) => publisher))].map(publisher => `workflow:${publisher}`)].sort()
     assert.deepEqual(record.observations.map(({ name }) => name).sort(), expected, 'Publication observations must cover every destination and publisher exactly once.')
   }

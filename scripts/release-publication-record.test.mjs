@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { createPublicationRecord, assertSamePublication, validatePublicationRecord, identityHash, publicationRecoveryPlan } from './lib/release-publication-record.mjs'
+import { observeOracle } from './lib/release-publication-oracle.mjs'
 import { observePublication, resumePublication } from './lib/release-publication-observation.mjs'
 import { reconcileHistoricalReleaseLabels, reservedVersionCommitOverride, prepareReplacementMetadata } from './release-publication-labels.mjs'
 import { createSecurityProof, SECURITY_ROLES, validateSecurityProof } from './lib/release-publication-security.mjs'
@@ -32,7 +33,7 @@ export function recordFixture() {
 }
 
 const passing = () => ({status: 'verified'})
-const adapters = changes => ({ release: passing, oci: passing, package: passing, distribution: passing, workflow: passing, ...changes })
+const adapters = changes => ({ oracle: passing, release: passing, oci: passing, package: passing, distribution: passing, workflow: passing, ...changes })
 
 function toolchainReceiptFixture() {
   const {candidate} = recordFixture()
@@ -895,4 +896,106 @@ test('the actual privileged candidate validator accepts reserved metadata-only r
   assert.ok((await execute({extra:true}))[0].includes('exact generated'))
   assert.ok((await execute({tagged:true}))[0].includes('tagged version'))
   assert.ok((await execute({baseVersion:'0.29.3'}))[0].includes('unchanged manifest'))
+})
+
+test('Oracle determines publication completion without changing frozen release identity', async () => {
+  const {record} = recordFixture()
+  const complete = await observePublication(record, adapters())
+  const legacy = structuredClone(complete)
+  delete legacy.observationVersion
+  legacy.observations = legacy.observations.filter(item => item.name !== 'oracle-thick')
+  validatePublicationRecord(legacy)
+  assertSamePublication(legacy, complete)
+  for (const status of ['missing', 'pending', 'failed', 'unknown']) {
+    const next = await observePublication(legacy, adapters({oracle: () => ({status})}))
+    assert.equal(next.state, 'partially-published')
+    assert.equal(next.observationVersion, 2)
+    assert.equal(next.observations.find(x => x.name === 'oracle-thick').status, status)
+    assert.throws(() => validatePublicationRecord({...next, state:'published'}))
+    assert.throws(() => validatePublicationRecord({...next, observations:legacy.observations}))
+    if (status !== 'unknown') {
+      assert.deepEqual(await resumePublication(next, {explicitRecovery:true,
+        dispatch:() => assert.fail('Generic recovery must not rebuild Oracle.')}), [])
+    }
+  }
+  const workflow = readFileSync('.github/workflows/release-publication-reconcile.yml','utf8')
+  assert.match(workflow, /workflows: \[.*Publish Qualified Oracle Backend Image\]/)
+  assert.match(workflow, /run\?\.display_title/)
+  assert.match(workflow, /"\$ORACLE_COMPLETED" == true && "\$oracle" != verified/)
+  assert.match(workflow, /Release incomplete.*\n +exit 1/)
+})
+
+function oracleFixture() {
+  const source = '1'.repeat(40), control = '2'.repeat(40), tag = 'v0.48.2'
+  const repository = 'EnterpriseGlue/enterpriseglue-the-bridge-oss'
+  const image = 'ghcr.io/enterpriseglue/enterpriseglue-the-bridge-oss-backend-oracle'
+  const digest = 'sha256:' + '3'.repeat(64)
+  const run = {id: 456, path: '.github/workflows/oracle-image-release.yml', head_sha:control,
+    status:'completed', conclusion:'success', event:'workflow_dispatch', head_branch:'main',
+    display_title:'Oracle image / ' + tag + ' / ' + source,
+    repository:{full_name:repository}, head_repository:{full_name:repository}}
+  const job = {name:'publish',conclusion:'success'}
+  const index = {manifests:['amd64','arm64'].map((architecture,i) => ({
+    platform:{os:'linux',architecture},digest:'sha256:' + String(i+4).repeat(64)
+  }))}
+  const ids = {amd64:'sha256:'+'6'.repeat(64),arm64:'sha256:'+'7'.repeat(64)}
+  const receipt = {schemaVersion:'enterpriseglue-oracle-image-publication/v1', status:'published',
+    releaseTag:tag, sourceRevision:source, controlRevision:control, image, digest,
+    qualificationRun:'123', imageIds:{...ids}}
+  const statement = {subject:[{digest:{sha256:digest.slice(7)}}],
+    predicateType:'https://enterpriseglue.ai/attestations/oracle-image-publication/v1',predicate:receipt}
+  const api = path => path.includes('/jobs?') ? {jobs:[job]} : {workflow_runs:[run]}
+  const command = (app,args) => {
+    if (app === 'cosign') {
+      const signer = [
+        '--certificate-identity', 'https://github.com/'+repository+'/.github/workflows/oracle-image-release.yml@refs/heads/main',
+        '--certificate-oidc-issuer', 'https://token.actions.githubusercontent.com',
+        '--certificate-github-workflow-sha', control,
+        image+'@'+digest,
+      ]
+      if (args[0]==='verify') {
+        assert.deepEqual(args, ['verify', ...signer])
+        return 'signed'
+      }
+      assert.deepEqual(args, ['verify-attestation', '--type', statement.predicateType, ...signer])
+      return JSON.stringify({payload:Buffer.from(JSON.stringify(statement)).toString('base64')})
+    }
+    assert.equal(app,'oras')
+    if (args[0]==='resolve') {assert.equal(args[1],image+':'+tag); return digest}
+    if (args[2]===image+'@'+digest) return JSON.stringify(index)
+    const arch = index.manifests.find(m => image+'@'+m.digest===args[2]).platform.architecture
+    return JSON.stringify({config:{digest:ids[arch]}})
+  }
+  return {source,tag,repository,api,command,run,job,index,statement,receipt}
+}
+
+test('Oracle acceptance binds the signed image, original source, recovery workflow and both image IDs', () => {
+  const fixture = oracleFixture()
+  assert.equal(observeOracle(fixture).status, 'verified')
+  fixture.run.status='in_progress'
+  assert.equal(observeOracle(fixture).status, 'pending')
+  fixture.run.status='completed'
+  fixture.run.conclusion='failure'
+  assert.equal(observeOracle(fixture).status, 'failed')
+  fixture.run.display_title='unrelated'
+  assert.equal(observeOracle(fixture).status, 'missing')
+})
+
+for (const [label, change] of [
+  ['foreign publisher', f => {f.run.head_repository.full_name='other/repo'}],
+  ['skipped publication', f => {f.job.conclusion='skipped'}],
+  ['wrong protected revision', f => {f.receipt.controlRevision=f.source}],
+  ['wrong release revision', f => {f.receipt.sourceRevision=f.run.head_sha}],
+  ['wrong release tag', f => {f.receipt.releaseTag='v0.48.1'}],
+  ['wrong digest', f => {f.statement.subject[0].digest.sha256='9'.repeat(64)}],
+  ['wrong platform', f => {f.index.manifests[1].platform.architecture='amd64'}],
+  ['replaced image', f => {f.receipt.imageIds.amd64=f.receipt.imageIds.arm64}],
+  ['signature unavailable', f => {const run=f.command; f.command=(app,args) => {
+    if (app==='cosign') throw new Error('Signature failed')
+    return run(app,args)
+  }}],
+]) test('Oracle receipt rejects '+label, () => {
+  const fixture = oracleFixture()
+  change(fixture)
+  assert.throws(() => observeOracle(fixture))
 })
