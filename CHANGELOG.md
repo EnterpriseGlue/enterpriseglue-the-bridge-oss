@@ -6,16 +6,13 @@ This project follows [Semantic Versioning](https://semver.org/) and uses [Releas
 
 ## [0.48.3](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.48.2...v0.48.3) (2026-12-23)
 
+### Changes
 
-### Bug Fixes
+- **account:** Keep Account settings open when you refresh after signing in.
+- **mission-control:** Inspect nested Java and JSON variables and clear protected values when access changes.
+- **release:** Require the Oracle Thick-mode backend for release completion and verify every image layer before publishing.
 
-* **account:** keep settings open on refresh after sign-in ([86f72ee](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/86f72eecf0593ef2c3919e668a2a6828423adb31))
-* **account:** keep settings open on refresh after sign-in ([3e09ad1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/3e09ad1bb4ac3361d43e2a55ad9ea4bd407cd258))
-* **mission-control:** inspect Java objects safely and protect restricted variables ([86d1bef](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/86d1bef90996e80b8c14769044249a83c78433f5))
-* **mission-control:** inspect Java objects safely and protect restricted variables ([f612d84](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/f612d8486305d76ee76848ee0f9bd625ddc5edee))
-* **release:** require signed Oracle Thick image proof for publication ([48788e3](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/48788e32331cefdc1c14e22d3ad63a74dd963768))
-* **release:** verify Oracle uploads and require the signed Thick client image ([7656f1b](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/7656f1b82abad01479264aa2eb13646c2e6ba95d))
-* **release:** verify retained Oracle image layers before publishing manifests ([3be4b18](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/3be4b18ee70654dd3f1012874c50a4be92653a83))
+Full upgrade, compatibility and verification details: [v0.48.3 release notes](docs/releases/v0.48.3.md).
 
 ## [0.48.2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.48.1...v0.48.2) (2026-12-22)
 
