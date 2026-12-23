@@ -947,12 +947,17 @@ function oracleFixture() {
   const api = path => path.includes('/jobs?') ? {jobs:[job]} : {workflow_runs:[run]}
   const command = (app,args) => {
     if (app === 'cosign') {
-      assert.equal(args.at(-1),image+'@'+digest)
-      assert.ok(args.includes('https://github.com/'+repository+'/.github/workflows/oracle-image-release.yml@refs/heads/main'))
-      assert.ok(args.includes('https://token.actions.githubusercontent.com'))
-      assert.equal(args[args.indexOf('--certificate-github-workflow-sha')+1],control)
-      if (args[0]==='verify') return 'signed'
-      assert.equal(args[0],'verify-attestation')
+      const signer = [
+        '--certificate-identity', 'https://github.com/'+repository+'/.github/workflows/oracle-image-release.yml@refs/heads/main',
+        '--certificate-oidc-issuer', 'https://token.actions.githubusercontent.com',
+        '--certificate-github-workflow-sha', control,
+        image+'@'+digest,
+      ]
+      if (args[0]==='verify') {
+        assert.deepEqual(args, ['verify', ...signer])
+        return 'signed'
+      }
+      assert.deepEqual(args, ['verify-attestation', '--type', statement.predicateType, ...signer])
       return JSON.stringify({payload:Buffer.from(JSON.stringify(statement)).toString('base64')})
     }
     assert.equal(app,'oras')
