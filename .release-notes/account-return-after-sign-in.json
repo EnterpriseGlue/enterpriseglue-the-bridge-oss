@@ -1,0 +1,57 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "account-return-after-sign-in",
+  "type": "fix",
+  "scope": "account",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "administrators"
+  ],
+  "summary": "Keep Account settings open when you refresh after signing in.",
+  "userImpact": [
+    "Refreshing the profile page after a sign-in redirect keeps your account details and sign-in methods in view."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "Only the view is restored. The authenticated session and existing verification requirements still control access."
+  ],
+  "documentation": [
+    "docs/reference/documentation-account-access.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "documentation-maintainers",
+    "pages": [],
+    "reason": "The existing account entry points, profile fields, sign-in requirements and documentation return path are unchanged."
+  },
+  "knownLimitations": [],
+  "rollback": [
+    "Redeploy the prior compatible frontend host."
+  ],
+  "validation": [
+    "Check the signed-in return path, refresh, history replacement and a subsequent documentation handoff."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.33.4",
+      "newVersion": "0.33.5",
+      "impact": "patch"
+    }
+  ]
+}

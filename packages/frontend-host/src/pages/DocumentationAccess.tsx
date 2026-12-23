@@ -4,7 +4,7 @@ import { AccountConnections } from '../shared/components/AccountConnections';
 import { accountEntry } from '../enterprise/accountEntry';
 import { methodPresentation } from '../enterprise/accountPanels';
 import { lazy, Suspense, useRef, useCallback, useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button, Column, InlineLoading, InlineNotification, Layer, Link as CarbonLink, Stack, TextInput, Tile } from '@carbon/react';
 import { Add, ArrowRight, Book, Security, UserAvatar } from '@carbon/icons-react';
 import PublicAuthShell from '../shared/components/PublicAuthShell';
@@ -17,6 +17,7 @@ const EmailView = lazy(() => import('./CloudEmailAuth'));
 type Provider = { id: string; displayName: string; protocol: 'oidc' | 'saml' };
 export default function DocumentationAccess({ onboardingPath }: { onboardingPath?: string } = {}) {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user, isAuthenticated, isLoading, hasPlatformPermission } = useAuth();
   const params = new URLSearchParams(location.search);
   const guidance = params.get('existing') === '1';
@@ -33,11 +34,17 @@ export default function DocumentationAccess({ onboardingPath }: { onboardingPath
   });
   useEffect(() => {
     if (!accountView) return;
+    // The provider returns to the bare access path. Restore just the view
+    // before consuming the hint so a reload stays on the account page.
+    if (isAuthenticated && !location.search) {
+      navigate({ pathname: location.pathname, search: '?view=account', hash: location.hash },
+        { replace: true, state: location.state });
+    }
     try {
       if (isAuthenticated) sessionStorage.removeItem('enterpriseglue.documentation.account-view');
       else sessionStorage.setItem('enterpriseglue.documentation.account-view', 'true');
     } catch { /* This flag only preserves a view; it grants no access. */ }
-  }, [accountView, isAuthenticated]);
+  }, [accountView, isAuthenticated, location, navigate]);
   const [request, setRequest] = useState(() => getDocumentationRequest(location.search));
   useEffect(() => {
     if (!guidance) return;

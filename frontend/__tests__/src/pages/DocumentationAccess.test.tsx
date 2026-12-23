@@ -1,6 +1,6 @@
 import '../account-entry-fixture';
 import { render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation, useNavigationType } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { installAccountPanels } from '@src/enterprise/accountPanels';
 import DocumentationAccess from '@src/pages/DocumentationAccess';
@@ -32,6 +32,22 @@ describe('documentation-only account entry', () => {
     expect(await screen.findByRole('link', { name: action })).toBeVisible();
     expect(screen.queryByRole('form')).not.toBeInTheDocument();
     expect(apiClient.get).not.toHaveBeenCalledWith('/api/auth/me/identity-providers');
+  });
+
+  it('replaces a bare sign-in return with the account URL and consumes the view hint', async () => {
+    sessionStorage.setItem('enterpriseglue.documentation.account-view', 'true');
+    auth.mockReturnValue({ isAuthenticated: true, isLoading: false, user: reader });
+    vi.mocked(apiClient.get).mockResolvedValue({ documentationOrigin: 'https://docs.example.test' });
+    function CurrentPage() {
+      const location = useLocation();
+      return <output>{useNavigationType()} {location.pathname}{location.search}{location.hash}</output>;
+    }
+    render(<MemoryRouter initialEntries={['/documentation/access#profile']}>
+      <DocumentationAccess /><CurrentPage />
+    </MemoryRouter>);
+    expect(await screen.findByText('REPLACE /documentation/access?view=account#profile')).toBeVisible();
+    expect(sessionStorage.getItem('enterpriseglue.documentation.account-view')).toBeNull();
+    expect(apiClient.post).not.toHaveBeenCalled();
   });
 
   it('keeps account connections out of a tenant session, even on a linking return', async () => {
