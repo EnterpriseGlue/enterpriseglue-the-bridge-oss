@@ -1,3 +1,5 @@
+import { VariableValue } from './ObjectViewer'
+import { isJava, isPartial, previewProblem } from './objectPreview'
 import React from 'react'
 import {
   Button,
@@ -25,7 +27,6 @@ const stringifyValue = (value: any) => {
   return String(value ?? '')
 }
 
-const REDACTED_VALUE = 'Restricted'
 
 /**
  * Table component for local (activity-scoped) variables
@@ -49,7 +50,6 @@ export function LocalVariablesTable({
   canViewVariableHistory?: boolean
   variableHistoryUnavailableReason?: string | null
 }) {
-  const valuesRedacted = redactValues || (data || []).some((variable: any) => variable?.valueRedacted === true)
   const copyToClipboard = (text: string) => {
     try {
       void navigator.clipboard?.writeText(text)
@@ -65,13 +65,14 @@ export function LocalVariablesTable({
   ]
 
   const rows = (data || []).map((v: any, idx: number) => {
-    const type = v?.type || (v?.value !== null && v?.value !== undefined ? typeof v.value : 'Unknown')
-    const value = valuesRedacted ? REDACTED_VALUE : stringifyValue(v?.value)
+    const type = v?.type || (!redactValues && !v?.valueRedacted && v?.value !== null && v?.value !== undefined ? typeof v.value : 'Unknown')
     const activityInstanceId = v?.activityInstanceId || '—'
     return {
-      id: String(v?.id || `${v?.name || 'var'}-${activityInstanceId}-${idx}`),
+      // A historic ID is optional and may repeat. Never look up a row's
+      // value or disclosure decision using another row's engine ID.
+      id: String(idx),
       name: v?.name || '—',
-      value,
+      value: '',
       type,
       activityInstanceId,
       actions: '',
@@ -102,19 +103,26 @@ export function LocalVariablesTable({
               {dataRows.map((row: any) => {
                 const rowProps = getRowProps({ row })
                 const { key, ...otherRowProps } = rowProps
-                const rawVar = (data || []).find((item: any, idx: number) => String(item?.id || `${item?.name || 'var'}-${item?.activityInstanceId || '—'}-${idx}`) === row.id)
-                const rawValue = rawVar?.value
-                const valueToCopy = stringifyValue(rawValue)
+                const rawVar = data[Number(row.id)]
+                if (!rawVar) return null
+                const valuesRedacted = redactValues || rawVar.valueRedacted === true
+                const copyBlocked = valuesRedacted || !!rawVar.binaryPreview || isPartial(rawVar) || !!previewProblem(rawVar)
+                const valueToCopy = copyBlocked ? '' : stringifyValue(rawVar.value)
                 return (
                   <TableRow key={key} {...otherRowProps}>
                     {row.cells.map((cell: any) => {
+                      if (cell.info.header === 'value') {
+                        return <TableCell key={cell.id}>{valuesRedacted ? 'Restricted' : (
+                          <VariableValue variable={rawVar} name={rawVar.name} key={JSON.stringify([rawVar.activityInstanceId, rawVar.id, rawVar.name])} scope="Local" fallback={valueToCopy} />
+                        )}</TableCell>
+                      }
                       if (cell.info.header === 'actions') {
                         return (
                           <TableCell key={cell.id} style={{ width: '1%', whiteSpace: 'nowrap', textAlign: 'right' }}>
                             <GuardedOverflowMenu
                               size="xs"
-                              aria-label={`Actions for ${row.id}`}
-                              iconDescription=""
+                              aria-label={`Actions for ${rawVar.name}`}
+                              iconDescription={`Actions for ${rawVar.name}`}
                               wrapperClasses="eg-no-tooltip"
                               flipped
                             >
@@ -131,12 +139,13 @@ export function LocalVariablesTable({
                                   valueRedacted: valuesRedacted,
                                 })}
                               />
-                              <GuardedOverflowMenuItem itemText="Copy name" onClick={() => copyToClipboard(String(row.name))} />
+                              <GuardedOverflowMenuItem itemText="Copy name" onClick={() => copyToClipboard(String(rawVar.name))} />
                               <GuardedOverflowMenuItem
                                 itemText="Copy value"
-                                unavailableReason={valuesRedacted ? valueUnavailableReason || 'Value unavailable' : null}
+                                unavailableReason={copyBlocked ? valueUnavailableReason || (isPartial(rawVar)
+                                  ? 'Partial previews cannot be copied' : 'Value unavailable') : null}
                                 onClick={() => {
-                                  if (!valuesRedacted) copyToClipboard(valueToCopy)
+                                  if (!copyBlocked) copyToClipboard(valueToCopy)
                                 }}
                               />
                             </GuardedOverflowMenu>
@@ -185,7 +194,6 @@ export function GlobalVariablesTable({
   canViewVariableHistory?: boolean
   variableHistoryUnavailableReason?: string | null
 }) {
-  const valuesRedacted = redactValues || Object.values(data || {}).some((variable: any) => variable?.valueRedacted === true)
   const copyToClipboard = (text: string) => {
     try {
       void navigator.clipboard?.writeText(text)
@@ -200,12 +208,11 @@ export function GlobalVariablesTable({
   ]
 
   const baseRows = Object.entries(data || {}).map(([k, v]: any) => {
-    const value = valuesRedacted ? REDACTED_VALUE : stringifyValue(v?.value)
 
     return {
       id: k,
       name: k,
-      value,
+      value: '',
       type: String(v?.type ?? ''),
       actions: '',
     }
@@ -214,11 +221,6 @@ export function GlobalVariablesTable({
   const rows = baseRows
 
   const canAttemptEdit = (status === 'ACTIVE' || status === 'SUSPENDED') && !!openVariableEditor
-  const canEdit = canAttemptEdit && canEditVariables && !valuesRedacted
-  const editUnavailableReason = valuesRedacted
-    ? valueUnavailableReason || 'Variable value access is required'
-    : variableEditUnavailableReason
-
   return (
     <DataTable rows={rows} headers={headers as any} size="xs">
       {({ rows: dataRows, headers, getTableProps, getHeaderProps, getRowProps }) => (
@@ -243,19 +245,29 @@ export function GlobalVariablesTable({
               {dataRows.map((row: any) => {
                 const rowProps = getRowProps({ row })
                 const { key, ...otherRowProps } = rowProps
+                const rawVar = data[row.id]
+                if (!rawVar) return null
+                const valuesRedacted = redactValues || rawVar.valueRedacted === true
+                const javaPreview = isJava(rawVar) || !!rawVar.binaryPreview
+                const copyBlocked = valuesRedacted || !!rawVar.binaryPreview || isPartial(rawVar) || !!previewProblem(rawVar)
+                const valueToCopy = copyBlocked ? '' : stringifyValue(rawVar.value)
+                const canEdit = canEditVariables && !valuesRedacted
+                const editUnavailableReason = valuesRedacted
+                  ? valueUnavailableReason || 'Variable value access is required'
+                  : variableEditUnavailableReason
                 return (
                   <TableRow key={key} {...otherRowProps}>
                     {row.cells.map((cell: any) => {
+                      if (cell.info.header === 'value') {
+                        return <TableCell key={cell.id}>{valuesRedacted ? 'Restricted' : (
+                          <VariableValue variable={rawVar} name={row.id} scope="Global" fallback={valueToCopy} />
+                        )}</TableCell>
+                      }
                       if (cell.info.header === 'actions') {
-                        const rawVar = (data as any)?.[row.id]
-                        const javaPreview = rawVar?.type === 'Object'
-                          && rawVar.valueInfo?.serializationDataFormat === 'application/x-java-serialized-object'
-                        const rawValue = rawVar?.value
-                        const valueToCopy = stringifyValue(rawValue)
                         const configuredHistoryTarget = historyTargetsByName?.[row.id]
                         const historyTarget = configuredHistoryTarget ? {
                           ...configuredHistoryTarget,
-                          currentValue: valuesRedacted ? undefined : configuredHistoryTarget.currentValue,
+                          currentValue: valuesRedacted || configuredHistoryTarget.valueRedacted ? undefined : rawVar.value,
                           valueRedacted: valuesRedacted || configuredHistoryTarget.valueRedacted === true,
                         } : {
                           variableInstanceId: null,
@@ -272,7 +284,7 @@ export function GlobalVariablesTable({
                             <GuardedOverflowMenu
                               size="xs"
                               aria-label={`Actions for ${row.id}`}
-                              iconDescription=""
+                              iconDescription={`Actions for ${row.id}`}
                               wrapperClasses="eg-no-tooltip"
                               flipped
                             >
@@ -280,7 +292,7 @@ export function GlobalVariablesTable({
                                 <GuardedOverflowMenuItem
                                   itemText="Edit"
                                   unavailableReason={!canEdit ? editUnavailableReason || 'Action unavailable'
-                                    : javaPreview ? 'Java object previews are read-only' : null}
+                                    : javaPreview ? rawVar.binaryPreview ? 'Binary values are read-only' : 'Java object previews are read-only' : null}
                                   onClick={() => { if (canEdit && !javaPreview) openVariableEditor?.(row.id, rawVar) }}
                                 />
                               ) : null}
@@ -292,9 +304,10 @@ export function GlobalVariablesTable({
                               <GuardedOverflowMenuItem itemText="Copy name" onClick={() => copyToClipboard(String(row.id))} />
                               <GuardedOverflowMenuItem
                                 itemText="Copy value"
-                                unavailableReason={valuesRedacted ? valueUnavailableReason || 'Value unavailable' : null}
+                                unavailableReason={copyBlocked ? valueUnavailableReason || (isPartial(rawVar)
+                                  ? 'Partial previews cannot be copied' : 'Value unavailable') : null}
                                 onClick={() => {
-                                  if (!valuesRedacted) copyToClipboard(valueToCopy)
+                                  if (!copyBlocked) copyToClipboard(valueToCopy)
                                 }}
                               />
                             </GuardedOverflowMenu>

@@ -46,7 +46,7 @@ describe('Mission Control variable read contracts', () => {
         ]));
         expect(operation.parameters.some((p: any) => p.name === 'tenantSlug' && p.in === 'path' && p.required)).toBe(Boolean(prefix));
         expect(operation.parameters.some((p: any) => p.name === 'id' && p.in === 'path' && p.required)).toBe(path.includes('{id}'));
-        for (const status of [400, 401, 403, 404, 500, 502]) {
+        for (const status of [400, 401, 403, 404, 500, 502, 503]) {
           expect(operation.responses[status].content['application/json'].schema, name).toBeDefined();
         }
         const response = operation.responses[200];
@@ -56,7 +56,15 @@ describe('Mission Control variable read contracts', () => {
           : path.includes('/history/') || path.endsWith('/variable-history') ? schema.items : schema.additionalProperties;
         expect(entry.properties.value).toEqual({ nullable: true }); // Supports native JSON, serialized strings and field views.
         expect(entry.properties.valueRedacted.type).toBe('boolean');
-        if (!path.endsWith('/variable-history')) expect(entry.properties.valueInfo).toBeDefined();
+        expect(entry.properties.valueInfo, name).toBeDefined();
+        expect(entry.properties.javaPreview, name).toBeDefined();
+        expect(entry.properties.binaryPreview.properties.status.enum).toContain('deferred');
+        expect(entry.required ?? []).not.toContain('binaryPreview');
+        expect(entry.required ?? []).not.toContain('javaPreview');
+        if (path.endsWith('/variable-instances')) {
+          expect(entry.properties.isProcessExecution.type).toBe('boolean');
+          expect(entry.required ?? []).not.toContain('isProcessExecution');
+        }
         for (const method of ['put', 'post']) {
           expect(resource[method]?.parameters ?? []).not.toContainEqual(expect.objectContaining({ name: 'Prefer' }));
         }

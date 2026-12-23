@@ -12,7 +12,7 @@ import {
   listUserOperations,
 } from './history-extended-service.js';
 import { piiRedactionService } from '@enterpriseglue/shared/services/pii/PiiRedactionService.js';
-import { presentHistoricVariables, preventVariableResponseCaching, requireVariableValueFilterAccess } from './variable-visibility.js';
+import { variablePreviewRead, presentHistoricVariables, preventVariableResponseCaching, requireVariableValueFilterAccess } from './variable-visibility.js';
 import {
   HistoricTaskQueryParams,
   HistoricVariableQueryParams,
@@ -48,7 +48,7 @@ r.get('/mission-control-api/history/tasks', requireRuntimeCollectionAction('engi
 }));
 
 // Get historic variable instances
-r.get('/mission-control-api/history/variables', requireRuntimeCollectionAction('engine.runtime.history.variables.read', { resourceKind: 'process_definition' }), validateQuery(HistoricVariableQueryParams.partial()), asyncHandler(async (req: Request, res: Response) => {
+r.get('/mission-control-api/history/variables', requireRuntimeCollectionAction('engine.runtime.history.variables.read', { resourceKind: 'process_definition' }), validateQuery(HistoricVariableQueryParams.partial()), variablePreviewRead, asyncHandler(async (req: Request, res: Response) => {
   const engineId = (req as any).engineId as string;
   await requireVariableValueFilterAccess(req);
   const keys = req.authorizedRuntimeResourceKeys;

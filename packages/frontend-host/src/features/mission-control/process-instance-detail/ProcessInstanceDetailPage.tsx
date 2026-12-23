@@ -1,3 +1,4 @@
+import { useVariableRead } from '../shared/api/useVariableRead.js'
 import { parseTypedVariableValue, parseBulkVariableInput } from './components/variableValues'
 import React from 'react'
 import { useParams, useLocation } from 'react-router-dom'
@@ -12,7 +13,7 @@ import type { ElementLinkInfo } from '../../shared/components/viewer/viewerTypes
 import { SplitPane, Pane } from 'react-split-pane'
 import { useAlert } from '../../../shared/hooks/useAlert'
 import { PageLoader } from '../../../shared/components/PageLoader'
-import { useInstanceData } from './components/hooks/useInstanceData'
+import { processExecutionRows, useInstanceData } from './components/hooks/useInstanceData'
 import { useEngineSelection } from '../../../components/EngineSelector'
 import { DiagramStatus } from '../../shared/components/viewer/DiagramStatus'
 import { useDiagramOverlays } from './components/hooks/useDiagramOverlays'
@@ -191,11 +192,15 @@ export default function ProcessInstanceDetailPage() {
   // query after its refresh, so the operator does not see an apparently lost
   // update while the next normal fetch converges with the engine.
   const mergeKnownVariables = React.useCallback((modifications: Record<string, { value: any; type: string } | null>) => {
-    queryClient.setQueryData<Record<string, { value: any; type: string }>>(
+    queryClient.setQueryData<Record<string, { value: any; type: string; valueRedacted?: boolean }>>(
       ['mission-control', 'vars', instanceId, selectedEngineId],
-      (current = {}) => {
+      (current) => {
+        if (!current) return undefined
         const next = { ...current }
         for (const [name, variable] of Object.entries(modifications)) {
+          // An object read can contain masked fields. Never overwrite the
+          // authorized response with the unmasked editor or upload draft.
+          if (current[name]?.valueRedacted || variable?.type === 'Object' || variable?.type === 'Json') continue
           if (variable === null) delete next[name]
           else next[name] = variable
         }
@@ -302,7 +307,33 @@ export default function ProcessInstanceDetailPage() {
     closeVariableEditor,
     submitVariableEdit,
   } = variableEditor
-  const [variableHistoryTarget, setVariableHistoryTarget] = React.useState<VariableHistoryTarget | null>(null)
+  const [historySelection, setHistorySelection] = React.useState<Pick<VariableHistoryTarget,
+    'scope' | 'variableName' | 'variableInstanceId'> & { engineId?: string | null } | null>(null)
+  // Hold identifiers only. Resolve values afresh from the server-authorized
+  // row so a modal cannot outlive a permission downgrade or scope change.
+  const variableHistoryTarget = React.useMemo<VariableHistoryTarget | null>(() => {
+    if (!historySelection || historySelection.engineId !== selectedEngineId) return null
+    const { variableName, variableInstanceId, scope } = historySelection
+    const historic = variableInstanceId ? histVarsQ.data?.find(entry =>
+      entry.id === variableInstanceId && entry.name === variableName) : undefined
+    if (variableInstanceId && !historic) return null
+    const current = scope === 'local' ? historic : varsQ.data?.[variableName]
+    if (!current) return null
+    const restricted = current.valueRedacted === true || historic?.valueRedacted === true
+    return {
+      variableName, variableInstanceId, scope, currentType: current.type,
+      activityInstanceId: historic?.activityInstanceId, valueRedacted: restricted,
+      ...(!restricted ? { currentValue: current.value, valueInfo: current.valueInfo, javaPreview: current.javaPreview, binaryPreview: current.binaryPreview } : {}),
+    }
+  }, [historySelection, selectedEngineId, histVarsQ.data, varsQ.data])
+  React.useEffect(() => {
+    if (historySelection && !variableHistoryTarget) setHistorySelection(null)
+  }, [historySelection, variableHistoryTarget])
+  const editableRow = editingVarKey ? varsQ.data?.[editingVarKey] : undefined
+  const canKeepEditor = !!editableRow && !editableRow.binaryPreview && !editableRow.valueRedacted && variablesUpdateDecision.allowed
+  React.useEffect(() => {
+    if (editingVarKey && !canKeepEditor) closeVariableEditor()
+  }, [editingVarKey, canKeepEditor, closeVariableEditor])
   const openAuthorizedVariableEditor = React.useCallback((name: string, value: any) => {
     if (notifyDeniedAction(variablesUpdateDecision)) return
     openVariableEditor(name, value)
@@ -312,16 +343,16 @@ export default function ProcessInstanceDetailPage() {
     submitVariableEdit()
   }, [notifyDeniedAction, submitVariableEdit, variablesUpdateDecision])
   const openVariableHistory = React.useCallback((target: VariableHistoryTarget) => {
-    setVariableHistoryTarget(target)
-  }, [])
+    const { scope, variableName, variableInstanceId } = target
+    setHistorySelection({ scope, variableName, variableInstanceId, engineId: selectedEngineId })
+  }, [selectedEngineId])
   const closeVariableHistory = React.useCallback(() => {
-    setVariableHistoryTarget(null)
+    setHistorySelection(null)
   }, [])
-  const variableHistoryQ = useQuery({
-    queryKey: ['mission-control', 'variable-history', instanceId, selectedEngineId, variableHistoryTarget?.variableInstanceId],
-    queryFn: () => getProcessInstanceVariableHistory(instanceId!, variableHistoryTarget!.variableInstanceId!, selectedEngineId),
+  const variableHistoryQ = useVariableRead({
+    queryKey: ['mission-control', 'variable-history', instanceId, selectedEngineId, variableHistoryTarget?.variableInstanceId, variableHistoryTarget?.valueRedacted],
+    queryFn: (signal) => getProcessInstanceVariableHistory(instanceId!, variableHistoryTarget!.variableInstanceId!, selectedEngineId, signal),
     enabled: !!instanceId && !!selectedEngineId && !!variableHistoryTarget?.variableInstanceId,
-    retry: false,
   })
 
   // 4. Retry Logic Hook
@@ -468,7 +499,7 @@ export default function ProcessInstanceDetailPage() {
     setIncidentId(null)
     setHistoryContext(null)
     setHoveredActivityId(null)
-    setVariableHistoryTarget(null)
+    setHistorySelection(null)
     setTerminateConfirmOpen(false)
     setTerminateEngineId(null)
     setAddVariableOpen(false)
@@ -624,20 +655,16 @@ export default function ProcessInstanceDetailPage() {
   }, [selectedActivityId, selectedActivityInstanceId, histVarsQ.data, activityIdToInstances])
 
   const globalVariableHistoryTargetsByName = React.useMemo(() => {
-    const out: Record<string, VariableHistoryTarget> = {}
-    const histVars = histVarsQ.data || []
-    const hasExecutionScope = histVars.some((entry: any) => entry?.executionId !== undefined && entry?.executionId !== null)
-
-    for (const entry of histVars) {
+    const out: Record<string, VariableHistoryTarget> = Object.create(null)
+    if (!instanceId) return out
+    for (const entry of processExecutionRows(histVarsQ.data || [], instanceId)) {
       if (!entry?.name || out[entry.name]) continue
-      if (hasExecutionScope && String(entry?.executionId ?? '') !== instanceId) continue
       out[entry.name] = {
         variableInstanceId: entry.id || null,
         variableName: entry.name,
         scope: 'global',
         activityInstanceId: entry.activityInstanceId || null,
         currentType: entry.type || null,
-        currentValue: entry.value,
         valueRedacted: entry.valueRedacted === true,
       }
     }
@@ -650,7 +677,6 @@ export default function ProcessInstanceDetailPage() {
         scope: 'global',
         activityInstanceId: null,
         currentType: (meta as any)?.type ?? null,
-        currentValue: (meta as any)?.value,
         valueRedacted: (meta as any)?.valueRedacted === true,
       }
     }
@@ -1225,9 +1251,9 @@ export default function ProcessInstanceDetailPage() {
         engineRef={selectedEngineId}
         jobById={jobById}
         onCloseIncident={() => setIncidentId(null)}
-        editingVarKey={editingVarKey}
+        editingVarKey={canKeepEditor ? editingVarKey : null}
         editingVarType={editingVarType}
-        editingVarValue={editingVarValue}
+        editingVarValue={canKeepEditor ? editingVarValue : ''}
         editVarBusy={editVarBusy}
         editVarError={editVarError}
         setEditingVarType={setEditingVarType}
@@ -1237,7 +1263,7 @@ export default function ProcessInstanceDetailPage() {
         submitVariableEdit={submitAuthorizedVariableEdit}
         variableHistoryTarget={variableHistoryTarget}
         variableHistoryEntries={variableHistoryQ.data || []}
-        variableHistoryLoading={variableHistoryQ.isLoading}
+        variableHistoryLoading={variableHistoryQ.isLoading || variableHistoryQ.isFetching}
         variableHistoryError={variableHistoryError}
         closeVariableHistory={closeVariableHistory}
         addVariableOpen={addVariableOpen && addVariableEngineId === selectedEngineId}

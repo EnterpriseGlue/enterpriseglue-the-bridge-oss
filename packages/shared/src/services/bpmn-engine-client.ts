@@ -1,3 +1,4 @@
+import { MAX_VARIABLE_WIRE_BYTES, VariableStream, variableRead } from './variable-binary-stream.js'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -239,16 +240,24 @@ function isEngineMetadataHost(host: string): boolean {
     || mapped?.join('.') === '169.254.169.254'
 }
 
+const variableStreams = new WeakMap<object, VariableStream>()
+
 async function boundEngineResponseBody(
   response: Awaited<ReturnType<typeof fetch>>,
   input: { method: string; path: string; connectionMode: 'direct' | 'customer_sidecar' },
 ): Promise<Awaited<ReturnType<typeof fetch>>> {
+  const selection = variableRead.getStore()
+  const shape = selection && variableResponseShape(input.path.split('?')[0])
+  const stream = shape && selection && input.method === 'GET' && response.ok &&
+    response.headers?.get?.('content-type')?.includes('application/json')
+    ? new VariableStream(selection, MAX_ENGINE_RESPONSE_BYTES, shape === 'item' ? 1 : 2) : undefined
+  const wireLimit = stream ? MAX_VARIABLE_WIRE_BYTES : MAX_ENGINE_RESPONSE_BYTES
   const declaredResponseBytes = Number(response.headers?.get?.('content-length'))
-  if (Number.isSafeInteger(declaredResponseBytes) && declaredResponseBytes > MAX_ENGINE_RESPONSE_BYTES) {
+  if (Number.isSafeInteger(declaredResponseBytes) && declaredResponseBytes > wireLimit) {
     await response.body?.cancel().catch(() => undefined)
     throw new BpmnEngineResponseTooLargeError({
       ...input,
-      maxResponseBytes: MAX_ENGINE_RESPONSE_BYTES,
+      maxResponseBytes: wireLimit,
     })
   }
   const body = response.body
@@ -261,23 +270,36 @@ async function boundEngineResponseBody(
       const { done, value } = await reader.read()
       if (done) break
       receivedBytes += value.byteLength
-      if (receivedBytes > MAX_ENGINE_RESPONSE_BYTES) {
+      const budget = stream && selection?.budget
+      if (budget) budget.wire += value.byteLength
+      if ((budget?.wire ?? receivedBytes) > wireLimit) {
         await reader.cancel().catch(() => undefined)
         throw new BpmnEngineResponseTooLargeError({
           ...input,
-          maxResponseBytes: MAX_ENGINE_RESPONSE_BYTES,
+          maxResponseBytes: wireLimit,
         })
       }
-      chunks.push(value)
+      if (stream) stream.push(value)
+      else chunks.push(value)
     }
+  } catch (error) {
+    if (!stream || error instanceof AppError) throw error
+    await reader.cancel().catch(() => undefined)
+    if (error instanceof RangeError) throw new BpmnEngineResponseTooLargeError({ ...input, maxResponseBytes: MAX_ENGINE_RESPONSE_BYTES })
+    throw new BpmnEngineMalformedResponseError(input)
   } finally {
     reader.releaseLock()
   }
-  return new Response(Buffer.concat(chunks), {
+  let bytes: Buffer
+  try { bytes = stream ? stream.finish() : Buffer.concat(chunks) }
+  catch { throw new BpmnEngineMalformedResponseError(input) }
+  const bounded = new Response(bytes, {
     status: response.status,
     statusText: response.statusText,
     headers: Object.fromEntries(response.headers.entries()),
   })
+  if (stream) variableStreams.set(bounded, stream)
+  return bounded
 }
 
 function boundedTimeoutMs(value?: number): number {
@@ -801,6 +823,7 @@ async function camundaGetUsingConnection<T = unknown>(engineId: string, cfg: Eng
     const decoded = await decodeBpmnEngineResponse<T>(res, { method: 'GET', path, connectionMode: diagnostics.connectionMode })
     let result: unknown = decoded
     try {
+      if (variableShape) variableStreams.get(res)?.restore(decoded, variableShape)
       if (variableShape === 'map' && decoded && typeof decoded === 'object' && !Array.isArray(decoded)) {
         result = Object.fromEntries(Object.entries(decoded).map(([name, value]) => [name, decodeJsonVariable(value)])) as T
       }

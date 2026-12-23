@@ -1,4 +1,4 @@
-import { variableViewOptions } from '../../shared/api/variableView.js'
+import { bindBinaryReads, variableViewOptions } from '../../shared/api/variableView.js'
 import { ProcessInstancePageSchema, type ProcessInstancePage } from '@enterpriseglue/shared/schemas/mission-control/process.js'
 import { apiClient } from '../../../../shared/api/client'
 import { fetchList } from '../../../../shared/api/fetchList';
@@ -112,9 +112,11 @@ export async function fetchPreviewCount(body: PreviewCountRequest): Promise<Prev
 }
 
 // Instance-specific APIs
-export async function fetchInstanceVariables(instanceId: string, engineId?: string): Promise<Variables> {
+export async function fetchInstanceVariables(instanceId: string, engineId?: string, signal?: AbortSignal): Promise<Variables> {
   const params = engineId ? `?engineId=${encodeURIComponent(engineId)}` : ''
-  return apiClient.get<Variables>(`/mission-control-api/process-instances/${instanceId}/variables${params}`, undefined, variableViewOptions)
+  const url = `/mission-control-api/process-instances/${instanceId}/variables${params}`
+  const data = await apiClient.get<Variables>(url, undefined, signal ? { ...variableViewOptions, signal } : variableViewOptions)
+  return bindBinaryReads(url, data)
 }
 
 export async function listInstanceActivityHistory(instanceId: string, engineId?: string): Promise<ActivityInstance[]> {

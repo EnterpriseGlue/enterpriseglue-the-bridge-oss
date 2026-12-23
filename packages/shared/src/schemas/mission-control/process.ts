@@ -1,3 +1,4 @@
+import { BinaryPreviewSchema, JavaPreviewSchema } from './java-preview.js';
 import { z } from 'zod';
 
 // Process definition schemas (API-only, no DB persistence)
@@ -184,6 +185,8 @@ export const ProcessInstanceVariableSchema = z.object({
   name: z.string().optional(),
   type: z.string(),
   value: z.unknown(),
+  javaPreview: JavaPreviewSchema.optional(),
+  binaryPreview: BinaryPreviewSchema.optional(),
   /** True when the caller may inspect metadata but lacks value disclosure. */
   valueRedacted: z.boolean().optional(),
   valueInfo: z.unknown().optional(),

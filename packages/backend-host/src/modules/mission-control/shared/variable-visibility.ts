@@ -1,5 +1,6 @@
 import type { Request, RequestHandler, Response } from 'express';
-import { javaObjectView } from './java-object-view.js';
+import { opaqueBinary, prefersJavaFields, previewVariables } from './binary-variables.js';
+export { prefersJavaFields, variablePreviewRead } from './binary-variables.js';
 import { Errors } from '@enterpriseglue/shared/middleware/errorHandler.js';
 import { EnginePermissions, permissionService } from '@enterpriseglue/shared/services/platform-admin/permissions.js';
 import { piiRedactionService } from '@enterpriseglue/shared/services/pii/PiiRedactionService.js';
@@ -116,12 +117,19 @@ function metadataVariableHistory(input: unknown): VariableRecord {
   return result;
 }
 
-export function prefersJavaFields(req: Request): boolean {
-  return req.method === 'GET' && req.headers.prefer === 'java-object-view=fields';
+// Row restrictions take precedence even with a broad value grant.
+async function visibleVariables(req: Request, entries: unknown[], metadata: (entry: unknown) => VariableRecord) {
+  const values = entries.map(entry => (entry as VariableRecord | null)?.valueRedacted === true
+    ? metadata(entry) : entry as VariableRecord);
+  return prefersJavaFields(req) ? previewVariables(req, values) : values;
 }
 
-async function redactVisibleHistory(req: Request, entries: unknown[]) {
-  const values = prefersJavaFields(req) ? entries.map(javaObjectView()) : entries;
+async function redactVisibleHistory(req: Request, entries: unknown[], metadata = metadataHistoricVariable) {
+  const values = await visibleVariables(req, entries, metadata);
+  if (!prefersJavaFields(req) && values.some(opaqueBinary)) {
+    return piiRedactionService.redactPayload(req, values, 'history', () =>
+      values.map(entry => opaqueBinary(entry) ? metadata(entry) : entry));
+  }
   return piiRedactionService.redactPayload(req, values, 'history');
 }
 
@@ -131,11 +139,15 @@ export async function presentRuntimeVariables(
   piiScope: Extract<PiiScope, 'processDetails' | 'history'> = 'processDetails',
 ): Promise<Record<string, unknown>> {
   if (await canViewVariableValues(req)) {
-    if (prefersJavaFields(req)) {
-      const view = javaObjectView();
-      variables = Object.fromEntries(Object.entries(variables).map(([name, entry]) => [name, view(entry)]));
+    const pairs = Object.entries(variables || {});
+    const projected = await visibleVariables(req, pairs.map(([, entry]) => entry), metadataValue);
+    const values = Object.fromEntries(pairs.map(([name], index) => [name, projected[index]]));
+    if (!prefersJavaFields(req) && Object.values(values).some(opaqueBinary)) {
+      return piiRedactionService.redactPayload(req, values, piiScope, () => Object.fromEntries(
+        Object.entries(values).map(([name, entry]) => [name, opaqueBinary(entry) ? metadataValue(entry) : entry]),
+      ));
     }
-    return piiRedactionService.redactPayload(req, variables, piiScope);
+    return piiRedactionService.redactPayload(req, values, piiScope);
   }
   return Object.fromEntries(Object.entries(variables || {}).map(([name, value]) => [name, metadataValue(value)]));
 }
@@ -145,7 +157,7 @@ export async function presentVariableHistory(
   entries: unknown[],
 ): Promise<unknown[]> {
   if (await canViewVariableValues(req)) {
-    return redactVisibleHistory(req, entries);
+    return redactVisibleHistory(req, entries, metadataVariableHistory);
   }
   return (entries || []).map(metadataVariableHistory);
 }
@@ -188,7 +200,27 @@ function valueVisibleForHistoricEntry(entry: unknown, access: VariableCollection
 export async function presentHistoricVariables(
   req: Request,
   entries: unknown[],
+  processInstanceId: unknown = req.query?.processInstanceId,
 ): Promise<unknown[]> {
+  // Execution details resolve a process from the path. Collection reads
+  // can also target a single process. Require matching engine evidence.
+  if (processInstanceId !== undefined) {
+    if (typeof processInstanceId !== 'string' || !processInstanceId) return [];
+    entries = (entries || []).filter(entry =>
+      (entry as VariableRecord | null)?.processInstanceId === processInstanceId);
+  }
+  // The PII policy can map distinct execution IDs to the same text.
+  // Compute membership only for this verified process, before redaction.
+  // Neither an adapter flag nor a comparison of masked IDs proves scope.
+  const scopedView = prefersJavaFields(req) && typeof processInstanceId === 'string';
+  entries = (entries || []).map(entry => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
+    const { isProcessExecution: _untrusted, ...row } = entry as VariableRecord;
+    if (scopedView && typeof row.executionId === 'string') {
+      row.isProcessExecution = row.executionId === processInstanceId;
+    }
+    return row;
+  });
   // Referenced routes already resolve one precise runtime resource. Preserve
   // that exact grant even when a historic adapter omits process-definition
   // lineage on an individual row.
@@ -198,8 +230,10 @@ export async function presentHistoricVariables(
   const access = await collectionValueAccess(req);
   const allowedEntries = (entries || []).filter((entry) => valueVisibleForHistoricEntry(entry, access));
   const redactedAllowedEntries = await redactVisibleHistory(req, allowedEntries) as unknown[];
-  const redactedById = new Map(redactedAllowedEntries.map((entry: any) => [entry?.id, entry]));
-  return (entries || []).map((entry: any) => valueVisibleForHistoricEntry(entry, access)
-    ? redactedById.get(entry?.id) || metadataHistoricVariable(entry)
+  // Historic adapters can omit or repeat IDs. Match the filtered sequence
+  // by position so even those rows receive only their own authorized data.
+  let index = 0;
+  return (entries || []).map((entry) => valueVisibleForHistoricEntry(entry, access)
+    ? redactedAllowedEntries[index++] ?? metadataHistoricVariable(entry)
     : metadataHistoricVariable(entry));
 }

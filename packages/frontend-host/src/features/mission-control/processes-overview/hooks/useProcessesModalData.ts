@@ -1,3 +1,4 @@
+import { useVariableRead } from '../../shared/api/useVariableRead.js'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import {
@@ -29,9 +30,9 @@ export function useProcessesModalData({
   externalTasksEnabled = true,
 }: UseProcessesModalDataProps) {
   // Fetch variables for instance details modal
-  const varsQ = useQuery({
+  const varsQ = useVariableRead({
     queryKey: ['mission-control', 'vars', detailsModalInstanceId, engineId],
-    queryFn: () => fetchInstanceVariables(detailsModalInstanceId!, engineId),
+    queryFn: (signal) => fetchInstanceVariables(detailsModalInstanceId!, engineId, signal),
     enabled: variablesEnabled && !!detailsModalInstanceId && detailsModalOpen && !!engineId,
   })
 

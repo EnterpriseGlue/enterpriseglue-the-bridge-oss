@@ -31,6 +31,28 @@ vi.mock('@carbon/react', () => ({
 }));
 
 describe('TableComponents', () => {
+  it('guards global and local actions per row and honors enclosing restrictions', () => {
+    const visible = { id: 'v', name: 'visible', type: 'Json', value: { allowed: true } };
+    const restricted = { id: 'r', name: 'hidden', type: 'Json', value: { secret: true }, valueRedacted: true };
+    const { rerender } = render(<GlobalVariablesTable status="ACTIVE" data={{ visible, hidden: restricted }} openVariableEditor={vi.fn()} />);
+    const verify = () => {
+      expect(screen.getByRole('button', { name: 'View JSON visible' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'View JSON hidden' })).toBeNull();
+      expect(screen.getByText('Restricted')).toBeVisible();
+      const actions = screen.getAllByRole('button', { name: 'Copy value' });
+      expect(actions[0]).toBeEnabled();
+      expect(actions[1]).toBeDisabled();
+    };
+    verify();
+    expect(screen.getAllByRole('button', { name: 'Edit' })[1]).toBeDisabled();
+    // Reused adapter IDs must never select the other row's raw value.
+    rerender(<LocalVariablesTable data={[visible, { ...restricted, id: visible.id }]} />);
+    verify();
+    rerender(<LocalVariablesTable data={[visible, restricted]} redactValues />);
+    expect(screen.queryByRole('button', { name: /View JSON/ })).toBeNull();
+    expect(screen.getAllByText('Restricted')).toHaveLength(2);
+  });
+
   it('shows Java fields read-only alongside editable native JSON', () => {
     const openVariableEditor = vi.fn();
     const openVariableHistory = vi.fn();
@@ -40,8 +62,8 @@ describe('TableComponents', () => {
         statuses: { type: 'Object', value: ['ISSUED', 'LAPSED'], valueInfo: { serializationDataFormat: 'application/x-java-serialized-object' } },
         details,
       }} />);
-    expect(screen.getByText('["ISSUED","LAPSED"]')).toBeInTheDocument();
-    expect(screen.getByText('{"approved":true}')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View object statuses' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'View JSON details' })).toBeVisible();
     const [previewEdit, jsonEdit] = screen.getAllByRole('button', { name: 'Edit' });
     expect(previewEdit).toBeDisabled();
     fireEvent.click(previewEdit);
@@ -49,6 +71,21 @@ describe('TableComponents', () => {
     expect(openVariableEditor).toHaveBeenCalledExactlyOnceWith('details', details);
     fireEvent.click(screen.getAllByRole('button', { name: 'History' })[0]);
     expect(openVariableHistory).toHaveBeenCalledWith(expect.objectContaining({ currentValue: ['ISSUED', 'LAPSED'] }));
+  });
+
+  it('disables copying incomplete objects in global and local menus', () => {
+    const partial = { name: 'attachment', type: 'Object', value: { keep: true, skipped: null },
+      javaPreview: { status: 'available' as const, fields: [],
+        omitted: [{ path: ['skipped'], reason: 'custom' as const }] } };
+    render(<>
+      <GlobalVariablesTable status="ACTIVE" data={{ attachment: partial }} openVariableEditor={vi.fn()} />
+      <LocalVariablesTable data={[partial]} />
+    </>);
+    expect(screen.getAllByRole('button', { name: 'View partial object attachment' })).toHaveLength(2);
+    const copy = screen.getAllByRole('button', { name: 'Copy value' });
+    expect(copy).toHaveLength(2);
+    for (const button of copy) expect(button).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
   });
 
   it('renders empty state for local variables', () => {

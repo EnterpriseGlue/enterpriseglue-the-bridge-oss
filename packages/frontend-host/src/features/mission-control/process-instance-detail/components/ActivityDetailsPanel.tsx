@@ -1,3 +1,4 @@
+import { variableReadMessage } from '../../shared/api/useVariableRead.js'
 import React from 'react'
 import { Button, InlineNotification, Tile, Tabs, TabList, Tab, TabPanels, TabPanel } from '@carbon/react'
 import {
@@ -14,7 +15,7 @@ import type { UiAuthzDecision } from '@enterpriseglue/shared/authz/permission-ac
 export interface ActivityDetailsPanelProps {
   rightTab: 'variables' | 'io'
   setRightTab: (tab: 'variables' | 'io') => void
-  varsQ: { isLoading: boolean; data?: Record<string, { value: any; type: string }> }
+  varsQ: { isLoading: boolean; error?: unknown; historyError?: unknown; data?: Record<string, { value: any; type: string }> }
   selectedActivityId: string | null
   selectedActivityInstanceId: string | null
   selectedActivityName: string
@@ -111,6 +112,11 @@ export function ActivityDetailsPanel({
         <div style={{ flex: 1, overflow: 'auto', minHeight: 0 }}>
           <TabPanels>
             <TabPanel>
+              {(varsQ.error || varsQ.historyError) ? (
+                <InlineNotification lowContrast kind="warning"
+                  title={varsQ.error ? 'Variables unavailable' : 'Variable history unavailable'}
+                  subtitle={variableReadMessage(varsQ.error || varsQ.historyError)} />
+              ) : null}
               {varsQ.isLoading ? <p>Loading...</p> : null}
               {!selectedActivityId && (
                 <div style={{ marginBottom: 'var(--spacing-2)', fontSize: 'var(--text-12)', color: 'var(--color-text-tertiary)' }}>
@@ -154,7 +160,7 @@ export function ActivityDetailsPanel({
                         </div>
                       ) : (
                         <div style={{ fontSize: 'var(--text-12)', color: 'var(--color-text-tertiary)', fontStyle: 'italic' }}>
-                          {historicVariablesReadDeniedReason
+                          {historicVariablesReadDeniedReason || varsQ.historyError
                             ? 'Local variable values are unavailable.'
                             : selectedActivityInstanceId
                             ? 'The selected execution has no local variables.'
@@ -186,7 +192,7 @@ export function ActivityDetailsPanel({
                         </div>
                       ) : (
                         <div style={{ fontSize: 'var(--text-12)', color: 'var(--color-text-tertiary)', fontStyle: 'italic' }}>
-                          {variablesReadDeniedReason ? 'Global variable values are unavailable.' : 'No global variables are present.'}
+                          {variablesReadDeniedReason || varsQ.error ? 'Global variable values are unavailable.' : 'No global variables are present.'}
                         </div>
                       )}
                       {(status === 'ACTIVE' || status === 'SUSPENDED') && (
@@ -194,7 +200,7 @@ export function ActivityDetailsPanel({
                           <Button
                             size="sm"
                             kind="ghost"
-                            disabled={!!variablesUpdateDeniedReason}
+                            disabled={!!variablesUpdateDeniedReason || !!varsQ.error}
                             title={variablesUpdateDeniedReason || undefined}
                             onClick={() => (onAddVariable ? onAddVariable() : showAlert('This feature is coming soon.', 'info'))}
                           >
@@ -203,7 +209,7 @@ export function ActivityDetailsPanel({
                           <Button
                             size="sm"
                             kind="ghost"
-                            disabled={!!variablesUpdateDeniedReason}
+                            disabled={!!variablesUpdateDeniedReason || !!varsQ.error}
                             title={variablesUpdateDeniedReason || undefined}
                             onClick={() => (onBulkUploadVariables ? onBulkUploadVariables() : showAlert('This feature is coming soon.', 'info'))}
                           >
@@ -300,7 +306,7 @@ export function ActivityDetailsPanel({
                       </div>
                     ) : (
                       <div style={{ fontSize: 'var(--text-12)', color: 'var(--color-text-tertiary)', fontStyle: 'italic' }}>
-                        {variablesReadDeniedReason ? 'Global variable values are unavailable.' : 'No global variables are present.'}
+                        {variablesReadDeniedReason || varsQ.error ? 'Global variable values are unavailable.' : 'No global variables are present.'}
                       </div>
                     )}
                     {(status === 'ACTIVE' || status === 'SUSPENDED') && (
@@ -308,7 +314,7 @@ export function ActivityDetailsPanel({
                         <Button
                           size="sm"
                           kind="ghost"
-                          disabled={!!variablesUpdateDeniedReason}
+                          disabled={!!variablesUpdateDeniedReason || !!varsQ.error}
                           title={variablesUpdateDeniedReason || undefined}
                           onClick={() => (onAddVariable ? onAddVariable() : showAlert('This feature is coming soon.', 'info'))}
                         >
@@ -317,7 +323,7 @@ export function ActivityDetailsPanel({
                         <Button
                           size="sm"
                           kind="ghost"
-                          disabled={!!variablesUpdateDeniedReason}
+                          disabled={!!variablesUpdateDeniedReason || !!varsQ.error}
                           title={variablesUpdateDeniedReason || undefined}
                           onClick={() => (onBulkUploadVariables ? onBulkUploadVariables() : showAlert('This feature is coming soon.', 'info'))}
                         >

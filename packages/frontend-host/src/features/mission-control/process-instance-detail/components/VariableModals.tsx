@@ -1,3 +1,5 @@
+import { VariableValue } from './ObjectViewer'
+import viewerStyles from '../styles/ObjectViewer.module.css'
 import React from 'react'
 import { DataTable, InlineNotification, Modal, Select, SelectItem, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow, Tag, TextArea, TextInput } from '@carbon/react'
 import type { VariableHistoryEntry, VariableHistoryTarget } from './types'
@@ -133,9 +135,10 @@ export function VariableHistoryModal({
   if (!target) return null
 
   const readDeniedReason = readDecision && !readDecision.allowed ? readDecision.reason || 'Action unavailable' : null
-  const valuesRedacted = !!readDeniedReason
-    || target.valueRedacted === true
-    || (entries || []).some((entry) => entry.valueRedacted === true)
+  const valuesRedacted = !!readDeniedReason || target.valueRedacted === true
+  const restrictedHistory = entries.some(entry => entry.valueRedacted === true)
+  const showCurrent = !valuesRedacted && !error && !isLoading &&
+    (!restrictedHistory || entries.some(entry => !entry.valueRedacted))
 
   const headers = [
     { key: 'time', header: 'Time' },
@@ -146,9 +149,9 @@ export function VariableHistoryModal({
   ]
 
   const rows = (entries || []).map((entry, index) => ({
-    id: entry.id || `${entry.variableInstanceId}-${index}`,
+    id: String(index),
     time: formatTimestamp(entry.time),
-    value: valuesRedacted ? 'Restricted' : stringifyValue(entry.value),
+    value: '',
     type: entry.type || '—',
     activityInstanceId: entry.activityInstanceId || '—',
     revision: entry.revision ?? '—',
@@ -157,6 +160,9 @@ export function VariableHistoryModal({
   return (
     <Modal
       open={!!target}
+      // The nested viewer is portalled to the body. Treat clicks and focus
+      // inside it as part of this history dialog, including its Details tab.
+      selectorsFloatingMenus={[`.${viewerStyles.viewer}`]}
       modalHeading={`Variable history: ${target.variableName}`}
       passiveModal
       size="lg"
@@ -170,10 +176,15 @@ export function VariableHistoryModal({
         </div>
 
         <div style={{ fontSize: 'var(--text-12)', color: 'var(--color-text-secondary)' }}>
-          Current value: {valuesRedacted ? 'Restricted' : stringifyValue(target.currentValue)}
+          Current value: {showCurrent ? (
+            <VariableValue variable={{ type: target.currentType, value: target.currentValue,
+              valueInfo: target.valueInfo, javaPreview: target.javaPreview, binaryPreview: target.binaryPreview }}
+              name={target.variableName} scope={target.scope === 'global' ? 'Global' : 'Local'}
+              fallback={stringifyValue(target.currentValue)} />
+          ) : isLoading ? 'Loading…' : error ? 'Unavailable' : 'Restricted'}
         </div>
 
-        {valuesRedacted ? (
+        {valuesRedacted || restrictedHistory ? (
           <InlineNotification
             lowContrast
             kind="warning"
@@ -218,12 +229,18 @@ export function VariableHistoryModal({
                     </TableHead>
                     <TableBody>
                       {dataRows.map((row: any) => {
+                        const entry = entries[Number(row.id)]
+                        if (!entry) return null
+                        const restricted = valuesRedacted || entry.valueRedacted
                         const rowProps = getRowProps({ row })
                         const { key, ...otherRowProps } = rowProps
                         return (
                           <TableRow key={key} {...otherRowProps}>
                             {row.cells.map((cell: any) => (
-                              <TableCell key={cell.id}>{cell.value}</TableCell>
+                              <TableCell key={cell.id}>{cell.info.header === 'value'
+                                ? restricted ? 'Restricted' : <VariableValue variable={entry} name={entry.variableName}
+                                  scope="History" fallback={stringifyValue(entry.value)} />
+                                : cell.value}</TableCell>
                             ))}
                           </TableRow>
                         )

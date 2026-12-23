@@ -237,7 +237,7 @@ export function ActivityDetailPanel({
             applyModifications={applyModifications}
             setDiscardConfirmOpen={setDiscardConfirmOpen}
             applyBusy={applyBusy}
-            instanceVariables={(variablesReadDecision?.allowed ?? true) && varsQ?.data ? Object.entries(varsQ.data).map(([name, meta]: [string, any]) => ({ name, type: meta?.type ?? 'String', value: meta?.value })) : null}
+            instanceVariables={(variablesReadDecision?.allowed ?? true) && varsQ?.data ? Object.entries(varsQ.data).filter(([, meta]: [string, any]) => !meta?.valueRedacted).map(([name, meta]: [string, any]) => ({ name, type: meta?.type ?? 'String', value: meta?.value })) : null}
             onExitModificationMode={onExitModificationMode}
           />
         </div>

@@ -1,3 +1,27 @@
+import { documentDetails } from './fixtures/java-document.mjs'
+import previewCases from './fixtures/java-preview-cases.json' with { type: 'json' }
+
+const reviewDetails = { ...documentDetails, value: previewCases['17'].partialReview }
+// Increase a synthetic JDK string field without requiring a JVM in UI CI.
+// Its encoded payload is over the inline limit and its key is sensitive.
+function deferredReview() {
+  const data = Buffer.from(reviewDetails.value, 'base64')
+  const original = 'test-token-813'
+  const offset = data.indexOf(original)
+  if (offset < 3 || data[offset - 3] !== 0x74) throw new Error('Review fixture changed')
+  const field = Buffer.from('synthetic-only-'.repeat(2200))
+  data.writeUInt16BE(field.length, offset - 2)
+  return { ...reviewDetails, value: Buffer.concat([data.subarray(0, offset), field, data.subarray(offset + original.length)]).toString('base64') }
+}
+const largeReview = deferredReview()
+const binarySamples = {
+  largeReview,
+  samplePdf: { type: 'File', value: Buffer.from('%PDF-1.7 synthetic').toString('base64'), valueInfo: { mimeType: 'application/pdf', filename: 'private-file.pdf' } },
+  sampleImage: { type: 'Bytes', value: 'iVBORw0KGgoAAAANSUhEUg==' },
+  invalidBytes: { type: 'Bytes', value: 'not encoded!' },
+  restrictedBytes: { type: 'Bytes', valueRedacted: true, value: 'iVBORw0KGgoAAAANSUhEUg==' },
+}
+
 const primaryInstanceId = 'a1b2c3d4-e5f6-7890-abcd-ef1234567890'
 const sequentialInstanceId = '11111111-2222-4333-8444-555555555555'
 const parallelInstanceId = '66666666-7777-4888-8999-000000000000'
@@ -266,7 +290,7 @@ const activityTrees = new Map([
 const activityHistory = new Map([
   [primaryInstanceId, [
     {
-      id: 'history-start-event',
+      id: 'ActivityInstance_start_primary',
       activityInstanceId: 'ActivityInstance_start_primary',
       activityId: 'StartEvent_1',
       activityName: 'Start',
@@ -543,6 +567,16 @@ const activityHistory = new Map([
 const processInstanceVariables = new Map([
   [primaryInstanceId, {
     customerId: { type: 'String', value: 'ACME-42' },
+    documentDetails,
+    reviewDetails,
+    ...binarySamples,
+    protectedRecord: { ...documentDetails, valueRedacted: true },
+    brokenRecord: { ...documentDetails, value: 'invalid' },
+    jsonRecord: {
+      type: 'Object',
+      valueInfo: { serializationDataFormat: 'application/json' },
+      value: JSON.stringify({ nested: [{ ready: true, token: 'fixture-only' }] }),
+    },
     amount: { type: 'Double', value: 1200 },
   }],
   [sequentialInstanceId, {
@@ -564,6 +598,37 @@ const processInstanceVariables = new Map([
 
 const historicVariables = new Map([
   [primaryInstanceId, [
+    {
+      id: 'variable-local-intake',
+      name: 'intakeDocument',
+      ...documentDetails,
+      processInstanceId: primaryInstanceId,
+      executionId: 'Execution_intake',
+      activityInstanceId: 'ActivityInstance_start_primary',
+      createTime: '2026-03-09T10:00:00.000Z',
+    },
+    {
+      id: 'variable-large-review', name: 'largeReview', ...largeReview, processInstanceId: primaryInstanceId,
+      executionId: primaryInstanceId, activityInstanceId: 'ActivityInstance_review', createTime: '2026-03-09T10:00:02.000Z',
+    },
+    {
+      id: 'variable-review-details',
+      name: 'reviewDetails',
+      ...reviewDetails,
+      processInstanceId: primaryInstanceId,
+      executionId: primaryInstanceId,
+      activityInstanceId: 'ActivityInstance_review',
+      createTime: '2026-03-09T10:00:02.000Z',
+    },
+    {
+      id: 'variable-document-details',
+      name: 'documentDetails',
+      ...documentDetails,
+      processInstanceId: primaryInstanceId,
+      executionId: primaryInstanceId,
+      activityInstanceId: 'ActivityInstance_review',
+      createTime: '2026-03-09T10:00:02.000Z',
+    },
     {
       id: 'variable-customer-id',
       name: 'customerId',
@@ -694,9 +759,41 @@ const historicVariables = new Map([
 ])
 
 const variableHistory = new Map([
+  ['variable-large-review', [{
+    ...largeReview, id: 'history-large-review', processInstanceId: primaryInstanceId, variableInstanceId: 'variable-large-review',
+    variableName: 'largeReview', variableType: 'Object', type: 'variableUpdate', time: '2026-03-09T10:00:02.000Z',
+    executionId: primaryInstanceId, revision: 1,
+  }]],
+  ['variable-review-details', [{
+    ...reviewDetails,
+    id: 'history-review-details',
+    processInstanceId: primaryInstanceId,
+    variableInstanceId: 'variable-review-details',
+    variableName: 'reviewDetails',
+    variableType: 'Object',
+    type: 'variableUpdate',
+    time: '2026-03-09T10:00:02.000Z',
+    executionId: primaryInstanceId,
+    revision: 1,
+  }]],
+  ['variable-document-details', [
+    {
+      ...documentDetails,
+      id: 'history-document-details',
+      processInstanceId: primaryInstanceId,
+      variableInstanceId: 'variable-document-details',
+      variableName: 'documentDetails',
+      variableType: 'Object',
+      type: 'variableUpdate',
+      time: '2026-03-09T10:00:02.000Z',
+      executionId: primaryInstanceId,
+      revision: 1,
+    },
+  ]],
   ['variable-customer-id', [
     {
       id: 'variable-history-customer-id',
+      processInstanceId: primaryInstanceId,
       variableInstanceId: 'variable-customer-id',
       variableName: 'customerId',
       value: 'ACME-42',

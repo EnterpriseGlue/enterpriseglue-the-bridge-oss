@@ -92,8 +92,8 @@ describe('useProcessesModalData engine cache boundary', () => {
     rerender({ engineId: 'engine-2' })
     await waitFor(() => expect((result.current.varsQ.data as any)?.source?.value).toBe('engine-2'))
 
-    expect(fetchInstanceVariables).toHaveBeenNthCalledWith(1, 'pi-1', 'engine-1')
-    expect(fetchInstanceVariables).toHaveBeenNthCalledWith(2, 'pi-1', 'engine-2')
+    expect(fetchInstanceVariables).toHaveBeenNthCalledWith(1, 'pi-1', 'engine-1', expect.any(AbortSignal))
+    expect(fetchInstanceVariables).toHaveBeenNthCalledWith(2, 'pi-1', 'engine-2', expect.any(AbortSignal))
     expect(listInstanceActivityHistory).toHaveBeenCalledWith('pi-1', 'engine-2')
     expect(listInstanceJobs).toHaveBeenCalledWith('pi-1', 'engine-2')
     expect(listInstanceExternalTasks).toHaveBeenCalledWith('pi-1', 'engine-2')

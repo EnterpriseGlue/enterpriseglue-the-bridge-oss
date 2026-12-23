@@ -54,6 +54,31 @@ describe('PiiRedactionService', () => {
     expect(platformSettingsService.getWithSecrets).toHaveBeenCalledTimes(1);
   });
 
+  it('only withholds malformed JSON-backed objects when their scope requires inspection', async () => {
+    (platformSettingsService.getWithSecrets as unknown as Mock).mockResolvedValue(
+      defaultSettings({ piiRegexEnabled: true, piiScopes: ['history'] })
+    );
+    const malformed = {
+      type: 'Object', valueInfo: { serializationDataFormat: 'application/json' },
+      value: '{"token":"fixture-only"', valueRedacted: false,
+    };
+    const req = {} as any;
+    expect(await piiRedactionService.redactPayload(req, malformed, 'history'))
+      .toEqual({ type: 'Object', value: null, valueRedacted: true });
+    expect(await piiRedactionService.redactPayload(req, malformed, 'processDetails')).toBe(malformed);
+  });
+
+  it('preserves the original JSON text when no redactions apply', async () => {
+    (platformSettingsService.getWithSecrets as unknown as Mock).mockResolvedValue(
+      defaultSettings({ piiRegexEnabled: true })
+    );
+    const entry = {
+      type: 'Object', valueInfo: { serializationDataFormat: 'application/json' },
+      value: '{ "count": 9007199254740993, "labels": ["first"] }',
+    };
+    expect(await piiRedactionService.redactPayload({} as any, entry, 'processDetails')).toEqual(entry);
+  });
+
   it('redacts payload when regex is enabled for requested scope', async () => {
     (platformSettingsService.getWithSecrets as unknown as Mock).mockResolvedValue(
       defaultSettings({ piiRegexEnabled: true, piiScopes: ['logs'] })

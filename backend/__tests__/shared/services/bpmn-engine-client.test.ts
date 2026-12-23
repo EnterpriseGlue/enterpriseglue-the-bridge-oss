@@ -1,3 +1,4 @@
+import { BinaryPart, VariableStream, MAX_VARIABLE_WIRE_BYTES, variableRead } from '@enterpriseglue/shared/services/variable-binary-stream.js';
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { Engine } from '@enterpriseglue/shared/db/entities/Engine.js';
@@ -421,6 +422,71 @@ describe('bpmn-engine-client', () => {
     }));
     expect(JSON.stringify((logAudit as unknown as Mock).mock.calls)).not.toContain('sidecar.example.test');
     expect(JSON.stringify((logAudit as unknown as Mock).mock.calls)).not.toContain('customer-downstream-token');
+  });
+
+  it('streams a multi-MiB attachment without losing neighboring variables or changing other response limits', async () => {
+    const payload = {
+      left: { type: 'String', value: 'ready 😄' },
+      upload: { type: 'File', value: 'JVBERi0A' + 'A'.repeat(6 * 1024 * 1024) },
+      right: { type: 'Json', value: '{"valid":true}' },
+    };
+    const identify = () => 'a'.repeat(64);
+    const get = () => camundaGet<any>('engine-1', '/process-instance/pi/variables');
+    (fetch as unknown as Mock).mockResolvedValueOnce(Response.json(payload));
+    const data = await variableRead.run({ identify }, get);
+    expect(data.left.value).toBe('ready 😄');
+    expect(data.right.value).toEqual({ valid: true });
+    expect(data.upload.value).toBeInstanceOf(BinaryPart);
+    expect(data.upload.value).toMatchObject({ size: 4718598, selected: undefined });
+    expect(JSON.stringify(data)).not.toContain('JVBER');
+    for (const [path, max] of [
+      ['/version', MAX_ENGINE_RESPONSE_BYTES],
+      ['/process-instance/pi/variables', MAX_VARIABLE_WIRE_BYTES],
+    ] as const) {
+      (fetch as unknown as Mock).mockResolvedValueOnce(new Response('{}', {
+        headers: { 'Content-Length': String(max + 1), 'Content-Type': 'application/json' },
+      }));
+      await expect(variableRead.run({ identify }, () => camundaGet('engine-1', path)))
+        .rejects.toMatchObject({ code: 'ENGINE_RESPONSE_TOO_LARGE', details: { maxResponseBytes: max } });
+    }
+    (fetch as unknown as Mock).mockResolvedValueOnce(Response.json(payload));
+    await expect(get()).rejects.toMatchObject({ code: 'ENGINE_RESPONSE_TOO_LARGE' });
+  });
+
+  it('binds a selection to the current bytes across split quotes, UTF-8 and Base64 padding', () => {
+    const encoded = Buffer.alloc(34001, 42).toString('base64');
+    const before = { type: 'String', value: 'quoted "value", slash \\, and 😄' };
+    const nested = { type: 'Json', value: { value: encoded } };
+    const read = (width: number, ref?: string, value = encoded) => {
+      const buf = Buffer.from(JSON.stringify([before, { type: 'Object', value },
+        { type: 'String', value: 'data:image/png;base64,' + encoded },
+        { type: 'Bytes', value: encoded.slice(0, -2) + '!?' }, nested]));
+      const stream = new VariableStream({ identify: digest => digest, ref }, encoded.length + 1024);
+      for (let i = 0; i < buf.length; i += width) stream.push(buf.subarray(i, i + width));
+      const rows = JSON.parse(stream.finish().toString());
+      stream.restore(rows, 'list');
+      expect(rows[0]).toEqual(before);
+      expect(rows[2].value).toMatchObject({ size: 34001, selected: undefined });
+      expect(rows[3].value.size).toBeNull();
+      expect(rows[4]).toEqual(nested);
+      return rows[1].value as BinaryPart;
+    };
+    const summary = read(3);
+    expect(summary.size).toBe(34001);
+    expect(summary.selected).toBeUndefined();
+    expect(read(8191, summary.ref).selected === encoded).toBe(true);
+    expect(read(70000, summary.ref, 'A' + encoded.slice(1)).selected).toBeUndefined();
+  });
+
+  it('bounds retained JSON across scoped history responses and rejects unverified placeholders', () => {
+    const selection = { identify: () => 'ref', budget: { retained: 0, wire: 0 } };
+    const a = new VariableStream(selection, 128);
+    a.push(Buffer.from(JSON.stringify([{ value: 'x'.repeat(84) }])));
+    a.finish();
+    expect(() => new VariableStream(selection, 128).push(Buffer.from(' '.repeat(64)))).toThrow(RangeError);
+    const b = new VariableStream({ identify: () => 'ref' }, 1024, 1);
+    b.push(Buffer.from(JSON.stringify({ value: 'A'.repeat(40000), type: 'Long' })));
+    expect(() => b.restore(JSON.parse(b.finish().toString()), 'item')).toThrow(SyntaxError);
   });
 
   it('rejects oversized declared engine responses before callers can read them', async () => {

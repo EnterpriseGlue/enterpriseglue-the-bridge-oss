@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+  xmlns:operaton="http://operaton.org/schema/1.0/bpmn"
+  id="Definitions_VariableViewer"
+  targetNamespace="https://enterpriseglue.test/variable-viewer">
+  <bpmn:process id="egvariableviewer" name="Variable inspection fixture" isExecutable="true" operaton:historyTimeToLive="180">
+    <bpmn:startEvent id="StartEvent_1" />
+    <bpmn:manualTask id="PrepareStatuses" name="Prepare statuses">
+      <bpmn:extensionElements>
+        <operaton:inputOutput>
+          <operaton:outputParameter name="statuses">
+            <operaton:list><operaton:value>ISSUED</operaton:value><operaton:value>LAPSED</operaton:value></operaton:list>
+          </operaton:outputParameter>
+          <operaton:outputParameter name="reviewQueue">
+            <operaton:list><operaton:value>READY</operaton:value><operaton:value>__LARGE_REVIEW_TEXT__</operaton:value></operaton:list>
+          </operaton:outputParameter>
+        </operaton:inputOutput>
+      </bpmn:extensionElements>
+    </bpmn:manualTask>
+    <bpmn:userTask id="Review" name="Review variables" />
+    <bpmn:endEvent id="EndEvent_1" />
+    <bpmn:sequenceFlow id="Flow_1" sourceRef="StartEvent_1" targetRef="PrepareStatuses" />
+    <bpmn:sequenceFlow id="Flow_2" sourceRef="PrepareStatuses" targetRef="Review" />
+    <bpmn:sequenceFlow id="Flow_3" sourceRef="Review" targetRef="EndEvent_1" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_VariableViewer">
+    <bpmndi:BPMNPlane id="BPMNPlane_VariableViewer" bpmnElement="egvariableviewer">
+      <bpmndi:BPMNShape id="StartEvent_1_di" bpmnElement="StartEvent_1">
+        <dc:Bounds x="160" y="102" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="PrepareStatuses_di" bpmnElement="PrepareStatuses">
+        <dc:Bounds x="250" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Review_di" bpmnElement="Review">
+        <dc:Bounds x="404" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_1_di" bpmnElement="EndEvent_1">
+        <dc:Bounds x="558" y="102" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_1_di" bpmnElement="Flow_1">
+        <di:waypoint x="196" y="120" />
+        <di:waypoint x="250" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_2_di" bpmnElement="Flow_2">
+        <di:waypoint x="350" y="120" />
+        <di:waypoint x="404" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_3_di" bpmnElement="Flow_3">
+        <di:waypoint x="504" y="120" />
+        <di:waypoint x="558" y="120" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

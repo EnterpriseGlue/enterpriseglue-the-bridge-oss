@@ -825,38 +825,39 @@ export async function getProcessInstanceVariableHistory(engineId: string, proces
     variableUpdates: true,
   })
 
-  const rows = Array.isArray(details)
-    ? details
-        .map((entry: any) => ({
-          id: String(entry?.id || `${variableInstanceId}-${entry?.time || ''}-${entry?.revision || ''}`),
-          variableInstanceId: String(entry?.variableInstanceId || variableInstanceId),
-          variableName: String(entry?.variableName || ''),
-          value: entry?.value,
-          ...(entry?.valueRedacted === true ? { valueRedacted: true } : {}),
-          valueInfo: entry?.valueInfo,
-          type: entry?.variableType || entry?.type || null,
-          time: entry?.time || null,
-          activityInstanceId: entry?.activityInstanceId || null,
-          executionId: entry?.executionId || null,
-          taskId: entry?.taskId || null,
-          revision: typeof entry?.revision === 'number' ? entry.revision : null,
-          serializerName: entry?.serializerName || null,
-        }))
-        .sort((a: any, b: any) => {
-          const aTime = a.time ? new Date(a.time).getTime() : 0
-          const bTime = b.time ? new Date(b.time).getTime() : 0
-          if (bTime !== aTime) return bTime - aTime
-          return (b.revision || 0) - (a.revision || 0)
-        })
-    : []
-
-  if (rows.length > 0) {
-    return rows
+  // The route authorized this process, not arbitrary history records.
+  // Validate both identifiers before projection removes ownership metadata.
+  // Never substitute request IDs for missing evidence from the adapter.
+  if (Array.isArray(details) && details.length > 0) {
+    return details
+      .filter((entry: any) => entry?.processInstanceId === processInstanceId
+        && entry.variableInstanceId === variableInstanceId)
+      .map((entry: any) => ({
+        id: String(entry?.id || `${variableInstanceId}-${entry?.time || ''}-${entry?.revision || ''}`),
+        variableInstanceId: entry.variableInstanceId,
+        variableName: String(entry?.variableName || ''),
+        value: entry?.value,
+        ...(entry?.valueRedacted === true ? { valueRedacted: true } : {}),
+        valueInfo: entry?.valueInfo,
+        type: entry?.variableType || entry?.type || null,
+        time: entry?.time || null,
+        activityInstanceId: entry?.activityInstanceId || null,
+        executionId: entry?.executionId || null,
+        taskId: entry?.taskId || null,
+        revision: typeof entry?.revision === 'number' ? entry.revision : null,
+        serializerName: entry?.serializerName || null,
+      }))
+      .sort((a: any, b: any) => {
+        const aTime = a.time ? new Date(a.time).getTime() : 0
+        const bTime = b.time ? new Date(b.time).getTime() : 0
+        if (bTime !== aTime) return bTime - aTime
+        return (b.revision || 0) - (a.revision || 0)
+      })
   }
 
   const snapshot = await camundaGet<any>(engineId, `/history/variable-instance/${encodeURIComponent(variableInstanceId)}`)
 
-  if (!snapshot?.id) {
+  if (snapshot?.id !== variableInstanceId || snapshot.processInstanceId !== processInstanceId) {
     return []
   }
 

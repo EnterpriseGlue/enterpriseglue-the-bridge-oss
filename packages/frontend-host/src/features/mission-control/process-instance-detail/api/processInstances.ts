@@ -1,4 +1,4 @@
-import { variableViewOptions } from '../../shared/api/variableView.js'
+import { bindBinaryReads, variableViewOptions } from '../../shared/api/variableView.js'
 import { validateNumericVariableValue } from '../components/variableValues.js'
 import { apiClient } from '../../../../shared/api/client.js'
 import { fetchList } from '../../../../shared/api/fetchList.js';
@@ -34,8 +34,10 @@ export async function getProcessInstance(instanceId: string, engineId?: string):
   return apiClient.get<ProcessInstanceDetail>(withEngineId(`/mission-control-api/process-instances/${instanceId}?includeActionDecisions=true`, engineId), undefined, { credentials: 'include' })
 }
 
-export async function getProcessInstanceVariables(instanceId: string, engineId?: string): Promise<Variables> {
-  return apiClient.get<Variables>(withEngineId(`/mission-control-api/process-instances/${instanceId}/variables`, engineId), undefined, variableViewOptions)
+export async function getProcessInstanceVariables(instanceId: string, engineId?: string, signal?: AbortSignal): Promise<Variables> {
+  const url = withEngineId(`/mission-control-api/process-instances/${instanceId}/variables`, engineId)
+  const data = await apiClient.get<Variables>(url, undefined, signal ? { ...variableViewOptions, signal } : variableViewOptions)
+  return bindBinaryReads(url, data)
 }
 
 export async function modifyProcessInstanceVariables(instanceId: string, body: ProcessInstanceVariablesModifyRequest): Promise<void> {
@@ -66,8 +68,10 @@ export async function retryProcessInstance(instanceId: string, body: ProcessInst
   await apiClient.post<void>(`/mission-control-api/process-instances/${instanceId}/retry`, body, { credentials: 'include' })
 }
 
-export async function getProcessInstanceVariableHistory(instanceId: string, variableInstanceId: string, engineId?: string): Promise<VariableHistoryEntry[]> {
-  return fetchList<VariableHistoryEntry>(withEngineId(`/mission-control-api/process-instances/${instanceId}/variable-history?variableInstanceId=${encodeURIComponent(variableInstanceId)}`, engineId), undefined, variableViewOptions)
+export async function getProcessInstanceVariableHistory(instanceId: string, variableInstanceId: string, engineId?: string, signal?: AbortSignal): Promise<VariableHistoryEntry[]> {
+  const url = withEngineId(`/mission-control-api/process-instances/${instanceId}/variable-history?variableInstanceId=${encodeURIComponent(variableInstanceId)}`, engineId)
+  const data = await fetchList<VariableHistoryEntry>(url, undefined, signal ? { ...variableViewOptions, signal } : variableViewOptions)
+  return bindBinaryReads(url, data)
 }
 
 export async function getProcessInstanceActivityHistory(instanceId: string, engineId?: string): Promise<ActivityInstance[]> {
@@ -92,7 +96,9 @@ export async function getProcessInstanceExecutionDetails(
   if (params.executionId) searchParams.set('executionId', params.executionId)
   if (params.taskId) searchParams.set('taskId', params.taskId)
   const basePath = `/mission-control-api/process-instances/${instanceId}/execution-details?${searchParams.toString()}`
-  return apiClient.get<ExecutionDetails>(withEngineId(basePath, engineId), undefined, variableViewOptions)
+  const url = withEngineId(basePath, engineId)
+  const data = await apiClient.get<ExecutionDetails>(url, undefined, variableViewOptions)
+  return bindBinaryReads(url, data, true)
 }
 
 export async function getProcessInstanceIncidents(instanceId: string, engineId?: string): Promise<Incident[]> {
@@ -112,8 +118,10 @@ export async function getHistoricalProcessInstance(instanceId: string, engineId?
   return apiClient.get<ProcessInstanceDetail>(withEngineId(`/mission-control-api/history/process-instances/${instanceId}`, engineId), undefined, { credentials: 'include' })
 }
 
-export async function getHistoricalVariableInstances(instanceId: string, engineId?: string): Promise<HistoricVariableInstance[]> {
-  return fetchList<HistoricVariableInstance>(withEngineId(`/mission-control-api/history/variable-instances?processInstanceId=${encodeURIComponent(instanceId)}`, engineId), undefined, variableViewOptions)
+export async function getHistoricalVariableInstances(instanceId: string, engineId?: string, signal?: AbortSignal): Promise<HistoricVariableInstance[]> {
+  const url = withEngineId(`/mission-control-api/history/variable-instances?processInstanceId=${encodeURIComponent(instanceId)}`, engineId)
+  const data = await fetchList<HistoricVariableInstance>(url, undefined, signal ? { ...variableViewOptions, signal } : variableViewOptions)
+  return bindBinaryReads(url, data)
 }
 
 export async function listProcessDefinitions(engineId?: string): Promise<ProcessDefinition[]> {
