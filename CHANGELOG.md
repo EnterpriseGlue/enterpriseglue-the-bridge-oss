@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.48.3](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.48.2...v0.48.3) (2026-12-23)
+
+### Changes
+
+- **account:** Keep Account settings open when you refresh after signing in.
+- **mission-control:** Inspect nested Java and JSON variables and clear protected values when access changes.
+- **release:** Require the Oracle Thick-mode backend for release completion and verify every image layer before publishing.
+
+Full upgrade, compatibility and verification details: [v0.48.3 release notes](docs/releases/v0.48.3.md).
+
 ## [0.48.2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.48.1...v0.48.2) (2026-12-22)
 
 ### Changes
