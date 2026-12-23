@@ -104,11 +104,15 @@ test('an explicit dispatch binds one release identity and a multi-PR batch', () 
   assert.equal(result.sourceRef, sha)
 })
 
-test('an approved publication includes Oracle by default and accepts an explicit opt-out', () => {
+test('every approved publication requires the Oracle Thick-mode image', () => {
   assert.equal(resolveReleasePublication(publicationContext).publishOracleImage, true)
-  for (const [publish_oracle_image, expected] of [[true, true], ['true', true], ['', true], [false, false], ['false', false]]) {
+  for (const publish_oracle_image of [true, 'true', '']) {
     const inputs = { ...approvedInputs, publish_oracle_image }
-    assert.equal(resolveReleasePublication({ ...publicationContext, inputs }).publishOracleImage, expected)
+    assert.equal(resolveReleasePublication({ ...publicationContext, inputs }).publishOracleImage, true)
+  }
+  for (const publish_oracle_image of [false, 'false']) {
+    const inputs = { ...approvedInputs, publish_oracle_image }
+    assert.throws(() => resolveReleasePublication({ ...publicationContext, inputs }), /Oracle Thick-mode publication is required/)
   }
   assert.throws(() => resolveReleasePublication({ ...publicationContext, inputs: { ...approvedInputs, publish_oracle_image: 'yes' } }),
     /publish_oracle_image must be a boolean/)
@@ -279,7 +283,7 @@ test('actual publication verification accepts only the approved tag source', asy
 test('Oracle handoff is gated by approved selection and successful release notes publication', () => {
   const workflow = readFileSync(new URL('../.github/workflows/release-please.yml', import.meta.url), 'utf8')
   assert.match(workflow, /publish_release:\n[^\n]+\n        type: boolean\n        default: false/)
-  assert.match(workflow, /publish_oracle_image:\n[^\n]+\n        type: boolean\n        default: true/)
+  assert.doesNotMatch(workflow, /^      publish_oracle_image:/m)
   assert.match(workflow, /oracle_image_ready: .*steps\.publication\.outputs\.publish_oracle_image == 'true' && steps\.publish_notes\.outcome == 'success'/)
   assert.match(workflow, /oracle-image:[\s\S]*?needs: release-please\n    if: .*github\.event_name == 'workflow_dispatch'.*needs\.release-please\.outputs\.oracle_image_ready == 'true'/)
   assert.match(workflow, /oracle-image:[\s\S]*?permissions:\n      actions: write/)

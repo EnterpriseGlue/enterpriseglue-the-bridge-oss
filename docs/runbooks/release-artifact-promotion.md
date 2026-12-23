@@ -341,8 +341,14 @@ alias promotion are recovery events for the existing release.
 
 ## Oracle image publication and recovery
 
-Approved Release Please publication dispatches include the Oracle Thick-mode
-image by default. Set `publish_oracle_image=false` for an approved exception.
+Every approved release requires the Oracle Thick-mode backend image.
+The GitHub release can exist while Oracle qualification is still running.
+Check the latest signed publication observation before announcing completion.
+Its Oracle entry requires a successful publisher, the signed image and receipt,
+and the matching Linux AMD64 and ARM64 image IDs. Earlier observations that
+omit Oracle describe only the core artifacts. An Oracle failure requires
+the separate recovery procedure below.
+
 The release workflow queues the Oracle publisher for the approved tag and
 commit after verifying the GitHub release and publishing its detailed notes.
 Its job summary links to the Oracle run. A handoff retry links an existing run
@@ -359,7 +365,7 @@ Chromium installation step is qualified with Chromium from its own Playwright
 lockfile. Both paths run the release's Oracle SSO rehearsal and encryption
 negotiation checks on the retained image.
 
-`oracle-image-release.yml` publishes the optional Oracle backend only from an
+`oracle-image-release.yml` publishes the required Oracle backend only from an
 existing stable release source. Its pinned Cosign OCI 1.1 signing mode requires
 `COSIGN_EXPERIMENTAL=1` in the publisher environment. The pinned `attest` command
 does not accept `--registry-referrers-mode`; CycloneDX attestations use its
@@ -383,10 +389,12 @@ uncertain registry response stops publication. Inspect the reported digest
 and the run's architecture tag before deciding on recovery.
 
 Only a complete set of blobs can receive a run-specific architecture tag.
-The publisher signs each verified manifest by digest and combines the two
-digests after checking the stable tag is still absent. The release canary
-runs this upload path on both architectures in the scratch backend repository.
-It pulls the resulting images and checks their configuration IDs.
+The publisher signs each verified manifest by digest. It checks both platform
+entries in the combined index and confirms the stable tag is still absent
+before publishing it. The tag must resolve to the exact index digest.
+The release canary runs this upload path on both architectures in the
+scratch backend repository. It pulls the resulting images and checks their
+configuration IDs.
 
 When publication fails before the stable Oracle image tag exists, supply
 `qualification_run_id` to reuse the original run's retained AMD64 and ARM64

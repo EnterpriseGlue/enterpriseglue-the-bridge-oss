@@ -16,10 +16,6 @@ on:
         description: Publish the explicitly approved /release batch after its release PR has merged.
         type: boolean
         default: false
-      publish_oracle_image:
-        description: Include the qualified Oracle Thick-mode backend in this approved release.
-        type: boolean
-        default: true
       source_ref:
         description: Exact approved 40-character release merge commit on protected main.
         type: string

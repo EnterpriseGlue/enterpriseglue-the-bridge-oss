@@ -16,7 +16,10 @@ export async function observePublication(record, adapters) {
   for (const publisher of [...new Set(record.identity.targets.map(({ publisher }) => publisher))]) {
     await observe(`workflow:${publisher}`, publisher, () => adapters.workflow(publisher, record))
   }
-  const result = { ...record, state: observedState(observations), observations }
+  // A separate Oracle recovery must retain the original qualification run.
+  // Never authorize an Oracle rebuild through generic publisher retries.
+  await observe('oracle-thick', '', () => adapters.oracle(record.identity))
+  const result = { ...record, observationVersion: 2, state: observedState(observations), observations }
   validatePublicationRecord(result)
   return result
 }

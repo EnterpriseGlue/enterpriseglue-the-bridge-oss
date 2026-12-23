@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { canonicalPackageDigest, createNpmRegistryClient } from './publish-plugin-package-set.mjs'
 import { readPublicationApi } from './release-publication-approval.mjs'
+import { observeOracle } from './lib/release-publication-oracle.mjs'
 import { hashBytes } from './lib/release-publication-record.mjs'
 import { observePublication, resumePublication } from './lib/release-publication-observation.mjs'
 
@@ -63,6 +64,7 @@ export function productionObservers({ record, artifacts, evidence, repository = 
     return { status: 'verified', runId: run.id, url: run.html_url }
   }
   return {
+    oracle: () => observeOracle({ source, tag, repository, api, command }),
     async release(identity) {
       let release, reference
       try { release = api(`releases/tags/${tag}`); reference = api(`git/ref/tags/${tag}`).object }
