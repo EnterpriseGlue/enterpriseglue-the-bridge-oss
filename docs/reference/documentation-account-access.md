@@ -172,7 +172,10 @@ settings layout shares the sign-in shell, its Carbon Gray 100 theme and its
 product header. It requires no tenant selection. The decorative process
 illustration stays behind the settings grid and hides on narrow screens.
 Sign-in, verification, required resets and pending connection prompts take
-precedence over settings. A new documentation handoff with `state` or
+precedence over settings. When a sign-in returns to the bare access path with
+an account view pending, the authenticated page replaces that history entry
+with `?view=account` so a refresh keeps settings open. The tab then clears
+its temporary view hint. A new documentation handoff with `state` or
 `challenge` clears the stored account view so it can resume the requested guide.
 The page shows the signed-in account email and edits first/last name through
 `PATCH /api/auth/me`, with the same 100-character limits and audit as ordinary

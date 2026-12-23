@@ -162,6 +162,11 @@ test('account sign-in preserves the profile destination and a new handoff overri
   authenticated=true;await page.goto('/documentation/access');
   await expect(page.getByRole('heading',{name:'Account settings',level:1})).toBeVisible();
   await expect(page.getByRole('textbox',{name:'First name',exact:true})).toHaveValue('Alex');
+  await expect(page).toHaveURL(/\/documentation\/access\?view=account$/);
+  expect(await page.evaluate(() => sessionStorage.getItem('enterpriseglue.documentation.account-view'))).toBeNull();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Account settings', level: 1 })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'First name', exact: true })).toHaveValue('Alex');
   // A fresh documentation handoff takes precedence over an abandoned account view.
   await page.evaluate(()=>sessionStorage.setItem('enterpriseglue.documentation.account-view','true'));
   await page.goto(`/documentation/access?state=${'s'.repeat(43)}&challenge=${'c'.repeat(43)}`);
