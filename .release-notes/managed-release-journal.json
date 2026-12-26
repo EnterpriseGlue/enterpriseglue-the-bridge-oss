@@ -37,7 +37,8 @@
     ]
   },
   "security": [
-    "Journal rows contain identifiers and evidence digests only. The managed runtime has no update or delete grant on the journal."
+    "Journal rows contain identifiers and evidence digests only. The managed runtime has no update or delete grant on the journal.",
+    "Update es-toolkit in the frontend dependency tree and parse5 in the DOM test environment to their patched releases."
   ],
   "documentation": [
     "See the managed release effect settlement runbook."
