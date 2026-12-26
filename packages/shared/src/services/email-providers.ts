@@ -1,3 +1,4 @@
+import { releaseJournal } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectJournal.js';
 /**
  * Email Provider Adapters
  * Supports multiple email providers: Resend, SendGrid, Mailgun, Mailjet, SMTP
@@ -67,6 +68,11 @@ function providerHttpError(provider: string, status: number): SendEmailResult {
  * Send an email using the specified provider
  */
 export async function sendEmail(params: SendEmailParams): Promise<SendEmailResult> {
+  return releaseJournal.run('email_delivery', () => sendOnce(params),
+    result => result.success && result.messageId ? result.messageId : undefined);
+}
+
+async function sendOnce(params: SendEmailParams): Promise<SendEmailResult> {
   const { provider, apiKey, fromName, fromEmail, replyTo, to, subject, html, text, smtpHost, smtpPort, smtpSecure, smtpUser } = params;
 
   try {

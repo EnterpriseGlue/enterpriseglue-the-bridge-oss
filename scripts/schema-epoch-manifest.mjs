@@ -16,6 +16,8 @@ const chartManifestRelativePath = 'infra/kubernetes/helm/enterpriseglue-host/fil
 export const executableImplementationFiles = Object.freeze([
   'packages/shared/src/db/run-migrations.ts',
   'packages/shared/src/db/schema-epoch.ts',
+  'packages/shared/src/db/migrations/1700000000139-add-release-effect-journal.ts',
+  'packages/shared/src/services/platform-admin/ReleaseEffectJournal.ts',
   'packages/shared/src/db/postgres-tenant-policy.ts',
   'packages/shared/src/db/postgres-migration-context.ts',
   'packages/shared/src/db/migrations/1700000000131-add-release-effect-cohorts.ts',
@@ -55,7 +57,7 @@ export function implementationInventoryFromSources(sources) {
     .sort((left, right) => left.path.localeCompare(right.path))
   return {
     algorithm: 'sha256-source-v1',
-    purpose: 'owner-transition-1700000000131-to-1700000000138-engine-connection-policy/v1',
+    purpose: 'owner-transition-1700000000131-to-1700000000139-release-effect-journal/v1',
     count: entries.length,
     sha256: sha256(JSON.stringify(entries)),
   }

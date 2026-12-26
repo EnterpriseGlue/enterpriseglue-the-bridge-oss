@@ -7,7 +7,7 @@ import {
 } from '@enterpriseglue/shared/db/postgres-tenant-rls.js';
 import { applyDualContextPostgresTenantPolicies } from '@enterpriseglue/shared/db/postgres-tenant-policy.js';
 import {
-  grantSchemaEpochReleaseEffectCohortRuntimePrivileges,
+  grantSchemaEpochReleaseEffectCohortRuntimePrivileges, checkReleaseJournalAccess,
   verifySchemaEpochReleaseEffectCohortRuntimePrivileges,
 } from '@enterpriseglue/shared/db/schema-epoch-runtime-grant.js';
 import { EnforceExplicitPostgresContext1700000000132 } from '@enterpriseglue/shared/db/migrations/1700000000132-enforce-explicit-postgres-context.js';
@@ -24,7 +24,12 @@ import { TenantDiscoveryDomain } from '@enterpriseglue/shared/infrastructure/per
 import { TenantDomainMembership } from '@enterpriseglue/shared/infrastructure/persistence/entities/TenantDomainMembership.js';
 import { AddDomainMembership1700000000136 } from '@enterpriseglue/shared/db/migrations/1700000000136-add-domain-membership.js';
 
-const accountEntities = [CloudEmailSignup, CloudPasskey, CloudPasskeyChallenge, TenantDiscoveryDomain, TenantDomainMembership];
+import { ReleaseEffectEntry, ReleaseEffectCohort } from '@enterpriseglue/shared/infrastructure/persistence/entities/PluginPlatform.js';
+import { AddReleaseEffectJournal1700000000139 } from '@enterpriseglue/shared/db/migrations/1700000000139-add-release-effect-journal.js';
+import { releaseEffectInventorySha256 } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectSettlementService.js';
+import { ReleaseEffectJournal, readJournal } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectJournal.js';
+
+const accountEntities = [ReleaseEffectEntry, ReleaseEffectCohort, CloudEmailSignup, CloudPasskey, CloudPasskeyChallenge, TenantDiscoveryDomain, TenantDomainMembership];
 
 const env = (name: string, fallback: string) =>
   process.env[`MIGRATION_TEST_${name}`] || process.env[name] || fallback;
@@ -362,5 +367,73 @@ describe('PostgreSQL schema-epoch bridge policy readiness', () => {
       await publicRunner.release();
     }
     await pool.query(`REVOKE SELECT ON TABLE ${passkeys} FROM PUBLIC`);
+  });
+  it('adds immutable evidence once and serializes competing admissions under the runtime role', async () => {
+    const owner = ownerDataSource.createQueryRunner();
+    const observer = preflightDataSource.createQueryRunner();
+    const migration = new AddReleaseEffectJournal1700000000139();
+    const ref = quoteIdentifier(schema) + '.release_effect_journal';
+    const role = quoteIdentifier(runtimeRole);
+    const binding = { releaseId: 'sha256:' + '8'.repeat(64), cohortEpoch: 8, managedPooledCloud: true };
+    const runtime = new DataSource({ ...ownerDataSource.options, username: runtimeRole,
+      password: 'local_fixture_runtime' } as typeof ownerDataSource.options);
+    try {
+      await migration.up(owner);
+      await expect(migration.up(owner)).rejects.toThrow('already exists');
+      await expect(migration.down(owner)).rejects.toThrow('retained');
+      await grantSchemaEpochReleaseEffectCohortRuntimePrivileges(ownerDataSource, owner, runtimeRole);
+      await checkReleaseJournalAccess(ownerDataSource, owner, runtimeRole, true);
+      await checkReleaseJournalAccess(preflightDataSource, observer, runtimeRole, false);
+      await owner.query('ALTER ROLE ' + role + " PASSWORD 'local_fixture_runtime'");
+      await runtime.initialize();
+      const cohorts = runtime.getRepository(ReleaseEffectCohort);
+      await cohorts.insert({
+        id: 'release-8', releaseId: binding.releaseId, cohortEpoch: 8, state: 'open', revision: 1,
+        inventoryVersion: 'release-effect-inventory.enterpriseglue.io/v1', inventorySha256: releaseEffectInventorySha256(),
+        openedAt: 1, updatedAt: 1, closedAt: null, settledAt: null,
+      });
+      const journal = new ReleaseEffectJournal(async () => runtime, () => binding);
+      let sent = 0;
+      const send = () => journal.run('email_delivery', async () => { sent++; return 'delivered'; },
+        value => value, 'single-operation');
+      const attempts = await Promise.allSettled([send(), send()]);
+      expect(attempts.filter(x => x.status === 'fulfilled')).toHaveLength(1);
+      expect(sent).toBe(1);
+      const other = { ...binding, cohortEpoch: 9, releaseId: 'sha256:' + 'b'.repeat(64) };
+      expect(other.releaseId).not.toEqual(binding.releaseId);
+      await cohorts.insert({ ...await cohorts.findOneByOrFail({ id: 'release-8' }),
+        id: 'release-9', releaseId: other.releaseId, cohortEpoch: other.cohortEpoch });
+      const successor = new ReleaseEffectJournal(async () => runtime, () => other);
+      await expect(successor.begin('email_delivery', 'single-operation')).rejects.toThrow('already admitted');
+      const competing = await Promise.allSettled([journal, successor].map(j =>
+        j.run('email_delivery', async () => { sent++; throw Error('lost'); }, () => undefined, 'across-releases')));
+      expect(competing.every(attempt => attempt.status === 'rejected')).toBe(true);
+      expect(sent).toBe(2);
+      for (const j of [journal, successor]) {
+        await expect(j.begin('email_delivery', 'across-releases')).rejects.toThrow('already admitted');
+      }
+      const lost = await journal.begin('engine_api_mutation');
+      await cohorts.update({ id: 'release-8' }, { state: 'closing', revision: 2 });
+      await expect(journal.begin('git_remote_mutation')).rejects.toThrow(/admission_closed/);
+      const snapshot = () => runtime.transaction('REPEATABLE READ',
+        manager => readJournal(manager, binding.releaseId, 8));
+      expect((await snapshot()).outstanding.engine_api_mutation).toBe(1);
+      await lost!.confirm('remote-ack');
+      expect((await snapshot()).outstanding.engine_api_mutation).toBe(0);
+      await expect(runtime.query('DELETE FROM ' + ref)).rejects.toThrow(/permission denied/);
+      await expect(runtime.query('UPDATE ' + ref + ' SET phase = phase')).rejects.toThrow(/permission denied/);
+      await expect(observer.query('SELECT * FROM ' + ref)).rejects.toThrow(/permission denied/);
+      await owner.query('GRANT UPDATE(phase) ON ' + ref + ' TO ' + role);
+      await expect(checkReleaseJournalAccess(preflightDataSource, observer, runtimeRole, false))
+        .rejects.toThrow('append-only');
+      await owner.query('REVOKE UPDATE(phase) ON ' + ref + ' FROM ' + role);
+      await owner.query('ALTER TABLE ' + ref + ' ENABLE ROW LEVEL SECURITY');
+      await expect(checkReleaseJournalAccess(preflightDataSource, observer, runtimeRole, false))
+        .rejects.toThrow('catalogue mismatch');
+    } finally {
+      if (runtime.isInitialized) await runtime.destroy();
+      await observer.release();
+      await owner.release();
+    }
   });
 });

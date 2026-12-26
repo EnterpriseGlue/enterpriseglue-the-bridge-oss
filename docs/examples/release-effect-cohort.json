@@ -34,6 +34,33 @@
     "inventoryComplete": false,
     "coveredSourcesSettled": true,
     "settled": false,
-    "eligibleForShutdown": false
+    "eligibleForShutdown": false,
+    "journal": {
+      "admitted": {
+        "release_runtime_membership": 1,
+        "plugin_gateway_invocation": 0,
+        "plugin_manager_lifecycle": 0,
+        "engine_api_mutation": 0,
+        "engine_backstop_sync": 0,
+        "config_runtime_reconciliation": 0,
+        "git_remote_mutation": 0,
+        "email_delivery": 1,
+        "tenant_secret_broker_mutation": 0,
+        "diagnostic_bundle_handoff": 0
+      },
+      "outstanding": {
+        "release_runtime_membership": 0,
+        "plugin_gateway_invocation": 0,
+        "plugin_manager_lifecycle": 0,
+        "engine_api_mutation": 0,
+        "engine_backstop_sync": 0,
+        "config_runtime_reconciliation": 0,
+        "git_remote_mutation": 0,
+        "email_delivery": 0,
+        "tenant_secret_broker_mutation": 0,
+        "diagnostic_bundle_handoff": 0
+      },
+      "digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    }
   }
 }

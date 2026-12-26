@@ -159,10 +159,10 @@ enterpriseglue.io/release-effect-inventory-sha256: {{ .Values.database.releaseEf
 {{- define "enterpriseglue-host.schemaEpochManifest" -}}
 {{- $manifestBytes := required "files/schema-epoch-manifest.json is required" (.Files.Get "files/schema-epoch-manifest.json") -}}
 {{- $manifest := mustFromJson $manifestBytes -}}
-{{- if ne $manifest.schemaVersion "enterpriseglue-schema-epoch/v7" -}}
+{{- if ne $manifest.schemaVersion "enterpriseglue-schema-epoch/v8" -}}
 {{- fail "unsupported schema-epoch manifest version" -}}
 {{- end -}}
-{{- if ne $manifest.id "postgres-engine-connection-policy-v7" -}}
+{{- if ne $manifest.id "postgres-release-effect-journal-v8" -}}
 {{- fail "unsupported schema-epoch manifest identity" -}}
 {{- end -}}
 {{- if ne $manifest.roles.applicationStartup.mode "verify-only" -}}
@@ -183,11 +183,11 @@ enterpriseglue.io/release-effect-inventory-sha256: {{ .Values.database.releaseEf
 {{- if or (ne $manifest.upgradeContract.minimumDatabaseEpoch.postgresPolicyProfile "dual-context-compatibility/v1") (ne (int $manifest.upgradeContract.minimumDatabaseEpoch.through) 1700000000131) -}}
 {{- fail "Cloud passkey minimum epoch must use the exact 0131 dual-context policy" -}}
 {{- end -}}
-{{- if or (ne (int $manifest.roles.ownerMigration.through) 1700000000138) (ne (int $manifest.executableMigrationInventory.through) 1700000000138) -}}
-{{- fail "Owner migration ceiling must equal the 0138 executable inventory" -}}
+{{- if or (ne (int $manifest.roles.ownerMigration.through) 1700000000139) (ne (int $manifest.executableMigrationInventory.through) 1700000000139) -}}
+{{- fail "Owner migration ceiling must equal the 0139 executable inventory" -}}
 {{- end -}}
-{{- if ne (len $manifest.acceptedDatabaseEpochs) 7 -}}
-{{- fail "compatibility bridge must declare exactly seven accepted database epochs" -}}
+{{- if ne (len $manifest.acceptedDatabaseEpochs) 8 -}}
+{{- fail "compatibility bridge must declare exactly eight accepted database epochs" -}}
 {{- end -}}
 {{- $preEpoch := index $manifest.acceptedDatabaseEpochs 0 -}}
 {{- $postEpoch := index $manifest.acceptedDatabaseEpochs 1 -}}
@@ -223,16 +223,20 @@ enterpriseglue.io/release-effect-inventory-sha256: {{ .Values.database.releaseEf
 {{- if or (ne $connectionEpoch.id "engine-connection-policy") (ne (int $connectionEpoch.through) 1700000000138) (ne (int $connectionEpoch.count) 139) (ne $connectionEpoch.postgresPolicyProfile "explicit-context/v1") (ne $connectionEpoch.sha256 "e886ccae4abadc09333c681208044b49ea6473fb9ab3c841e038504d1481cfb5") -}}
 {{- fail "Engine connection policy epoch must equal the signed 0138 inventory" -}}
 {{- end -}}
-{{- if or (ne $manifest.executableMigrationInventory.sha256 $connectionEpoch.sha256) (ne (int $manifest.executableMigrationInventory.count) (int $connectionEpoch.count)) -}}
-{{- fail "Engine connection policy executable inventory must equal the signed 0138 ledger" -}}
+{{- $journalEpoch := index $manifest.acceptedDatabaseEpochs 7 -}}
+{{- if or (ne $journalEpoch.id "release-effect-journal") (ne (int $journalEpoch.through) 1700000000139) (ne (int $journalEpoch.count) 140) (ne $journalEpoch.postgresPolicyProfile "explicit-context/v1") (ne $journalEpoch.sha256 "4af0dc3ddc72616fb79e49f95161d172e08c83ac49152fc6131e899c3ba79502") -}}
+{{- fail "Release journal requires the signed 0139 inventory" -}}
+{{- end -}}
+{{- if or (ne $manifest.executableMigrationInventory.sha256 $journalEpoch.sha256) (ne (int $manifest.executableMigrationInventory.count) (int $journalEpoch.count)) -}}
+{{- fail "Release journal executable inventory must equal the signed 0139 ledger" -}}
 {{- end -}}
 {{- if or (ne $manifest.plannedMigration.name "AddCloudEmailPasskeys1700000000133") (ne (int $manifest.plannedMigration.timestamp) 1700000000133) -}}
 {{- fail "compatibility bridge must bind the exact planned migration identity" -}}
 {{- end -}}
-{{- if ne $manifest.executableImplementationInventory.purpose "owner-transition-1700000000131-to-1700000000138-engine-connection-policy/v1" -}}
+{{- if ne $manifest.executableImplementationInventory.purpose "owner-transition-1700000000131-to-1700000000139-release-effect-journal/v1" -}}
 {{- fail "compatibility bridge implementation purpose is unsupported" -}}
 {{- end -}}
-{{- if ne $manifest.roles.ownerMigration.runtimeGrant "configured-role-release-effect-cohorts-cloud-passkeys-and-domain-membership/v1" -}}
+{{- if ne $manifest.roles.ownerMigration.runtimeGrant "configured-role-release-effects-and-identity/v2" -}}
 {{- fail "Cloud passkey runtime grant identity is unsupported" -}}
 {{- end -}}
 {{- if ne $manifest.releaseEffectInventory.version "release-effect-inventory.enterpriseglue.io/v1" -}}

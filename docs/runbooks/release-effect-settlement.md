@@ -13,12 +13,40 @@ terminated. It complements ingress closure, connection draining, and a
 zero-pod proof; none of those signals resolves a remote mutation whose response
 was lost.
 
-This first packet is deliberately not a complete shutdown authority. It covers
-durable tenant release assignment, plugin event, and fixed-schedule delivery.
-Every other mutating source
-listed below remains `uncovered`, so `inventoryComplete`, `settled`, and
-`eligibleForShutdown` remain false in production. A maintenance controller must
-stop rather than infer success from the covered counters.
+Tenant release assignment, plugin event delivery and fixed schedule delivery
+provide the three authoritative counters in inventory v1. The ten remaining
+required sources continue to block shutdown until their providers and Cloud
+can independently establish complete coverage.
+
+## Journal and recovery
+
+PostgreSQL epoch v8 adds migration `AddReleaseEffectJournal1700000000139`.
+The owner advances an exact known ledger one stage at a time. Preflight
+compares the table shape and restricted role grants through PostgreSQL
+catalogs. The runtime can select and insert records. It cannot change or
+remove one. Run preflight before opening a managed cohort.
+
+The private controller receives a `journal` summary on managed status reads.
+For each source, `admitted` counts committed operations and `outstanding`
+counts intents without matching terminal evidence. The digest covers the
+release, epoch and ordered evidence. Missing parents, mismatched identities
+and malformed records fail the read. A count of zero cannot certify an
+unobserved producer.
+
+A closed cohort rejects new intents. An in-flight operation may still
+record its corresponding response. A lost response leaves the intent open
+across restarts. A stable queue key prevents a second admission of the same
+operation even across overlapping releases sharing a database. Managed workers
+retain an expired lease on an uncertain dispatch. Do not clear the lease or
+recreate the task. A new inline call may carry a new key. Reconcile with the original
+provider before any retry. The private controller accepts no operator-supplied
+success flag. A process drain receipt also requires independent workload
+membership evidence from Cloud.
+
+Retain the original databases and the journal if an upgrade fails. The owner
+migration refuses to drop the evidence. Before serving any writes, verify the
+predecessor with restored copies of both databases. After new writes, preserve
+both sides and reconcile their effects before determining a recovery point.
 
 ## Protocol
 

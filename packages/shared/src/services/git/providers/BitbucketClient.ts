@@ -1,3 +1,4 @@
+import { releaseJournal } from '../../platform-admin/ReleaseEffectJournal.js';
 /**
  * Bitbucket Provider Client
  * Uses Bitbucket API for interactions
@@ -132,6 +133,10 @@ export class BitbucketClient implements GitProviderClient {
   }
 
   async createRepository(options: CreateRepoOptions): Promise<RepoInfo> {
+    return releaseJournal.run('git_remote_mutation', () => this.createRepositoryOnce(options), result => result.id);
+  }
+
+  private async createRepositoryOnce(options: CreateRepoOptions): Promise<RepoInfo> {
     // Ensure we have the username
     if (!this.username) {
       await this.getCurrentUser();
@@ -183,6 +188,10 @@ export class BitbucketClient implements GitProviderClient {
   }
 
   async deleteRepository(repo: string): Promise<void> {
+    return releaseJournal.run('git_remote_mutation', () => this.deleteRepositoryOnce(repo), () => 'delete-acknowledged');
+  }
+
+  private async deleteRepositoryOnce(repo: string): Promise<void> {
     const [workspace, repoSlug] = this.parseRepo(repo);
     await this.bitbucket.repositories.delete({
       workspace,
@@ -213,6 +222,10 @@ export class BitbucketClient implements GitProviderClient {
   }
 
   async createBranch(repo: string, branchName: string, fromBranch?: string): Promise<BranchInfo> {
+    return releaseJournal.run('git_remote_mutation', () => this.createBranchOnce(repo, branchName, fromBranch), result => result.sha);
+  }
+
+  private async createBranchOnce(repo: string, branchName: string, fromBranch?: string): Promise<BranchInfo> {
     const [workspace, repoSlug] = this.parseRepo(repo);
     
     // Get source branch SHA
@@ -244,6 +257,10 @@ export class BitbucketClient implements GitProviderClient {
   }
 
   async pushFiles(options: PushOptions): Promise<CommitInfo> {
+    return releaseJournal.run('git_remote_mutation', () => this.pushFilesOnce(options), result => result.sha);
+  }
+
+  private async pushFilesOnce(options: PushOptions): Promise<CommitInfo> {
     const [workspace, repoSlug] = this.parseRepo(options.repo);
     
     // Bitbucket uses multipart form data for commits
@@ -410,6 +427,10 @@ export class BitbucketClient implements GitProviderClient {
   }
 
   async createTag(repo: string, tagName: string, commitSha: string, _message?: string): Promise<{ name: string; sha: string }> {
+    return releaseJournal.run('git_remote_mutation', () => this.createTagOnce(repo, tagName, commitSha, _message), result => result.sha);
+  }
+
+  private async createTagOnce(repo: string, tagName: string, commitSha: string, _message?: string): Promise<{ name: string; sha: string }> {
     const [workspace, repoSlug] = this.parseRepo(repo);
     const { data } = await (this.bitbucket as any).refs.tags.create({
       workspace,

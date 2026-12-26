@@ -172,6 +172,7 @@ export async function refreshPostgresRuntimeGrants(runner: QueryRunner, runtimeR
     const protectedTables: Record<string, { allowed: string; denied: string }> = {
       tenant_domain_memberships: { allowed: 'SELECT, INSERT, UPDATE', denied: 'DELETE' },
       cloud_passkeys: { allowed: 'SELECT, INSERT, UPDATE', denied: 'DELETE' },
+      release_effect_journal: { allowed: 'SELECT, INSERT', denied: 'UPDATE,DELETE' },
       cloud_passkey_challenges: { allowed: 'SELECT, INSERT, DELETE', denied: 'UPDATE' },
     };
     for (const relation of relations) {
@@ -186,7 +187,7 @@ export async function refreshPostgresRuntimeGrants(runner: QueryRunner, runtimeR
         sequence
           ? `SELECT has_sequence_privilege($1, $2, '${relation.ledger_sequence ? 'USAGE,UPDATE' : 'UPDATE'}') AS unsafe`
           : `SELECT has_table_privilege($1, $2, '${denied}')
-              OR has_any_column_privilege($1, $2, '${relation.name === ledger ? 'INSERT,UPDATE,REFERENCES' : relation.name === 'cloud_passkey_challenges' ? 'UPDATE,REFERENCES' : 'REFERENCES'}') AS unsafe`,
+              OR has_any_column_privilege($1, $2, '${relation.name === ledger ? 'INSERT,UPDATE,REFERENCES' : ['cloud_passkey_challenges', 'release_effect_journal'].includes(relation.name) ? 'UPDATE,REFERENCES' : 'REFERENCES'}') AS unsafe`,
         [runtimeRole, target]);
       if (effective[0]?.unsafe) throw new Error('Runtime role inherits unsafe privileges through PUBLIC');
     }
@@ -199,4 +200,23 @@ export async function refreshPostgresRuntimeGrants(runner: QueryRunner, runtimeR
     await runner.rollbackTransaction();
     throw error;
   }
+}
+
+// Use the same catalog surface as the independent preflight role. A projection
+// or an RLS-filtered journal could otherwise report an empty queue.
+export async function verifyJournalCatalogue(runner: QueryRunner, schema: string): Promise<void> {
+  const records = await quarantinedPostgresSQL<Array<{ ok: boolean }>>(runner, `
+    SELECT c.relkind='r' AND c.relpersistence='p' AND NOT c.relrowsecurity AND NOT c.relforcerowsecurity
+      AND c.relowner=n.nspowner AND NOT c.relhassubclass AND NOT c.relhasrules
+      AND NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid=c.oid AND NOT tgisinternal)
+      AND EXISTS (SELECT FROM pg_constraint k WHERE k.conrelid=c.oid AND k.contype='p'
+        AND k.conkey=ARRAY[1]::smallint[] AND k.convalidated AND NOT k.condeferrable)
+      AND (SELECT array_agg(a.attname || ':' || a.atttypid::regtype::text ||
+             CASE WHEN a.attnotnull THEN '!' ELSE '?' END ORDER BY a.attnum)
+           FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped)
+        = ARRAY['id:text!','release_id:text!','cohort_epoch:bigint!','source_id:text!',
+          'operation_hash:text!','phase:text!','receipt_hash:text?','recorded_at:bigint!']
+      AS ok FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname=$1 AND c.relname='release_effect_journal'`, [schema]);
+  if (records.length !== 1 || records[0].ok !== true) throw Error('Release journal catalogue mismatch');
 }

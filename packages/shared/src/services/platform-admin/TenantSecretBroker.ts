@@ -1,3 +1,4 @@
+import { releaseJournal } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectJournal.js';
 import {
   TENANT_IDENTITY_SECRET_PURPOSES,
   TenantIdentitySecretPurposeSchema,
@@ -203,7 +204,11 @@ export class HttpTenantSecretBroker implements TenantSecretBrokerPort {
       throw new TenantSecretBrokerError('invalid_context');
     }
     if (input.previousReference) assertTenantSecretReference(input.previousReference, input);
-    return safeMetadata(await this.call('put', input), input);
+    const intent = await releaseJournal.begin('tenant_secret_broker_mutation',
+      JSON.stringify(['put', input.tenantId, input.purpose, input.correlationId]));
+    const metadata = safeMetadata(await this.call('put', input), input);
+    await intent?.confirm(JSON.stringify([metadata.reference, metadata.version, metadata.updatedAt]));
+    return metadata;
   }
 
   async availability(input: TenantSecretOperationContext & { reference: string }): Promise<TenantSecretAvailability> {
@@ -223,11 +228,14 @@ export class HttpTenantSecretBroker implements TenantSecretBrokerPort {
 
   async retire(input: TenantSecretOperationContext & { reference: string }): Promise<{ retired: boolean; retiredAt: number }> {
     assertTenantSecretReference(input.reference, input);
+    const intent = await releaseJournal.begin('tenant_secret_broker_mutation',
+      JSON.stringify(['retire', input.tenantId, input.purpose, input.correlationId, input.reference]));
     const response = await this.call('retire', input);
     const retiredAt = Number(response.retiredAt);
     if (typeof response.retired !== 'boolean' || !Number.isSafeInteger(retiredAt) || retiredAt < 0) {
       throw new TenantSecretBrokerError('invalid_response');
     }
+    if (response.retired) await intent?.confirm(JSON.stringify([input.reference, retiredAt]));
     return { retired: response.retired, retiredAt };
   }
 }

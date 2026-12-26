@@ -1,3 +1,4 @@
+import { acknowledgeClaim, insertIntent, journalEnabled } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectJournal.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import {
@@ -495,6 +496,9 @@ export class DatabasePluginManagerStoreV1 implements PluginManagerStoreV1 {
         if (
           !record ||
           !claimableStates.includes(record.state as (typeof claimableStates)[number]) ||
+          // A retained lease can span multiple review revisions. Never
+          // issue another lease for a possibly dispatched managed action.
+          (record.leaseTokenHash != null && journalEnabled()) ||
           (record.leaseExpiresAt !== null && integer(record.leaseExpiresAt) > occurredAt)
         ) {
           return null;
@@ -553,6 +557,7 @@ export class DatabasePluginManagerStoreV1 implements PluginManagerStoreV1 {
           return null;
         }
         const leaseToken = randomBytes(32).toString('base64url');
+        await insertIntent(manager, 'plugin_manager_lifecycle', hash(leaseToken));
         const expiresAt = leaseExpiry(
           new Date(occurredAt).toISOString(),
           input.leaseDurationMs,
@@ -680,6 +685,7 @@ export class DatabasePluginManagerStoreV1 implements PluginManagerStoreV1 {
               leaseExpiresAt: null,
             },
           );
+          await acknowledgeClaim(manager, 'plugin_manager_lifecycle', hash(input.leaseToken), review.reviewSha256);
           await this.releaseAdmission(manager, intent.installationId);
         }
         return {
@@ -729,6 +735,7 @@ export class DatabasePluginManagerStoreV1 implements PluginManagerStoreV1 {
         },
       );
       if (review.approvable) {
+        await acknowledgeClaim(manager, 'plugin_manager_lifecycle', hash(input.leaseToken), review.reviewSha256);
         await this.releaseAdmission(manager, intent.installationId);
       }
       return { revision, leaseRetained: !review.approvable };
@@ -804,6 +811,7 @@ export class DatabasePluginManagerStoreV1 implements PluginManagerStoreV1 {
           updatedAt: now,
         },
       );
+      await acknowledgeClaim(manager, 'plugin_manager_lifecycle', hash(input.leaseToken), hash(JSON.stringify(storedObservation)));
       await this.releaseAdmission(manager, intent.installationId);
       return { revision };
     });

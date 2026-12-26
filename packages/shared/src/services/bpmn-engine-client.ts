@@ -1,3 +1,4 @@
+import { releaseJournal } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectJournal.js';
 import { MAX_VARIABLE_WIRE_BYTES, VariableStream, variableRead } from './variable-binary-stream.js'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
@@ -639,6 +640,7 @@ export async function fetchBpmnEngineEndpoint(
   const timeoutMs = boundedTimeoutMs(request.timeoutMs)
   const connection = await resolveBpmnEngineConnection(input, { ...request, method })
 
+  const effect = ['GET', 'HEAD', 'OPTIONS'].includes(method) ? null : await releaseJournal.begin('engine_api_mutation')
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     let response: Awaited<ReturnType<typeof fetch>>
     try {
@@ -649,7 +651,8 @@ export async function fetchBpmnEngineEndpoint(
         ...init,
         method,
         redirect: 'error',
-        headers: { ...connection.headers, ...(init?.headers || {}) },
+        headers: { ...connection.headers, ...(init?.headers || {}),
+          ...(effect ? { 'X-EnterpriseGlue-Operation': effect.operation } : {}) },
         signal,
       })
     } catch {
@@ -667,12 +670,16 @@ export async function fetchBpmnEngineEndpoint(
       await response.body?.cancel().catch(() => undefined)
       continue
     }
+    const bounded = await boundEngineResponseBody(response, {
+      method,
+      path: request.path || '',
+      connectionMode: connection.diagnostics.connectionMode,
+    })
+    if (effect && bounded.ok && bounded.status !== 202) {
+      await effect.confirm(JSON.stringify([effect.operation, bounded.status, bounded.headers.get('x-request-id')]))
+    }
     return {
-      response: await boundEngineResponseBody(response, {
-        method,
-        path: request.path || '',
-        connectionMode: connection.diagnostics.connectionMode,
-      }),
+      response: bounded,
       diagnostics: { ...connection.diagnostics, attempts: attempt, timeoutMs },
     }
   }

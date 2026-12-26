@@ -1,3 +1,4 @@
+import { AddReleaseEffectJournal1700000000139 } from '@enterpriseglue/shared/db/migrations/1700000000139-add-release-effect-journal.js';
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DataSource } from 'typeorm';
@@ -10,7 +11,7 @@ import {
   PluginPlatformAudit,
   PluginScheduleCommand,
   PluginScheduledJob,
-  ReleaseEffectCohort,
+  ReleaseEffectCohort, ReleaseEffectEntry,
   TenantReleaseWorkAssignment,
 } from '@enterpriseglue/shared/infrastructure/persistence/entities/PluginPlatform.js';
 import { ReleaseEffectSettlementService } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectSettlementService.js';
@@ -30,12 +31,14 @@ beforeEach(async () => {
   source = new DataSource({
     type: 'sqljs', synchronize: true,
     entities: [
-      ReleaseEffectCohort, TenantReleaseWorkAssignment,
+      ReleaseEffectCohort, ReleaseEffectEntry, TenantReleaseWorkAssignment,
       PluginEventDelivery, PluginEventQueueState, PluginEventSubscriptionState, PluginPlatformAudit,
       PluginScheduledJob, PluginScheduleCommand,
     ],
   });
   await source.initialize();
+  const runner = source.createQueryRunner();
+  try { await new AddReleaseEffectJournal1700000000139().up(runner); } finally { await runner.release(); }
   await source.getRepository(TenantReleaseWorkAssignment).insert({
     id: 'assignment-1', tenantRef, releaseId, assignmentEpoch: 9, updatedAt: 1,
   });
@@ -209,3 +212,28 @@ function scheduleJobRef(): string {
   ].join('\0')).digest('hex');
   return `job-${hash}`;
 }
+
+describe('durable queued work', () => {
+  for (const id of ['engine_backstop_sync', 'config_runtime_reconciliation'] as const) {
+    it('fences ' + id + ' from enqueue to completion and stops stale retries', async () => {
+      const { admitQueued, claimQueued, finishQueued, readJournal } =
+        await import('@enterpriseglue/shared/services/platform-admin/ReleaseEffectJournal.js');
+      const outstanding = async () => (await readJournal(source.manager, releaseId, cohortEpoch)).outstanding[id];
+      await expect(source.transaction(manager => claimQueued(manager, id, 'legacy'))).rejects.toThrow('reconciliation');
+      await expect(source.transaction(async manager => {
+        await admitQueued(manager, id, 'rollback');
+        throw Error('transaction rolled back');
+      })).rejects.toThrow('rolled back');
+      expect(await outstanding()).toBe(0);
+      await source.transaction(manager => admitQueued(manager, id, 'pending'));
+      expect(await outstanding()).toBe(1);
+      await source.transaction(manager => claimQueued(manager, id, 'pending'));
+      await expect(source.transaction(manager => claimQueued(manager, id, 'pending'))).rejects.toThrow('already admitted');
+      expect(await outstanding()).toBe(2);
+      await settlement().close({ releaseId, cohortEpoch, expectedRevision: 1 });
+      await expect(source.transaction(manager => admitQueued(manager, id, 'new'))).rejects.toThrow('admission_closed');
+      await source.transaction(manager => finishQueued(manager, id, 'pending', 42));
+      expect(await outstanding()).toBe(0);
+    });
+  }
+});

@@ -1,3 +1,4 @@
+import { releaseJournal } from '../../platform-admin/ReleaseEffectJournal.js';
 /**
  * Azure DevOps Provider Client
  * Uses azure-devops-node-api for Azure DevOps interactions
@@ -94,6 +95,10 @@ export class AzureDevOpsClient implements GitProviderClient {
   }
 
   async createRepository(options: CreateRepoOptions): Promise<RepoInfo> {
+    return releaseJournal.run('git_remote_mutation', () => this.createRepositoryOnce(options), result => result.id);
+  }
+
+  private async createRepositoryOnce(options: CreateRepoOptions): Promise<RepoInfo> {
     const gitApi = await this.getGitApi();
     const project = options.organization || this.organization;
     
@@ -155,6 +160,10 @@ export class AzureDevOpsClient implements GitProviderClient {
   }
 
   async deleteRepository(repo: string): Promise<void> {
+    return releaseJournal.run('git_remote_mutation', () => this.deleteRepositoryOnce(repo), () => 'delete-acknowledged');
+  }
+
+  private async deleteRepositoryOnce(repo: string): Promise<void> {
     const gitApi = await this.getGitApi();
     const [project, repoName] = this.parseRepo(repo);
     const repository = await gitApi.getRepository(repoName, project);
@@ -182,6 +191,10 @@ export class AzureDevOpsClient implements GitProviderClient {
   }
 
   async createBranch(repo: string, branchName: string, fromBranch?: string): Promise<BranchInfo> {
+    return releaseJournal.run('git_remote_mutation', () => this.createBranchOnce(repo, branchName, fromBranch), result => result.sha);
+  }
+
+  private async createBranchOnce(repo: string, branchName: string, fromBranch?: string): Promise<BranchInfo> {
     const gitApi = await this.getGitApi();
     const [project, repoName] = this.parseRepo(repo);
     
@@ -212,6 +225,10 @@ export class AzureDevOpsClient implements GitProviderClient {
   }
 
   async pushFiles(options: PushOptions): Promise<CommitInfo> {
+    return releaseJournal.run('git_remote_mutation', () => this.pushFilesOnce(options), result => result.sha);
+  }
+
+  private async pushFilesOnce(options: PushOptions): Promise<CommitInfo> {
     const gitApi = await this.getGitApi();
     const [project, repoName] = this.parseRepo(options.repo);
     
@@ -407,6 +424,10 @@ export class AzureDevOpsClient implements GitProviderClient {
   }
 
   async createTag(repo: string, tagName: string, commitSha: string, _message?: string): Promise<{ name: string; sha: string }> {
+    return releaseJournal.run('git_remote_mutation', () => this.createTagOnce(repo, tagName, commitSha, _message), result => result.sha);
+  }
+
+  private async createTagOnce(repo: string, tagName: string, commitSha: string, _message?: string): Promise<{ name: string; sha: string }> {
     const gitApi = await this.getGitApi();
     const [project, repoName] = this.parseRepo(repo);
     const repository = await gitApi.getRepository(repoName, project);

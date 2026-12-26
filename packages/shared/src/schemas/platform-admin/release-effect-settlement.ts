@@ -34,6 +34,11 @@ export const ReleaseEffectSettlementStatusSchema = z.object({
   configuredInventoryVersion: z.literal('release-effect-inventory.enterpriseglue.io/v1'),
   inventorySha256: hash,
   configuredInventorySha256: hash,
+  journal: z.object({
+    admitted: z.record(z.string(), timestamp),
+    outstanding: z.record(z.string(), timestamp),
+    digest: hash,
+  }).strict().optional(),
   inventoryComplete: z.boolean(),
   releaseAssignmentsOutstanding: z.number().int().nonnegative(),
   coveredSourcesSettled: z.boolean(),

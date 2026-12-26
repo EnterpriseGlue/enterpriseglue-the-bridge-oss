@@ -2,6 +2,7 @@ import type { DataSource, QueryRunner } from 'typeorm';
 import {
   applySchemaEpochRuntimeTablePrivileges,
   inspectSchemaEpochRuntimeRole,
+  verifyJournalCatalogue,
   readSchemaEpochRuntimeDirectTablePrivileges,
   readSchemaEpochRuntimeEffectiveTablePrivileges,
 } from './postgres-runtime-grants.js';
@@ -101,4 +102,26 @@ export async function verifySchemaEpochReleaseEffectCohortRuntimePrivileges(
     || effective[0].public_grant !== false
     || effective[0].column_grant !== false
   ) throw new Error('Schema-epoch runtime role has unexpected effective release-effect cohort privileges');
+}
+
+// Journal authorization is independent of the mutable cohort table. The
+// runtime inserts two immutable rows per operation, never edits a prior row.
+export async function checkReleaseJournalAccess(
+  ds: DataSource, runner: QueryRunner, role: string, grant: boolean,
+): Promise<void> {
+  const { schema } = await verifyRuntimeRoleAndTable(ds, runner, role);
+  const meta = ds.getMetadata('ReleaseEffectEntry');
+  const table = 'release_effect_journal';
+  if ((meta.schema || schema) !== schema || meta.tableName !== table) throw Error('Wrong release journal');
+  await verifyJournalCatalogue(runner, schema);
+  if (grant) await applySchemaEpochRuntimeTablePrivileges(runner, schema, table, role, ['SELECT', 'INSERT']);
+  const direct = await readSchemaEpochRuntimeDirectTablePrivileges(runner, role, schema, table);
+  const effective = await readSchemaEpochRuntimeEffectiveTablePrivileges(runner, role, schema, table);
+  const [rights] = effective;
+  if (direct.map(row => row.privilege_type).join(',') !== 'INSERT,SELECT' || effective.length !== 1 ||
+      !rights || rights.insert_ok !== true || rights.select_ok !== true ||
+      [rights.update_ok, rights.delete_ok, rights.truncate_ok, rights.references_ok, rights.trigger_ok,
+       rights.public_grant, rights.column_grant].some(value => value !== false)) {
+    throw Error('The managed release journal requires append-only access');
+  }
 }
