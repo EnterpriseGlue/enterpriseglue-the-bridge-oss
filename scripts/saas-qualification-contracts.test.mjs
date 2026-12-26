@@ -32,6 +32,15 @@ test('recovery rehearsal preserves segregated SSO and tenant plugin states', () 
   assert.match(recovery, /\(id, tenant_id, key, protocol, is_enabled\) IN/);
   assert.match(recovery, /\(id, plugin_id, tenant_ref, enabled\) IN/);
   assert.match(recovery, /\^3,3,2,1,3,3,/);
+  assert.ok(recovery.includes('^3,3,2,1,3,3,140$'));
+  assert.ok(recovery.includes('bounded-0131-through-0139'));
+  const admission = recovery.indexOf('probe_recovery_journal before');
+  const backup = recovery.indexOf('current-upgraded.dump');
+  const readback = recovery.indexOf('probe_recovery_journal restored');
+  assert.ok(admission > 0 && admission < backup && backup < readback);
+  assert.ok(recovery.includes('assert.equal(calls, 0)'));
+  assert.ok(recovery.includes('assert.equal(state.journal.outstanding.email_delivery, 1)'));
+  assert.ok(recovery.includes('[[ "$before_receipt" == "$after_receipt" ]]'));
   assert.match(recovery, /pg_dump[\s\S]*current-upgraded\.dump/);
   assert.match(recovery, /pg_restore[\s\S]*--exit-on-error[\s\S]*--role="\$migration_owner_user"/);
   assert.match(recovery, /application_rollback=previous-v0\.18\.0-ready-on-restored-pre-upgrade-schema/);
