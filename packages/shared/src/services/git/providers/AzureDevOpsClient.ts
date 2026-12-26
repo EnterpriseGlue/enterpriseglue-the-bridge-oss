@@ -95,7 +95,8 @@ export class AzureDevOpsClient implements GitProviderClient {
   }
 
   async createRepository(options: CreateRepoOptions): Promise<RepoInfo> {
-    return releaseJournal.run('git_remote_mutation', () => this.createRepositoryOnce(options), result => result.id);
+    return releaseJournal.runInline('git_remote_mutation', [this.type, this.organization, 'createRepository', options.organization ?? null, options.name],
+      () => this.createRepositoryOnce(options), result => result.id);
   }
 
   private async createRepositoryOnce(options: CreateRepoOptions): Promise<RepoInfo> {
@@ -160,7 +161,9 @@ export class AzureDevOpsClient implements GitProviderClient {
   }
 
   async deleteRepository(repo: string): Promise<void> {
-    return releaseJournal.run('git_remote_mutation', () => this.deleteRepositoryOnce(repo), () => 'delete-acknowledged');
+    return releaseJournal.runInline('git_remote_mutation', [this.type, this.organization, 'deleteRepository', ...this.parseRepo(repo).map(segment => segment.toLowerCase())],
+      // An SDK promise alone does not establish terminal deletion.
+      () => this.deleteRepositoryOnce(repo), () => undefined);
   }
 
   private async deleteRepositoryOnce(repo: string): Promise<void> {
@@ -191,7 +194,8 @@ export class AzureDevOpsClient implements GitProviderClient {
   }
 
   async createBranch(repo: string, branchName: string, fromBranch?: string): Promise<BranchInfo> {
-    return releaseJournal.run('git_remote_mutation', () => this.createBranchOnce(repo, branchName, fromBranch), result => result.sha);
+    return releaseJournal.runInline('git_remote_mutation', [this.type, this.organization, 'createBranch', ...this.parseRepo(repo).map(segment => segment.toLowerCase()), branchName],
+      () => this.createBranchOnce(repo, branchName, fromBranch), result => result.sha);
   }
 
   private async createBranchOnce(repo: string, branchName: string, fromBranch?: string): Promise<BranchInfo> {
@@ -225,7 +229,8 @@ export class AzureDevOpsClient implements GitProviderClient {
   }
 
   async pushFiles(options: PushOptions): Promise<CommitInfo> {
-    return releaseJournal.run('git_remote_mutation', () => this.pushFilesOnce(options), result => result.sha);
+    return releaseJournal.runInline('git_remote_mutation', [this.type, this.organization, 'pushFiles', ...this.parseRepo(options.repo).map(segment => segment.toLowerCase()), options.branch],
+      () => this.pushFilesOnce(options), result => result.sha);
   }
 
   private async pushFilesOnce(options: PushOptions): Promise<CommitInfo> {
@@ -424,7 +429,8 @@ export class AzureDevOpsClient implements GitProviderClient {
   }
 
   async createTag(repo: string, tagName: string, commitSha: string, _message?: string): Promise<{ name: string; sha: string }> {
-    return releaseJournal.run('git_remote_mutation', () => this.createTagOnce(repo, tagName, commitSha, _message), result => result.sha);
+    return releaseJournal.runInline('git_remote_mutation', [this.type, this.organization, 'createTag', ...this.parseRepo(repo).map(segment => segment.toLowerCase()), tagName],
+      () => this.createTagOnce(repo, tagName, commitSha, _message), result => result.sha);
   }
 
   private async createTagOnce(repo: string, tagName: string, commitSha: string, _message?: string): Promise<{ name: string; sha: string }> {

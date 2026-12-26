@@ -5,7 +5,7 @@ export interface PreviewVariable {
   value?: unknown
   valueRedacted?: boolean
   javaPreview?: JavaPreview
-  binaryPreview?: import('../../shared/api/variableView').LoadableBinary
+  binaryPreview?: import('../../shared/api/variableView.js').LoadableBinary
   valueInfo?: unknown
 }
 

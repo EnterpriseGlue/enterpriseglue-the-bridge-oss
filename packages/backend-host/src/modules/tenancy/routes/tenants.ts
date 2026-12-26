@@ -18,8 +18,8 @@ import { tenantWorkloadLifecycleService } from '@enterpriseglue/shared/services/
 import { managedEngineWorkloadRegistrationService } from '@enterpriseglue/shared/services/platform-admin/ManagedEngineWorkloadRegistrationService.js';
 import { tenantCloudIdentityService } from '@enterpriseglue/shared/services/platform-admin/TenantCloudIdentityService.js';
 import { platformCloudIdentityService } from '@enterpriseglue/shared/services/platform-admin/PlatformCloudIdentityService.js';
-import { sendCloudOrganizationNotification, sendMembershipDecisionEmail } from '@enterpriseglue/shared/services/email/cloud-organization.js';
-import { CloudOrganizationNotificationSchema } from '@enterpriseglue/shared/schemas/platform-admin/cloud-organization-notification.js';
+import { sendCloudOrganizationNotification, sendMembershipDecisionEmail, organizationNotificationAccepted } from '@enterpriseglue/shared/services/email/cloud-organization.js';
+import { CloudOrganizationNotificationSchema, NotificationReceiptQuery } from '@enterpriseglue/shared/schemas/platform-admin/cloud-organization-notification.js';
 import { tenantReleaseWorkAssignmentService } from '@enterpriseglue/shared/services/platform-admin/TenantReleaseWorkAssignmentService.js';
 import { tenantReleaseActivationService } from '@enterpriseglue/shared/services/platform-admin/TenantReleaseActivationService.js';
 import { TenantReleaseActivationRequestSchema, SignedTenantReleaseActivationReceiptSchema } from '@enterpriseglue/shared/schemas/platform-admin/tenant-release-activation.js';
@@ -165,13 +165,37 @@ router.get('/api/workloads/tenancy/capabilities', workloadScope, (_req, res) => 
   res.json(tenancyCapabilities(true));
 });
 
+// A separate path is essential. An older host must never interpret a
+// receipt lookup as a request to send another message.
+router.post('/api/workloads/cloud/organization-notifications/receipt', requireTenantReleaseController,
+  validateBody(NotificationReceiptQuery), asyncHandler(async (req, res) => {
+    if (Object.keys(req.query).length || !config.tenantPlacementReleaseId ||
+        req.get('x-enterpriseglue-release-id') !== config.tenantPlacementReleaseId) {
+      throw Errors.validation('Receipt lookup requires the exact serving Cloud release');
+    }
+    res.set('Cache-Control', 'no-store');
+    if (!await organizationNotificationAccepted(req.body)) throw Errors.notFound('Notification receipt');
+    res.set('X-EnterpriseGlue-Notification', 'provider-accepted')
+      .set('X-EnterpriseGlue-Notification-Attempt', req.body.attemptId).status(204).end();
+  }));
+
 router.post('/api/workloads/cloud/organization-notifications', requireTenantReleaseController,
   validateBody(CloudOrganizationNotificationSchema), asyncHandler(async (req, res) => {
     if (Object.keys(req.query).length || !config.tenantPlacementReleaseId ||
         req.get('x-enterpriseglue-release-id') !== config.tenantPlacementReleaseId) {
       throw Errors.validation('Notification requires the exact serving Cloud release');
     }
-    await sendCloudOrganizationNotification(req.body);
+    const attempt = req.get('x-enterpriseglue-notification-attempt');
+    if (attempt !== undefined && !z.uuid().safeParse(attempt).success) throw Errors.validation('Invalid notification attempt');
+    await sendCloudOrganizationNotification(req.body, attempt);
+    if (attempt) {
+      // Only a committed pair of records can acknowledge a named dispatch.
+      if (!await organizationNotificationAccepted({ ...req.body, attemptId: attempt })) {
+        throw Errors.serviceUnavailable('Notification receipt unavailable');
+      }
+      res.set('Cache-Control', 'no-store').set('X-EnterpriseGlue-Notification', 'provider-accepted')
+        .set('X-EnterpriseGlue-Notification-Attempt', attempt);
+    }
     res.status(204).end();
   }));
 

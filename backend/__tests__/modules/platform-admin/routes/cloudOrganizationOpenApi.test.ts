@@ -13,11 +13,17 @@ describe('Cloud organization request host contract', () => {
     const notification = '/api/workloads/cloud/organization-notifications';
     const identity = '/api/platform/cloud-identity';
     const { paths, components } = generateOpenApi();
-    for (const path of [notification, identity]) {
+    for (const path of [notification, notification + '/receipt', identity]) {
       expect(routes.some(route => route.method === 'POST' && route.normalizedRoute === path)).toBe(true);
       expect(paths[path]?.post).toBeDefined();
     }
 
+    const lookup = paths[notification + '/receipt'].post;
+    expect(lookup.security).toEqual([{ ReleaseControllerBearer: [] }]);
+    expect(lookup.requestBody.content['application/json'].schema).toMatchObject({
+      additionalProperties: false, required: ['requestId', 'accountId', 'attemptId', 'kind'],
+    });
+    expect(lookup.responses).toMatchObject({ '204': {}, '400': {}, '401': {}, '404': {} });
     const transport = paths[notification].post;
     expect(transport.security).toEqual([{ ReleaseControllerBearer: [] }]);
     expect(components.securitySchemes.ReleaseControllerBearer).toMatchObject({ type: 'http', scheme: 'bearer' });

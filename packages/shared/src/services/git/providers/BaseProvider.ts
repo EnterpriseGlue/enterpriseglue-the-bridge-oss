@@ -99,7 +99,8 @@ export abstract class BaseGitProvider {
     accessToken: string,
     body?: any
   ): Promise<T> {
-    const effect = method === 'GET' ? null : await releaseJournal.begin('git_remote_mutation');
+    const effect = method === 'GET' ? null : await releaseJournal.beginInline('git_remote_mutation',
+      ['provider', method, new URL(url).origin, new URL(url).pathname]);
     const response = await fetchAdminIntegrationEndpoint(url, {
       method,
       headers: {

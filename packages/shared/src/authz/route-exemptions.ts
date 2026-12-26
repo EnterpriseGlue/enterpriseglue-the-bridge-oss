@@ -103,6 +103,8 @@ export const AUTHZ_ROUTE_EXEMPTIONS: AuthzRouteExemption[] = [
   tokenAuthenticatedRoute('POST', '/api/auth/work-domain-organizations', 'high', 'Requests membership for the authenticated account subject to tenant policy and domain verification.'),
   tokenAuthenticatedRoute('GET', '/api/auth/my-tenants', 'medium', 'Lists only active tenant memberships belonging to the authenticated principal.'),
   tokenAuthenticatedRoute('POST', '/api/auth/switch-tenant', 'high', 'Exchanges the authenticated session only after rechecking the caller\'s active target-tenant membership.'),
+  tokenAuthenticatedRoute('POST', '/api/workloads/cloud/organization-notifications/receipt', 'high',
+    'Only the private release controller may check provider acceptance for an existing organization notice. No message is sent.'),
   tokenAuthenticatedRoute('POST', '/api/workloads/cloud/organization-notifications', 'high',
     'The private release controller for the selected release may send fixed organization notification templates to the configured reviewer or the same active verified account.'),
   {

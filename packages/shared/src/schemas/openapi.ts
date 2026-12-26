@@ -3488,20 +3488,36 @@ registry.register('PlatformCloudIdentityResponse', PlatformCloudIdentityResponse
 registry.register('TenantReleaseWorkAssignmentResponse', TenantReleaseWorkAssignmentResponseSchema);
 registry.register('SignedTenantReleaseActivationReceipt', SignedTenantReleaseActivationReceiptSchema);
 registry.register('ReleaseEffectSettlementStatus', ReleaseEffectSettlementStatusSchema);
-const { CloudOrganizationNotificationSchema } = await import('./platform-admin/cloud-organization-notification.js');
+const { CloudOrganizationNotificationSchema, NotificationReceiptQuery } = await import('./platform-admin/cloud-organization-notification.js');
 registry.registerComponent('securitySchemes', 'ReleaseControllerBearer', {
   type: 'http', scheme: 'bearer', description: 'Private credential for the release controller',
+});
+registry.registerPath({
+  method: 'post', path: '/api/workloads/cloud/organization-notifications/receipt',
+  ...authzExemption('POST', '/api/workloads/cloud/organization-notifications/receipt'),
+  security: [{ ReleaseControllerBearer: [] }],
+  request: {
+    headers: z.object({ 'x-enterpriseglue-release-id': z.string().min(1).max(256) }),
+    body: { required: true, content: { 'application/json': { schema: NotificationReceiptQuery } } },
+  },
+  responses: {
+    204: { description: 'Provider acceptance recorded. X-EnterpriseGlue-Notification is provider-accepted and X-EnterpriseGlue-Notification-Attempt matches the query.' },
+    400: { description: 'Invalid receipt query or serving release' },
+    401: { description: 'Private release-controller bearer credential required' },
+    404: { description: 'No matching acceptance receipt available' },
+  },
 });
 registry.registerPath({
   method: 'post', path: '/api/workloads/cloud/organization-notifications',
   ...authzExemption('POST', '/api/workloads/cloud/organization-notifications'),
   security: [{ ReleaseControllerBearer: [] }],
   request: {
-    headers: z.object({ 'x-enterpriseglue-release-id': z.string().min(1).max(256) }),
+    headers: z.object({ 'x-enterpriseglue-release-id': z.string().min(1).max(256),
+      'x-enterpriseglue-notification-attempt': z.uuid().optional() }),
     body: { required: true, content: { 'application/json': { schema: CloudOrganizationNotificationSchema } } },
   },
   responses: {
-    204: { description: 'The configured transport accepted the fixed notification' },
+    204: { description: 'The configured transport accepted the fixed notification. Named dispatches also return X-EnterpriseGlue-Notification provider-accepted and the matching X-EnterpriseGlue-Notification-Attempt.' },
     400: { description: 'Invalid notification or serving release identity' },
     401: { description: 'Private release-controller bearer credential required' },
     404: { description: 'Cloud email or the bound verified account is unavailable' },

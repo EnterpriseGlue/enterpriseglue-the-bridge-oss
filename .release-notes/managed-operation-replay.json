@@ -1,0 +1,82 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "managed-operation-replay",
+  "type": "fix",
+  "scope": "managed-release-runtime",
+  "breaking": false,
+  "audiences": [
+    "operators",
+    "developers",
+    "security"
+  ],
+  "summary": "Keep uncertain external operations fenced across restarts and let the private controller verify provider acceptance for an existing organization email.",
+  "userImpact": [
+    "Mission Control variable previews retain their display behavior with explicit module paths."
+  ],
+  "upgrade": {
+    "required": true,
+    "instructions": [
+      "Deploy the journal migration and release-bound host before enabling receipt checks in the managed worker."
+    ]
+  },
+  "configuration": [
+    "Receipt checks use the existing private release-controller credential."
+  ],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "The private organization notification transport accepts an optional attempt identifier. The separate receipt route is read-only and requires the original attempt."
+    ]
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": false,
+    "notes": [
+      "Keep all logical intents and dispatch attempts through recovery. No additional schema change is required."
+    ]
+  },
+  "security": [
+    "The receipt endpoint requires the exact serving release and controller authentication. It never accepts a caller-supplied outcome or returns message content.",
+    "Retry identifiers use resource metadata. They exclude rendered messages, uploaded files and plugin and engine request bodies."
+  ],
+  "documentation": [
+    "See the managed release effect settlement runbook."
+  ],
+  "knownLimitations": [
+    "Provider acceptance does not prove inbox delivery. Missing provider responses and historical gaps remain unresolved.",
+    "An unanswered unnamed email holds other unnamed sends to the same recipient until reconciliation. Git pushes share a scope per repository and branch."
+  ],
+  "rollback": [
+    "Keep admission closed when reverting to a worker that cannot verify a receipt. Preserve original attempts and reconcile outstanding work first."
+  ],
+  "validation": [
+    "Check concurrency across live cohorts, ambiguous replies, restart recovery, mismatched attempts and the private OpenAPI contract."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.42.0",
+      "newVersion": "0.42.1",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.35.0",
+      "newVersion": "0.35.1",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.33.7",
+      "newVersion": "0.33.8",
+      "impact": "patch"
+    }
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "documentation-maintainers",
+    "pages": [],
+    "reason": "The managed control plane and deployment procedure change internally. No customer setup or application interaction changes."
+  }
+}

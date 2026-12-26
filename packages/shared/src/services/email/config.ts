@@ -65,7 +65,8 @@ export async function sendEmailWithConfig(
   to: string,
   subject: string,
   html: string,
-  text?: string
+  text?: string,
+  operation?: { operationKey: string; dispatchKey?: string }
 ): Promise<{ success: boolean; error?: string; notConfigured?: true }> {
   const emailConfig = await getEmailConfigForTenant(tenantId);
 
@@ -75,6 +76,7 @@ export async function sendEmailWithConfig(
   }
 
   return sendWithProvider({
+    ...operation,
     provider: emailConfig.provider,
     apiKey: emailConfig.apiKey,
     fromName: emailConfig.fromName,

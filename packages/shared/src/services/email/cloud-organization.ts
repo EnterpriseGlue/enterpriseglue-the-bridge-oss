@@ -7,11 +7,31 @@ import { Tenant } from '../../infrastructure/persistence/entities/Tenant.js';
 import { User } from '@enterpriseglue/shared/infrastructure/persistence/entities/User.js';
 import { Errors } from '@enterpriseglue/shared/middleware/errorHandler.js';
 import { CloudOrganizationNotificationSchema, type CloudOrganizationNotification } from '@enterpriseglue/shared/schemas/platform-admin/cloud-organization-notification.js';
+import { journalEnabled, releaseJournal } from '../platform-admin/ReleaseEffectJournal.js';
 import { sendEmailWithConfig } from './config.js';
 
-export async function sendCloudOrganizationNotification(input: CloudOrganizationNotification): Promise<void> {
+type Notice = Pick<CloudOrganizationNotification, 'kind' | 'accountId' | 'requestId'>;
+
+// An organization notification has one immutable outbox identity. A worker
+// lease, release, email address or freshly rendered template is not its ID.
+function noticeKey(message: Notice) {
+  return JSON.stringify(['organization/v1', message.requestId.toLowerCase(), message.kind, message.accountId]);
+}
+
+function dispatchKey(message: Notice, attemptId: string) {
+  return JSON.stringify(['organization-attempt/v1', noticeKey(message), attemptId.toLowerCase()]);
+}
+
+export async function organizationNotificationAccepted(message: Notice & { attemptId: string }) {
+  if (!config.tenancyCloudRequired || !config.cloudAccountIdentityEnabled || !journalEnabled()) return false;
+  return await releaseJournal.confirmed('email_delivery', noticeKey(message)) &&
+    await releaseJournal.confirmed('email_delivery', dispatchKey(message, message.attemptId));
+}
+
+export async function sendCloudOrganizationNotification(input: CloudOrganizationNotification, attemptId?: string): Promise<void> {
   const message = CloudOrganizationNotificationSchema.parse(input);
   if (!config.tenancyCloudRequired || !config.cloudAccountIdentityEnabled) throw Errors.notFound('Cloud organization email');
+  if (attemptId && !journalEnabled()) throw Errors.conflict('Managed notification journal required');
   const url = new URL(config.frontendUrl);
   if (url.protocol !== 'https:') throw Errors.conflict('Cloud organization email requires the HTTPS app origin');
 
@@ -45,7 +65,9 @@ export async function sendCloudOrganizationNotification(input: CloudOrganization
       ? [['Requested by', message.email], ['Web address', new URL('/t/' + message.slug + '/', url).href]]
       : message.kind === 'rejected' ? [['Reason for declining', message.reason]] : [],
   });
-  const sent = await sendEmailWithConfig(undefined, recipient, mail.subject, mail.html, mail.text);
+  const sent = await sendEmailWithConfig(undefined, recipient, mail.subject, mail.html, mail.text,
+    ...(journalEnabled() ? [{ operationKey: noticeKey(message),
+      ...(attemptId ? { dispatchKey: dispatchKey(message, attemptId) } : {}) }] : []));
   if (sent.notConfigured) throw Errors.conflict('Cloud organization email is not configured');
   if (!sent.success) throw Errors.serviceUnavailable('Cloud organization email delivery');
 }

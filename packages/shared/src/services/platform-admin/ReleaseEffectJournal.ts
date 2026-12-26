@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { In, type DataSource, type EntityManager } from 'typeorm';
 import { ReleaseEffectEntry } from '../../infrastructure/persistence/entities/PluginPlatform.js';
 import { getDataSource } from '../../db/data-source.js';
@@ -115,27 +115,128 @@ export async function acknowledgeClaim(manager: EntityManager, sourceId: Journal
   if (id) await appendResult(manager, id, 'confirmed', receipt);
 }
 
+type InlineSource = 'plugin_gateway_invocation' | 'git_remote_mutation' | 'engine_api_mutation' | 'email_delivery' | 'tenant_secret_broker_mutation';
+
+// Only resource identifiers belong in the admission scope. Never derive
+// the key from a message, temporary credential, file or request payload.
+type InlineScope = readonly (string | number | null | undefined)[];
+function scopeDigest(scope: InlineScope) {
+  if (!Array.isArray(scope) || !scope.length || !scope.every(part =>
+    part == null || typeof part === 'string' || Number.isSafeInteger(part))) {
+    throw Error('Invalid operation scope');
+  }
+  return createHash('sha256').update(JSON.stringify(scope)).digest('hex');
+}
+
+async function observe(manager: EntityManager, requested: EffectIdentity) {
+  const repo = manager.getRepository(ReleaseEffectEntry);
+  const intent = await repo.findOneBy({ id: rowId(requested, 'intent') });
+  if (!intent) return 'absent';
+  // Intents are unique across releases, terminal keys belong to the ORIGINAL writer.
+  const owner = { ...requested, releaseId: intent.releaseId, cohortEpoch: Number(intent.cohortEpoch) };
+  if (!owner.releaseId || !Number.isSafeInteger(owner.cohortEpoch) || owner.cohortEpoch < 1 ||
+      intent.phase !== 'intent' || intent.sourceId !== requested.sourceId ||
+      intent.operationHash !== requested.operationHash || intent.receiptHash !== null) {
+    throw Error('Release intent mismatch');
+  }
+  const receipt = await repo.findOneBy({ id: rowId(owner, 'terminal') });
+  if (!receipt) return 'pending';
+  if (receipt.releaseId !== owner.releaseId || Number(receipt.cohortEpoch) !== owner.cohortEpoch ||
+      receipt.sourceId !== owner.sourceId || receipt.operationHash !== owner.operationHash ||
+      !digest.test(receipt.receiptHash ?? '') || !['confirmed', 'rejected'].includes(receipt.phase)) {
+    throw Error('Release receipt mismatch');
+  }
+  return receipt.phase;
+}
+
+// Repeated legitimate calls (for example advancing the same branch) need a
+// new slot only after their predecessor is terminal. Probe the contiguous
+// sequence by primary key in logarithmic time. The insert, not this lookup,
+// arbitrates simultaneous callers and overlapping release cohorts.
+async function nextKey(manager: EntityManager, runtime: ReleaseEffectRuntimeBindingV1,
+  source: InlineSource, scope: InlineScope) {
+  const base = 'inline/v1/' + scopeDigest(scope) + '/';
+  const occupied = async (slot: number) => {
+    const id = identity(runtime, source, base + slot);
+    if (!id) throw Error('Missing release binding');
+    const state = await observe(manager, id);
+    if (state === 'pending') throw Error('Release operation requires reconciliation');
+    return state !== 'absent';
+  };
+  if (!await occupied(0)) return base + '0';
+  let low = 0, high = 1;
+  while (await occupied(high)) {
+    low = high;
+    high *= 2;
+    if (!Number.isSafeInteger(high)) throw Error('Release operation sequence exhausted');
+  }
+  while (high - low > 1) {
+    const middle = Math.floor(low + (high - low) / 2);
+    if (await occupied(middle)) low = middle;
+    else high = middle;
+  }
+  return base + high;
+}
+
 export class ReleaseEffectJournal {
   constructor(
     private readonly database: () => Promise<DataSource> = () => getDataSource(),
     private readonly binding: () => ReleaseEffectRuntimeBindingV1 = () => configuredReleaseEffectRuntimeBinding(),
   ) {}
 
-  async begin(sourceId: JournalSource, key: string = randomUUID()) {
-    const runtime = this.binding();
-    if (!identity(runtime, sourceId, key)) return null;
+  async confirmed(sourceId: JournalSource, key: string): Promise<boolean> {
+    const id = identity(this.binding(), sourceId, key);
+    if (!id) return false;
     const db = await this.database();
-    const id = await db.transaction(manager => insertIntent(manager, sourceId, key, runtime));
-    if (!id) throw Error('Release operation missing');
+    return await observe(db.manager, id) === 'confirmed';
+  }
+
+  begin(sourceId: JournalSource, key: string, attemptKey?: string) {
+    return this.admit(sourceId, () => key, attemptKey);
+  }
+
+  beginInline(sourceId: InlineSource, scope: InlineScope, attemptKey?: string) {
+    return this.admit(sourceId, (manager, binding) => nextKey(manager, binding, sourceId, scope), attemptKey);
+  }
+
+  // A logical operation and a named dispatch attempt can have different
+  // lifetimes. Commit both claims before I/O, and both outcomes together.
+  // Neither changing an attempt ID nor reusing an old ID can authorize a send.
+  private async admit(sourceId: JournalSource,
+    key: (manager: EntityManager, binding: ReleaseEffectRuntimeBindingV1) => string | Promise<string>, attemptKey?: string) {
+    const runtime = this.binding();
+    if (!identity(runtime, sourceId, 'binding')) return null;
+    const db = await this.database();
+    const [id, attempt] = await db.transaction(async manager => {
+      const operation = await insertIntent(manager, sourceId, await key(manager, runtime), runtime);
+      const dispatch = attemptKey === undefined ? null : await insertIntent(manager, sourceId, attemptKey, runtime);
+      if (!operation || (attemptKey !== undefined && !dispatch)) throw Error('Release operation missing');
+      return [operation, dispatch] as const;
+    });
     return Object.freeze({
       operation: id.operationHash,
-      confirm: (evidence: string) => appendResult(db.manager, id, 'confirmed', evidence),
+      confirm: (evidence: string) => {
+        if (!attempt) return appendResult(db.manager, id, 'confirmed', evidence);
+        return db.transaction(async manager => {
+          await appendResult(manager, id, 'confirmed', evidence);
+          await appendResult(manager, attempt, 'confirmed', evidence);
+        });
+      },
     });
   }
 
   async run<T>(sourceId: JournalSource, dispatch: () => Promise<T>,
-    terminal: (value: T) => string | undefined, key?: string): Promise<T> {
-    const pending = await this.begin(sourceId, key);
+    terminal: (value: T) => string | undefined, key: string): Promise<T> {
+    return this.dispatch(await this.begin(sourceId, key), dispatch, terminal);
+  }
+
+  async runInline<T>(sourceId: InlineSource, scope: InlineScope, dispatch: () => Promise<T>,
+    terminal: (value: T) => string | undefined): Promise<T> {
+    return this.dispatch(await this.beginInline(sourceId, scope), dispatch, terminal);
+  }
+
+  private async dispatch<T>(pending: Awaited<ReturnType<ReleaseEffectJournal['begin']>>,
+    dispatch: () => Promise<T>, terminal: (value: T) => string | undefined) {
     const value = await dispatch();
     if (pending) {
       const evidence = terminal(value);

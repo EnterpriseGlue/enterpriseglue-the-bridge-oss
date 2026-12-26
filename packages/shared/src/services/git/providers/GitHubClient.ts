@@ -85,7 +85,8 @@ export class GitHubClient implements GitProviderClient {
   }
 
   async createRepository(options: CreateRepoOptions): Promise<RepoInfo> {
-    return releaseJournal.run('git_remote_mutation', () => this.createRepositoryOnce(options), result => result.id);
+    return releaseJournal.runInline('git_remote_mutation', [this.type, 'createRepository', options.organization ?? null, options.name],
+      () => this.createRepositoryOnce(options), result => result.id);
   }
 
   private async createRepositoryOnce(options: CreateRepoOptions): Promise<RepoInfo> {
@@ -154,12 +155,13 @@ export class GitHubClient implements GitProviderClient {
   }
 
   async deleteRepository(repo: string): Promise<void> {
-    return releaseJournal.run('git_remote_mutation', () => this.deleteRepositoryOnce(repo), () => 'delete-acknowledged');
+    await releaseJournal.runInline('git_remote_mutation', [this.type, 'deleteRepository', ...this.parseRepo(repo).map(segment => segment.toLowerCase())],
+      () => this.deleteRepositoryOnce(repo), status => status === 204 ? 'DELETE 204' : undefined);
   }
 
-  private async deleteRepositoryOnce(repo: string): Promise<void> {
+  private async deleteRepositoryOnce(repo: string): Promise<number> {
     const [owner, name] = this.parseRepo(repo);
-    await this.octokit.rest.repos.delete({ owner, repo: name });
+    return (await this.octokit.rest.repos.delete({ owner, repo: name })).status;
   }
 
   async getBranches(repo: string): Promise<BranchInfo[]> {
@@ -182,7 +184,8 @@ export class GitHubClient implements GitProviderClient {
   }
 
   async createBranch(repo: string, branchName: string, fromBranch?: string): Promise<BranchInfo> {
-    return releaseJournal.run('git_remote_mutation', () => this.createBranchOnce(repo, branchName, fromBranch), result => result.sha);
+    return releaseJournal.runInline('git_remote_mutation', [this.type, 'createBranch', ...this.parseRepo(repo).map(segment => segment.toLowerCase()), branchName],
+      () => this.createBranchOnce(repo, branchName, fromBranch), result => result.sha);
   }
 
   private async createBranchOnce(repo: string, branchName: string, fromBranch?: string): Promise<BranchInfo> {
@@ -213,7 +216,8 @@ export class GitHubClient implements GitProviderClient {
   }
 
   async pushFiles(options: PushOptions): Promise<CommitInfo> {
-    return releaseJournal.run('git_remote_mutation', () => this.pushFilesOnce(options), result => result.sha);
+    return releaseJournal.runInline('git_remote_mutation', [this.type, 'pushFiles', ...this.parseRepo(options.repo).map(segment => segment.toLowerCase()), options.branch],
+      () => this.pushFilesOnce(options), result => result.sha);
   }
 
   private async pushFilesOnce(options: PushOptions): Promise<CommitInfo> {
@@ -492,7 +496,8 @@ export class GitHubClient implements GitProviderClient {
   }
 
   async createTag(repo: string, tagName: string, commitSha: string, message?: string): Promise<{ name: string; sha: string }> {
-    return releaseJournal.run('git_remote_mutation', () => this.createTagOnce(repo, tagName, commitSha, message), result => result.sha);
+    return releaseJournal.runInline('git_remote_mutation', [this.type, 'createTag', ...this.parseRepo(repo).map(segment => segment.toLowerCase()), tagName],
+      () => this.createTagOnce(repo, tagName, commitSha, message), result => result.sha);
   }
 
   private async createTagOnce(repo: string, tagName: string, commitSha: string, message?: string): Promise<{ name: string; sha: string }> {

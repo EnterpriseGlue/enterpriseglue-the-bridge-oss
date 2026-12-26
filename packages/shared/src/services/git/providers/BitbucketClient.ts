@@ -46,7 +46,7 @@ function createBitbucketApi(token: string) {
       throw requestError(response.status);
     }
     const text = await response.text();
-    return { data: text && /(?:application\/json|\+json)(?:;|$)/i.test(response.headers.get('content-type') ?? '') ? JSON.parse(text) : text };
+    return { status: response.status, data: text && /(?:application\/json|\+json)(?:;|$)/i.test(response.headers.get('content-type') ?? '') ? JSON.parse(text) : text };
   };
   const refs = (p: RepositoryPath, kind: 'branches' | 'tags') => `${repositoryPath(p)}/refs/${kind}`;
   return {
@@ -133,7 +133,8 @@ export class BitbucketClient implements GitProviderClient {
   }
 
   async createRepository(options: CreateRepoOptions): Promise<RepoInfo> {
-    return releaseJournal.run('git_remote_mutation', () => this.createRepositoryOnce(options), result => result.id);
+    return releaseJournal.runInline('git_remote_mutation', [this.type, 'createRepository', options.organization ?? null, options.name],
+      () => this.createRepositoryOnce(options), result => result.id);
   }
 
   private async createRepositoryOnce(options: CreateRepoOptions): Promise<RepoInfo> {
@@ -188,15 +189,17 @@ export class BitbucketClient implements GitProviderClient {
   }
 
   async deleteRepository(repo: string): Promise<void> {
-    return releaseJournal.run('git_remote_mutation', () => this.deleteRepositoryOnce(repo), () => 'delete-acknowledged');
+    await releaseJournal.runInline('git_remote_mutation', [this.type, 'deleteRepository', ...this.parseRepo(repo).map(segment => segment.toLowerCase())],
+      () => this.deleteRepositoryOnce(repo), status => status === 204 ? 'DELETE 204' : undefined);
   }
 
-  private async deleteRepositoryOnce(repo: string): Promise<void> {
+  private async deleteRepositoryOnce(repo: string): Promise<number> {
     const [workspace, repoSlug] = this.parseRepo(repo);
-    await this.bitbucket.repositories.delete({
+    const result = await this.bitbucket.repositories.delete({
       workspace,
       repo_slug: repoSlug,
     });
+    return result.status;
   }
 
   async getBranches(repo: string): Promise<BranchInfo[]> {
@@ -222,7 +225,8 @@ export class BitbucketClient implements GitProviderClient {
   }
 
   async createBranch(repo: string, branchName: string, fromBranch?: string): Promise<BranchInfo> {
-    return releaseJournal.run('git_remote_mutation', () => this.createBranchOnce(repo, branchName, fromBranch), result => result.sha);
+    return releaseJournal.runInline('git_remote_mutation', [this.type, 'createBranch', ...this.parseRepo(repo).map(segment => segment.toLowerCase()), branchName],
+      () => this.createBranchOnce(repo, branchName, fromBranch), result => result.sha);
   }
 
   private async createBranchOnce(repo: string, branchName: string, fromBranch?: string): Promise<BranchInfo> {
@@ -257,7 +261,8 @@ export class BitbucketClient implements GitProviderClient {
   }
 
   async pushFiles(options: PushOptions): Promise<CommitInfo> {
-    return releaseJournal.run('git_remote_mutation', () => this.pushFilesOnce(options), result => result.sha);
+    return releaseJournal.runInline('git_remote_mutation', [this.type, 'pushFiles', ...this.parseRepo(options.repo).map(segment => segment.toLowerCase()), options.branch],
+      () => this.pushFilesOnce(options), result => result.sha);
   }
 
   private async pushFilesOnce(options: PushOptions): Promise<CommitInfo> {
@@ -427,7 +432,8 @@ export class BitbucketClient implements GitProviderClient {
   }
 
   async createTag(repo: string, tagName: string, commitSha: string, _message?: string): Promise<{ name: string; sha: string }> {
-    return releaseJournal.run('git_remote_mutation', () => this.createTagOnce(repo, tagName, commitSha, _message), result => result.sha);
+    return releaseJournal.runInline('git_remote_mutation', [this.type, 'createTag', ...this.parseRepo(repo).map(segment => segment.toLowerCase()), tagName],
+      () => this.createTagOnce(repo, tagName, commitSha, _message), result => result.sha);
   }
 
   private async createTagOnce(repo: string, tagName: string, commitSha: string, _message?: string): Promise<{ name: string; sha: string }> {
