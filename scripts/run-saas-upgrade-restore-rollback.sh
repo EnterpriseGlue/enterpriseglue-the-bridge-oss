@@ -3,11 +3,27 @@ set -Eeuo pipefail
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 artifact_dir="${SAAS_RECOVERY_ARTIFACT_DIR:-$root_dir/.artifacts/saas-upgrade-restore-rollback}"
-temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/enterpriseglue-saas-recovery.XXXXXX")"
 postgres_name="eg-saas-recovery-db-${RANDOM}${RANDOM}"
 baseline_name="eg-saas-recovery-baseline-${RANDOM}${RANDOM}"
 predecessor_overlap_name="eg-saas-recovery-predecessor-${RANDOM}${RANDOM}"
 network_name="eg-saas-recovery-${RANDOM}${RANDOM}"
+network_id=""
+# A busy development daemon may have exhausted its default bridge pools.
+# Keep the normal Docker allocator in CI. Only a distinct, private /28 is
+# accepted for local runs. Docker must still reject any overlapping range.
+recovery_subnet="${SAAS_RECOVERY_SUBNET:-}"
+if [[ -n "$recovery_subnet" ]]; then
+  node - "$recovery_subnet" <<'NODE'
+const [address, bits, ...extra] = process.argv[2].split('/');
+const [a, b, , last] = address.split('.').map(Number);
+if (require('node:net').isIPv4(address) === false || bits !== '28' || extra.length ||
+    last % 16 !== 0 || !(a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168))) {
+  console.error('[saas-recovery] Expected a private IPv4 /28 network address.');
+  process.exit(2);
+}
+NODE
+fi
+temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/enterpriseglue-saas-recovery.XXXXXX")"
 baseline_image="${SAAS_BASELINE_BACKEND_IMAGE:-ghcr.io/enterpriseglue/enterpriseglue-the-bridge-oss-backend:v0.18.0}"
 predecessor_image="ghcr.io/enterpriseglue/enterpriseglue-the-bridge-oss-backend@sha256:21b196a9ece726dac9f6a492cbb030c9dab6efadedf1f3f5ac842219027a3646"
 predecessor_tag=v0.24.2
@@ -50,7 +66,7 @@ cleanup() {
   trap - EXIT
   capture_diagnostics
   docker rm -f "$baseline_name" "$predecessor_overlap_name" "$postgres_name" >/dev/null 2>&1 || true
-  docker network rm "$network_name" >/dev/null 2>&1 || true
+  if [[ -n "$network_id" ]]; then docker network rm "$network_id" >/dev/null 2>&1 || true; fi
   rm -rf "$temp_dir"
   exit "$status"
 }
@@ -99,7 +115,11 @@ if [[ "$bridge_labels" != "$bridge_revision $bridge_tag" ]]; then
   exit 1
 fi
 
-docker network create "$network_name" >/dev/null
+if [[ -n "$recovery_subnet" ]]; then
+  network_id="$(docker network create --subnet "$recovery_subnet" "$network_name")"
+else
+  network_id="$(docker network create "$network_name")"
+fi
 docker run --name "$postgres_name" \
   --network "$network_name" \
   --network-alias db \
@@ -222,6 +242,52 @@ try {
 }
 NODE
   )
+}
+
+# Exercise a real runtime admission outside both the migration and read-only
+# verification paths. No external provider is contacted by this fixture.
+probe_recovery_journal() {
+  NODE_ENV=production DATABASE_TYPE=postgres POSTGRES_HOST=127.0.0.1 \
+    POSTGRES_PORT="$database_port" POSTGRES_USER="$runtime_user" POSTGRES_PASSWORD="$runtime_password" \
+    POSTGRES_DATABASE="$database_name" POSTGRES_SCHEMA=main POSTGRES_SSL=false \
+    JWT_SECRET=disposable-recovery-jwt-secret-0123456789abcdef \
+    ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+    ADMIN_EMAIL=recovery-admin@example.test ADMIN_PASSWORD=Disposable-Recovery-Admin-Password-2026 \
+    FRONTEND_URL=http://frontend.invalid EG_TENANCY_MODE=pooled EG_TENANT_RLS_ENFORCED=true \
+    EG_TENANT_PLACEMENT_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+    node --input-type=module - "$1" <<'NODE'
+import assert from 'node:assert/strict';
+import { getDataSource, closeDataSource } from './backend/dist/packages/shared/src/db/data-source.js';
+import { ReleaseEffectSettlementService } from './backend/dist/packages/shared/src/services/platform-admin/ReleaseEffectSettlementService.js';
+import { ReleaseEffectJournal } from './backend/dist/packages/shared/src/services/platform-admin/ReleaseEffectJournal.js';
+
+const phase = process.argv[2];
+assert.ok(phase === 'before' || phase === 'restored');
+const binding = { releaseId: 'sha256:' + '7'.repeat(64), cohortEpoch: 1700000000139, managedPooledCloud: true };
+const journal = new ReleaseEffectJournal(getDataSource, () => binding);
+const service = new ReleaseEffectSettlementService(getDataSource, () => binding);
+let calls = 0;
+const dispatch = () => journal.run('email_delivery', async () => {
+  calls++;
+  throw Error('fixture lost acknowledgement');
+}, () => undefined, 'fixture-delivery');
+try {
+  if (phase === 'before') {
+    await service.open({ ...binding, expectedRevision: 0 });
+    await assert.rejects(dispatch(), /fixture lost acknowledgement/);
+    assert.equal(calls, 1);
+  } else {
+    await assert.rejects(dispatch(), /already admitted/);
+    assert.equal(calls, 0);
+  }
+  const state = await service.status(binding);
+  assert.equal(state.state, 'open');
+  assert.equal(state.journal.admitted.email_delivery, 1);
+  assert.equal(state.journal.outstanding.email_delivery, 1);
+  assert.equal(state.eligibleForShutdown, false);
+  console.log('journal-digest=' + state.journal.digest);
+} finally { await closeDataSource(); }
+NODE
 }
 
 run_predecessor_migrations() {
@@ -535,13 +601,14 @@ run_predecessor_overlap verify \
   > "$artifact_dir/v0.24.2-verify-only-legacy-access.log" 2>&1
 echo '[saas-recovery] Draining the legacy consumer before 0132 policy enforcement.'
 docker rm -f "$predecessor_overlap_name" >/dev/null 2>&1 || true
-echo '[saas-recovery] Applying the bounded current 0131 -> 0132 -> 0133 owner transition.'
+echo '[saas-recovery] Applying the bounded owner transition from 0131 through 0139.'
 cd "$root_dir"
 pnpm --filter webmodeler-backend run build >/dev/null
 run_current_owner_migration \
   > "$artifact_dir/current-upgrade-migrations.log" 2>&1
 run_migrations_from "$root_dir" verify \
   > "$artifact_dir/current-upgrade-verify.log" 2>&1
+probe_recovery_journal before > "$artifact_dir/journal-before.log" 2>&1
 
 docker exec "$postgres_name" pg_dump -U postgres -d "$database_name" -Fc \
   > "$artifact_dir/current-upgraded.dump"
@@ -554,6 +621,10 @@ docker exec -i "$postgres_name" pg_restore -U postgres -d "$database_name" \
   < "$artifact_dir/current-upgraded.dump"
 run_migrations_from "$root_dir" verify \
   > "$artifact_dir/restored-database-verify.log" 2>&1
+probe_recovery_journal restored > "$artifact_dir/journal-restored.log" 2>&1
+before_receipt="$(grep -E '^journal-digest=[0-9a-f]{64}$' "$artifact_dir/journal-before.log")"
+after_receipt="$(grep -E '^journal-digest=[0-9a-f]{64}$' "$artifact_dir/journal-restored.log")"
+[[ "$before_receipt" == "$after_receipt" ]] || { echo '[saas-recovery] Restored journal differs.' >&2; exit 1; }
 
 docker exec "$postgres_name" psql -v ON_ERROR_STOP=1 -U postgres -d "$database_name" \
   -At -F, -c "
@@ -582,7 +653,7 @@ docker exec "$postgres_name" psql -v ON_ERROR_STOP=1 -U postgres -d "$database_n
   " > "$artifact_dir/restored-state.csv"
 
 restored_state="$(cat "$artifact_dir/restored-state.csv")"
-if [[ ! "$restored_state" =~ ^3,3,2,1,3,3,[0-9]+$ ]]; then
+if [[ ! "$restored_state" =~ ^3,3,2,1,3,3,140$ ]]; then
   echo "[saas-recovery] Restored state is incomplete: ${restored_state}" >&2
   exit 1
 fi
@@ -604,7 +675,8 @@ stop_baseline_capture v0.18.0-application-restored-rollback
   echo "schema_predecessor_digest=${predecessor_image#*@}"
   echo "compatibility_bridge=${bridge_tag}@${bridge_revision}"
   echo "compatibility_bridge_digest=${bridge_image#*@}"
-  echo 'owner_transition=signed-0130-to-0131-then-bounded-0131-to-0132-to-0133'
+  echo 'owner_transition=signed-0130-to-0131-then-bounded-0131-through-0139'
+  echo 'journal=restored-with-unresolved-delivery-no-replay'
   echo 'application_startup=verify-only-restricted-runtime'
   echo 'upgrade=populated-security-policy-with-separate-runtime-role'
   echo 'policy_epoch=explicit-context-after-old-consumer-drain'

@@ -1,3 +1,4 @@
+import { releaseJournal } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectJournal.js';
 /**
  * Base interface for Git provider adapters
  * Supports GitHub, GitLab, Azure DevOps, Bitbucket
@@ -98,6 +99,7 @@ export abstract class BaseGitProvider {
     accessToken: string,
     body?: any
   ): Promise<T> {
+    const effect = method === 'GET' ? null : await releaseJournal.begin('git_remote_mutation');
     const response = await fetchAdminIntegrationEndpoint(url, {
       method,
       headers: {
@@ -112,6 +114,8 @@ export abstract class BaseGitProvider {
       throw new Error(`Git provider API returned HTTP ${response.status}`);
     }
 
-    return readAdminIntegrationJsonResponse<T>(response, 'Git provider API');
+    const parsed = await readAdminIntegrationJsonResponse<T>(response, 'Git provider API');
+    if (effect && response.status !== 202) await effect.confirm(JSON.stringify([effect.operation, response.status]));
+    return parsed;
   }
 }

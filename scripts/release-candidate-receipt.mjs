@@ -117,8 +117,8 @@ async function collectArtifacts(artifactDirectory) {
 async function readSchemaEpochManifest(artifactDirectory) {
   const manifest = JSON.parse(await readFile(path.join(artifactDirectory, SCHEMA_EPOCH_MANIFEST_PATH), 'utf8'))
   if (
-    manifest?.schemaVersion !== 'enterpriseglue-schema-epoch/v7'
-    || manifest?.id !== 'postgres-engine-connection-policy-v7'
+    manifest?.schemaVersion !== 'enterpriseglue-schema-epoch/v8'
+    || manifest?.id !== 'postgres-release-effect-journal-v8'
     || manifest?.roles?.applicationStartup?.mode !== 'verify-only'
     || manifest?.roles?.preflight?.mode !== 'verify-runtime-grant'
     || manifest?.roles?.ownerMigration?.mode !== 'apply-through-executable'
@@ -134,9 +134,9 @@ async function readSchemaEpochManifest(artifactDirectory) {
     || manifest?.roles?.ownerMigration?.intermediate?.timestamp !== 1700000000132
     || manifest?.target?.databaseType !== 'postgres'
     || manifest?.target?.tenancyMode !== 'pooled'
-    || manifest?.executableMigrationInventory?.through !== 1700000000138
-    || manifest?.executableMigrationInventory?.count !== 139
-    || manifest?.executableMigrationInventory?.sha256 !== 'e886ccae4abadc09333c681208044b49ea6473fb9ab3c841e038504d1481cfb5'
+    || manifest?.executableMigrationInventory?.through !== 1700000000139
+    || manifest?.executableMigrationInventory?.count !== 140
+    || manifest?.executableMigrationInventory?.sha256 !== '4af0dc3ddc72616fb79e49f95161d172e08c83ac49152fc6131e899c3ba79502'
     || manifest?.upgradeContract?.minimumDatabaseEpoch?.through !== 1700000000131
     || manifest?.upgradeContract?.minimumDatabaseEpoch?.count !== manifest?.roles?.ownerMigration?.from?.count
     || manifest?.upgradeContract?.minimumDatabaseEpoch?.sha256 !== manifest?.roles?.ownerMigration?.from?.sha256
@@ -144,15 +144,15 @@ async function readSchemaEpochManifest(artifactDirectory) {
     || manifest?.upgradeContract?.freshDatabase !== 'requires-separate-signed-bootstrap'
     || manifest?.upgradeContract?.emptyMigrationLedger !== 'requires-separate-signed-recovery'
     || manifest?.executableImplementationInventory?.algorithm !== 'sha256-source-v1'
-    || manifest?.executableImplementationInventory?.purpose !== 'owner-transition-1700000000131-to-1700000000138-engine-connection-policy/v1'
-    || manifest?.roles?.ownerMigration?.runtimeGrant !== 'configured-role-release-effect-cohorts-cloud-passkeys-and-domain-membership/v1'
-    || manifest?.executableImplementationInventory?.count !== 31
+    || manifest?.executableImplementationInventory?.purpose !== 'owner-transition-1700000000131-to-1700000000139-release-effect-journal/v1'
+    || manifest?.roles?.ownerMigration?.runtimeGrant !== 'configured-role-release-effects-and-identity/v2'
+    || manifest?.executableImplementationInventory?.count !== 33
     || !/^[0-9a-f]{64}$/.test(manifest?.executableImplementationInventory?.sha256 || '')
     || manifest?.releaseEffectInventory?.version !== 'release-effect-inventory.enterpriseglue.io/v1'
     || !/^[0-9a-f]{64}$/.test(manifest?.releaseEffectInventory?.sha256 || '')
     || manifest?.roles?.ownerMigration?.through !== manifest.executableMigrationInventory.through
     || !Array.isArray(manifest?.acceptedDatabaseEpochs)
-    || manifest.acceptedDatabaseEpochs.length !== 7
+    || manifest.acceptedDatabaseEpochs.length !== 8
     || manifest.acceptedDatabaseEpochs[0]?.through !== 1700000000131
     || manifest.acceptedDatabaseEpochs[0]?.id !== 'pre-enforcement'
     || manifest.acceptedDatabaseEpochs[0]?.postgresPolicyProfile !== DUAL_POLICY_PROFILE
@@ -171,7 +171,12 @@ async function readSchemaEpochManifest(artifactDirectory) {
     || manifest.acceptedDatabaseEpochs[3]?.count !== 136
     || manifest.acceptedDatabaseEpochs[3]?.id !== 'tenant-sso-connections'
     || manifest.acceptedDatabaseEpochs[3]?.postgresPolicyProfile !== EXPLICIT_POLICY_PROFILE
-    || manifest.acceptedDatabaseEpochs[6]?.sha256 !== manifest.executableMigrationInventory.sha256
+    || manifest.acceptedDatabaseEpochs[7]?.sha256 !== manifest.executableMigrationInventory.sha256
+    || manifest.acceptedDatabaseEpochs[7]?.id !== 'release-effect-journal'
+    || manifest.acceptedDatabaseEpochs[7]?.through !== 1700000000139
+    || manifest.acceptedDatabaseEpochs[7]?.count !== 140
+    || manifest.acceptedDatabaseEpochs[7]?.postgresPolicyProfile !== EXPLICIT_POLICY_PROFILE
+    || manifest.acceptedDatabaseEpochs[6]?.sha256 !== 'e886ccae4abadc09333c681208044b49ea6473fb9ab3c841e038504d1481cfb5'
     || manifest.acceptedDatabaseEpochs[6]?.id !== 'engine-connection-policy'
     || manifest.acceptedDatabaseEpochs[6]?.through !== 1700000000138
     || manifest.acceptedDatabaseEpochs[6]?.count !== 139

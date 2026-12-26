@@ -27,6 +27,7 @@ import { refreshPostgresRuntimeGrants } from './postgres-runtime-grants.js';
 import { withPostgresMigrationContext } from './postgres-migration-context.js';
 import {
   grantSchemaEpochReleaseEffectCohortRuntimePrivileges,
+  checkReleaseJournalAccess,
   verifySchemaEpochReleaseEffectCohortRuntimePrivileges,
 } from './schema-epoch-runtime-grant.js';
 import {
@@ -569,7 +570,7 @@ async function verifySchemaEpochPolicy(
   }
 }
 
-/** Execute the signed 0131 through 0138 transition without bootstrap or baseline
+/** Execute the signed 0131 through 0139 transition without bootstrap or baseline
  * paths. Only the 0135 data repair leases owner access to the two group tables;
  * every stage's exact ledger and policy are verified before the next stage. */
 async function runBoundedSchemaEpochOwnerMigration(
@@ -646,8 +647,8 @@ async function runBoundedSchemaEpochOwnerMigration(
   const verifiedRunner = dataSource.createQueryRunner();
   try {
     const accepted = await verifyExecutedSchemaEpoch(dataSource, verifiedRunner, manifest);
-    if (accepted.id !== 'engine-connection-policy') {
-      throw new Error('Signed owner transition did not reach the exact 0138 engine connection policy ledger');
+    if (accepted.id !== 'release-effect-journal') {
+      throw new Error('Signed owner transition did not reach the exact 0139 release journal ledger');
     }
     const cohortMetadata = dataSource.getMetadata('ReleaseEffectCohort');
     await assertReleaseEffectCohortTableShape(
@@ -658,6 +659,7 @@ async function runBoundedSchemaEpochOwnerMigration(
     if (runtimeRole !== undefined) {
       await grantSchemaEpochReleaseEffectCohortRuntimePrivileges(dataSource, verifiedRunner, runtimeRole);
       await grantSchemaEpochCloudPasskeyRuntimePrivileges(dataSource, verifiedRunner, runtimeRole);
+      await checkReleaseJournalAccess(dataSource, verifiedRunner, runtimeRole, true);
     }
     console.log(
       `  ✅ Verified immutable database schema epoch ${accepted.id} ` +
@@ -805,6 +807,10 @@ async function runMigrationsForInvocation(
             // transformations against it.
             // Only an empty schema is proof of a new installation. Repair, recovery
             // and ordinary seeding must retain the legacy permission gate.
+            // Evidence is deliberately excluded from TypeORM synchronize.
+            // Apply its real DDL before recording the fresh baseline.
+            const journal = dataSource.migrations.find(m => m.name === 'AddReleaseEffectJournal1700000000139');
+            if (journal) await journal.up(queryRunner);
             await insertInitialSettings(dataSource, 'self_service', Date.now());
             await recordFreshMigrationBaseline(dataSource, queryRunner, dbType);
             initializedFreshSchema = true;
@@ -843,6 +849,9 @@ async function runMigrationsForInvocation(
       const epochRunner = dataSource.createQueryRunner();
       try {
         acceptedDatabaseEpoch = await verifyExecutedSchemaEpoch(dataSource, epochRunner, schemaEpochManifest);
+        if (process.env.EG_TENANT_RELEASE_EFFECT_COHORT_EPOCH && acceptedDatabaseEpoch.id !== 'release-effect-journal') {
+          throw new Error('Managed effects require the signed journal migration before application startup');
+        }
       } finally {
         await epochRunner.release();
       }
@@ -887,6 +896,9 @@ async function runMigrationsForInvocation(
         if (schemaEpochPreflight && runtimeRole !== undefined) {
           await verifySchemaEpochReleaseEffectCohortRuntimePrivileges(dataSource, integrityRunner, runtimeRole);
           await verifySchemaEpochCloudPasskeyRuntimePrivileges(dataSource, integrityRunner, runtimeRole);
+          if (acceptedDatabaseEpoch?.id === 'release-effect-journal') {
+            await checkReleaseJournalAccess(dataSource, integrityRunner, runtimeRole, false);
+          }
         }
       }
       if (!schemaEpochPreflight) {

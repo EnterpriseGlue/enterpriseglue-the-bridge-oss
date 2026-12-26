@@ -1,3 +1,4 @@
+import { releaseJournal } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectJournal.js';
 import {
   createHash,
   createPrivateKey,
@@ -245,7 +246,8 @@ implements PluginDiagnosticCollectorV1 {
         throw classified(error, 'collector_bundle_signing_failed');
       }
       try {
-        const receipt = await this.handoff(plugin, bundle);
+        const receipt = await releaseJournal.run('diagnostic_bundle_handoff',
+          () => this.handoff(plugin, bundle), value => value.bundleRef, bundle.bundleRef);
         const result = {
           intentRef,
           status: 'sanitized_bundle_ready' as const,

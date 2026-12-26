@@ -15,7 +15,7 @@ import { getDataSource, adapter } from '@enterpriseglue/shared/db/data-source.js
 import { permissionService } from '@enterpriseglue/shared/services/platform-admin/permissions.js';
 import { refreshPostgresRuntimeGrants } from '@enterpriseglue/shared/db/postgres-runtime-grants.js';
 import {
-  grantSchemaEpochReleaseEffectCohortRuntimePrivileges,
+  checkReleaseJournalAccess, grantSchemaEpochReleaseEffectCohortRuntimePrivileges,
   verifySchemaEpochReleaseEffectCohortRuntimePrivileges,
 } from '@enterpriseglue/shared/db/schema-epoch-runtime-grant.js';
 import {
@@ -65,6 +65,7 @@ vi.mock('@enterpriseglue/shared/db/postgres-runtime-grants.js', () => ({
 }));
 
 vi.mock('@enterpriseglue/shared/db/schema-epoch-runtime-grant.js', () => ({
+  checkReleaseJournalAccess: vi.fn().mockResolvedValue(undefined),
   grantSchemaEpochReleaseEffectCohortRuntimePrivileges: vi.fn().mockResolvedValue(undefined),
   verifySchemaEpochReleaseEffectCohortRuntimePrivileges: vi.fn().mockResolvedValue(undefined),
 }));
@@ -251,7 +252,7 @@ describe('runMigrations bootstrap behavior', () => {
           'EnforceExplicitPostgresContext1700000000132', 'AddCloudEmailPasskeys1700000000133',
           'AddSsoConnections1700000000134', 'RestorePlatformGroupOwnership1700000000135',
           'AddDomainMembership1700000000136',
-          'AddEngineConnectionPolicy1700000000138',
+          'AddEngineConnectionPolicy1700000000138', 'AddReleaseEffectJournal1700000000139',
         ][dataSource.runMigrations.mock.calls.length - 1]);
       }),
       transaction: vi.fn(),
@@ -272,13 +273,15 @@ describe('runMigrations bootstrap behavior', () => {
       .mockResolvedValueOnce({ ...loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[3] })
       .mockResolvedValueOnce({ ...loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[4] })
       .mockResolvedValueOnce({ ...loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[5] })
-      .mockResolvedValue({ ...loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[6] });
+      .mockResolvedValueOnce({ ...loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[6] })
+      .mockResolvedValue({ ...loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[7] });
 
     try {
       await runSchemaEpochOwnerMigrations();
-      expect(dataSource.runMigrations).toHaveBeenCalledTimes(6);
+      expect(dataSource.runMigrations).toHaveBeenCalledTimes(7);
+      expect(checkReleaseJournalAccess).toHaveBeenCalledWith(dataSource, policyRunner, 'eg_runtime', true);
       expect(verifyOwnerMigrationStartingEpoch).toHaveBeenCalledOnce();
-      expect(dataSource.migrations[dataSource.migrations.length - 1]?.name).toBe('AddEngineConnectionPolicy1700000000138');
+      expect(dataSource.migrations[dataSource.migrations.length - 1]?.name).toBe('AddReleaseEffectJournal1700000000139');
       expect(dataSource.migrations.some((migration: { name?: string }) =>
         migration.name === 'EnforceExplicitPostgresContext1700000000132')).toBe(true);
       expect(dataSource.synchronize).not.toHaveBeenCalled();
@@ -381,11 +384,12 @@ describe('runMigrations bootstrap behavior', () => {
     }).mockResolvedValueOnce(loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[3])
       .mockResolvedValueOnce(loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[4])
       .mockResolvedValueOnce(loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[5])
-      .mockResolvedValue(loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[6]);
+      .mockResolvedValueOnce(loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[6])
+      .mockResolvedValue(loadBundledSchemaEpochManifest().acceptedDatabaseEpochs[7]);
     try {
       await runSchemaEpochOwnerMigrations();
-      expect(dataSource.runMigrations).toHaveBeenCalledTimes(5);
-      expect(dataSource.migrations[dataSource.migrations.length - 1]?.name).toBe('AddEngineConnectionPolicy1700000000138');
+      expect(dataSource.runMigrations).toHaveBeenCalledTimes(6);
+      expect(dataSource.migrations[dataSource.migrations.length - 1]?.name).toBe('AddReleaseEffectJournal1700000000139');
       expect(verifyPostgresTenantRlsForPolicyProfile).toHaveBeenNthCalledWith(1, runner, 'explicit-context/v1');
       expect(verifyPostgresTenantRlsForPolicyProfile).toHaveBeenNthCalledWith(2, runner, 'explicit-context/v1');
       expect(dataSource.synchronize).not.toHaveBeenCalled();
@@ -670,7 +674,9 @@ describe('runMigrations bootstrap behavior', () => {
     const integrityRunner = createIntegrityRunner();
 
     const insertSettings = vi.fn().mockResolvedValue(undefined);
+    const journalUp = vi.fn().mockResolvedValue(undefined);
     const dataSource = {
+      migrations: [{ name: 'AddReleaseEffectJournal1700000000139', up: journalUp }],
       getRepository: vi.fn(() => ({ insert: insertSettings })),
       createQueryRunner: vi.fn()
         .mockReturnValueOnce(bootstrapRunner)
@@ -686,6 +692,8 @@ describe('runMigrations bootstrap behavior', () => {
     (getDataSource as unknown as Mock).mockResolvedValue(dataSource);
 
     await runMigrations();
+    expect(journalUp).toHaveBeenCalledExactlyOnceWith(bootstrapRunner);
+    expect(journalUp).toHaveBeenCalledBefore(dataSource.runMigrations);
     expect(insertSettings).toHaveBeenCalledWith(expect.objectContaining({ id: 'default', engineOnboardingMode: 'self_service' }));
 
     expect(dataSource.synchronize).toHaveBeenCalledTimes(1);

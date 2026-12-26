@@ -32,12 +32,21 @@ describe('release effect settlement contract', () => {
   it('publishes all four controller-only paths in generated OpenAPI', () => {
     const paths = generateOpenApi().paths;
     const root = '/api/workloads/releases/{releaseId}/effect-cohorts/{cohortEpoch}';
+    const routes = readFileSync(new URL(
+      '../../../../../packages/backend-host/src/modules/tenancy/routes/tenants.ts', import.meta.url,
+    ), 'utf8');
+    const registrations = [...routes.matchAll(/router\.(\w+)\('([^']+\/effect-cohorts\/[^']+)', requireTenantReleaseController,/g)]
+      .map(([, method, path]) => method + ' ' + path!.replace(/:(\w+)/g, '{$1}')).sort();
+    expect(registrations).toEqual(['get ' + root, 'post ' + root + '/close', 'post ' + root + '/verify', 'put ' + root]);
     expect(paths?.[root]?.put).toBeDefined();
     expect(paths?.[root]?.get).toBeDefined();
     expect(paths?.[`${root}/close`]?.post).toBeDefined();
     expect(paths?.[`${root}/verify`]?.post).toBeDefined();
     for (const operation of [paths?.[root]?.put, paths?.[root]?.get, paths?.[`${root}/close`]?.post, paths?.[`${root}/verify`]?.post]) {
       const serialized = JSON.stringify(operation);
+      for (const field of ['journal', 'admitted', 'outstanding', 'digest']) {
+        expect(serialized).toContain('"' + field + '"');
+      }
       expect(serialized).toContain('x-enterpriseglue-authz-exemption');
       expect(serialized).toContain('release-effect-settlement.enterpriseglue.io/v1');
     }
@@ -51,6 +60,13 @@ describe('release effect settlement contract', () => {
     expect(ReleaseEffectCohortMutationRequestSchema.parse(example.open.body)).toEqual({ expectedRevision: 0 });
     expect(ReleaseEffectCohortMutationRequestSchema.parse(example.close.body)).toEqual({ expectedRevision: 1 });
     expect(ReleaseEffectCohortMutationRequestSchema.parse(example.verify.body)).toEqual({ expectedRevision: 2 });
+    const { journal } = example.responseExcerpt;
+    const updated = { ...status, ...example.responseExcerpt };
+    expect(ReleaseEffectSettlementStatusSchema.parse(updated)).toEqual(updated);
+    for (const invalid of [{ ...journal, digest: 'partial' }, { ...journal, receipt: 'raw' },
+      { ...journal, outstanding: { email_delivery: -1 } }, { ...journal, admitted: { email_delivery: 0.1 } }]) {
+      expect(ReleaseEffectSettlementStatusSchema.safeParse({ ...updated, journal: invalid }).success).toBe(false);
+    }
     expect(example.responseExcerpt).toMatchObject({ inventoryComplete: false, settled: false, eligibleForShutdown: false });
   });
 });

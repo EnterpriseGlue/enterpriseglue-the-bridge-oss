@@ -36,6 +36,9 @@ import { EngineTenantMapping } from '@enterpriseglue/shared/infrastructure/persi
 import { RuntimeResource } from '@enterpriseglue/shared/infrastructure/persistence/entities/RuntimeResource.js';
 import { ConfigBundleRuntimeReconciliationTask } from '@enterpriseglue/shared/infrastructure/persistence/entities/ConfigBundleRuntimeReconciliationTask.js';
 import { tenantService } from '@enterpriseglue/shared/services/platform-admin/TenantService.js';
+import { AddReleaseEffectCohorts1700000000131 } from '@enterpriseglue/shared/db/migrations/1700000000131-add-release-effect-cohorts.js';
+import { AddReleaseEffectJournal1700000000139 } from '@enterpriseglue/shared/db/migrations/1700000000139-add-release-effect-journal.js';
+import { checkReleaseJournalAccess, grantSchemaEpochReleaseEffectCohortRuntimePrivileges } from '@enterpriseglue/shared/db/schema-epoch-runtime-grant.js';
 import { ReleaseEffectSettlementService } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectSettlementService.js';
 import { TenantReleaseWorkAssignmentService } from '@enterpriseglue/shared/services/platform-admin/TenantReleaseWorkAssignmentService.js';
 import {
@@ -189,11 +192,21 @@ describe('shared readiness with actual restricted PostgreSQL repositories and wr
       const source = new DataSource({ ...options, ...connection, url: undefined, username, password, schema, migrations: [], logging: false, extra: { max: 4 } });
       installPostgresContextBoundary(source); return source;
     };
-    owner = build(ownerName); await owner.initialize(); await owner.synchronize();
-    const policyRunner = owner.createQueryRunner();
-    try { await applyPostgresTenantPolicies(policyRunner); } finally { await policyRunner.release(); }
+    owner = build(ownerName); await owner.initialize();
+    // The cohort and append-only journal require the migrated catalogue and
+    // narrower grants. Keep both out of the fixture's generic CRUD bootstrap.
+    owner.getMetadata(ReleaseEffectCohort).synchronize = false;
+    await owner.synchronize();
     await owner.query(`GRANT USAGE ON SCHEMA ${schema} TO ${runtimeName}`);
     await owner.query(`GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA ${schema} TO ${runtimeName}`);
+    const policyRunner = owner.createQueryRunner();
+    try {
+      await new AddReleaseEffectCohorts1700000000131().up(policyRunner);
+      await new AddReleaseEffectJournal1700000000139().up(policyRunner);
+      await applyPostgresTenantPolicies(policyRunner);
+      await grantSchemaEpochReleaseEffectCohortRuntimePrivileges(owner, policyRunner, runtimeName);
+      await checkReleaseJournalAccess(owner, policyRunner, runtimeName, true);
+    } finally { await policyRunner.release(); }
     runtime = build(runtimeName); await runtime.initialize(); assertPostgresContextBoundary(runtime); fixture.database = runtime;
     const check = runtime.createQueryRunner(); try { await assertRestrictedPostgresRuntimeRole(check); } finally { await check.release(); }
     for (const id of tenantIds) await runtime.getRepository(Tenant).insert({ id, slug: id, name: id, status: 'active', createdAt: Date.now(), updatedAt: Date.now() });

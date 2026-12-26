@@ -1,4 +1,5 @@
-import { IsNull, LessThanOrEqual, type EntityManager } from 'typeorm';
+import { journalEnabled, admitQueued, claimQueued, finishQueued } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectJournal.js';
+import { IsNull, LessThanOrEqual, MoreThan, type EntityManager } from 'typeorm';
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js';
 import { ConfigBundleApplyRun } from '@enterpriseglue/shared/infrastructure/persistence/entities/ConfigBundleApplyRun.js';
 import { ConfigBundleRuntimeReconciliationTask } from '@enterpriseglue/shared/infrastructure/persistence/entities/ConfigBundleRuntimeReconciliationTask.js';
@@ -110,9 +111,11 @@ async function persistTaskOutcome(task: ConfigBundleRuntimeReconciliationTask, l
   await (await getDataSource()).transaction(async manager => {
     const changed = await manager.getRepository(ConfigBundleRuntimeReconciliationTask).update({
       ...configQueueTenantFilter(), id: task.id, status: 'running', leaseId,
+      ...(journalEnabled() ? { leaseExpiresAt: MoreThan(Date.now()) } : {}),
     }, task);
     if (changed.affected !== 1) throw new ConfigQueueLeaseLostError('Config continuation task lease was lost');
     await updateApplyRunReceipt(manager, task, status);
+    if (status === 'completed') await finishQueued(manager, 'config_runtime_reconciliation', task.id, Number(task.completedAt));
   });
 }
 
@@ -129,32 +132,42 @@ class ConfigBundleRuntimeReconciliationTaskService {
     const runtimeResourceSetIds = ids(input.runtimeResourceSetIds);
     const engineIds = ids(input.engineIds);
     if (!applyRunId || (!engineSetIds.length && !runtimeResourceSetIds.length && !engineIds.length)) return null;
-    const repo = (await getDataSource()).getRepository(ConfigBundleRuntimeReconciliationTask);
-    const now = Date.now();
-    const existing = await repo.findOne({ where: { ...configQueueTenantFilter(), applyRunId } });
-    if (existing) assertConfigQueueRowTenant(existing);
-    const values = {
-      tenantId: input.tenantId || null,
-      engineSetIdsJson: JSON.stringify(engineSetIds),
-      runtimeResourceSetIdsJson: JSON.stringify(runtimeResourceSetIds),
-      engineIdsJson: JSON.stringify(engineIds),
-      status: 'queued' as const,
-      leaseId: null,
-      leaseExpiresAt: null,
-      attempts: 0,
-      nextAttemptAt: null,
-      resultJson: null,
-      lastError: null,
-      completedAt: null,
-      updatedAt: now,
-    };
-    if (existing) {
-      await repo.update({ ...configQueueTenantFilter(), id: existing.id }, values);
-      return { ...existing, ...values } as ConfigBundleRuntimeReconciliationTask;
-    }
-    const task = { id: generateId(), applyRunId, ...values, createdAt: now };
-    await repo.insert(task);
-    return task as ConfigBundleRuntimeReconciliationTask;
+    return (await getDataSource()).transaction(async manager => {
+      const repo = manager.getRepository(ConfigBundleRuntimeReconciliationTask);
+      const now = Date.now();
+      const existing = await repo.findOne({ where: { ...configQueueTenantFilter(), applyRunId } });
+      if (existing) assertConfigQueueRowTenant(existing);
+      const values = {
+        tenantId: input.tenantId || null,
+        engineSetIdsJson: JSON.stringify(engineSetIds),
+        runtimeResourceSetIdsJson: JSON.stringify(runtimeResourceSetIds),
+        engineIdsJson: JSON.stringify(engineIds),
+        status: 'queued' as const,
+        leaseId: null,
+        leaseExpiresAt: null,
+        attempts: 0,
+        nextAttemptAt: null,
+        resultJson: null,
+        lastError: null,
+        completedAt: null,
+        updatedAt: now,
+      };
+      if (existing) {
+        // Managed re-enqueue cannot overwrite an unresolved task.
+        if (journalEnabled()) {
+          if (existing.engineSetIdsJson !== values.engineSetIdsJson ||
+              existing.runtimeResourceSetIdsJson !== values.runtimeResourceSetIdsJson ||
+              existing.engineIdsJson !== values.engineIdsJson) throw Error('Conflicting configuration continuation');
+          return existing;
+        }
+        await repo.update({ ...configQueueTenantFilter(), id: existing.id }, values);
+        return { ...existing, ...values } as ConfigBundleRuntimeReconciliationTask;
+      }
+      const task = { id: generateId(), applyRunId, ...values, createdAt: now };
+      await admitQueued(manager, 'config_runtime_reconciliation', task.id);
+      await repo.insert(task);
+      return task as ConfigBundleRuntimeReconciliationTask;
+    });
   }
 
   async listForApplyRun(applyRunId: string, tenantId?: string | null): Promise<ConfigBundleRuntimeReconciliationTask[]> {
@@ -179,7 +192,8 @@ class ConfigBundleRuntimeReconciliationTaskService {
     const now = Date.now();
     const leaseMs = Math.max(options.leaseMs ?? DEFAULT_LEASE_MS, 1_000);
     const applyRunFilter = { ...configQueueTenantFilter(), ...(options.applyRunId ? { applyRunId: options.applyRunId } : {}) };
-    await repo.update({ ...applyRunFilter, status: 'running', leaseExpiresAt: LessThanOrEqual(now) }, {
+    const managed = journalEnabled();
+    if (!managed) await repo.update({ ...applyRunFilter, status: 'running', leaseExpiresAt: LessThanOrEqual(now) }, {
       status: 'queued', leaseId: null, leaseExpiresAt: null, updatedAt: now,
     });
     const candidates = await repo.find({
@@ -193,8 +207,12 @@ class ConfigBundleRuntimeReconciliationTaskService {
     for (const candidate of candidates) {
       assertConfigQueueRowTenant(candidate);
       const leaseId = generateId();
-      const claim = await repo.update({ ...configQueueTenantFilter(), id: candidate.id, status: 'queued' }, {
-        status: 'running', leaseId, leaseExpiresAt: now + leaseMs, updatedAt: now,
+      const claim = await dataSource.transaction(async manager => {
+        const updated = await manager.getRepository(ConfigBundleRuntimeReconciliationTask).update(
+          { ...configQueueTenantFilter(), id: candidate.id, status: 'queued' },
+          { status: 'running', leaseId, leaseExpiresAt: now + leaseMs, updatedAt: now });
+        if (updated.affected) await claimQueued(manager, 'config_runtime_reconciliation', candidate.id);
+        return updated;
       });
       if (!claim.affected) continue;
       try {
@@ -226,11 +244,11 @@ class ConfigBundleRuntimeReconciliationTaskService {
         const attempts = candidate.attempts + 1;
         const failed = {
           ...candidate,
-          status: 'queued' as const,
-          leaseId: null,
-          leaseExpiresAt: null,
+          // Retain an expired, non-retryable lease for an uncertain dispatch.
+          ...(managed
+            ? { status: 'running' as const, leaseId, leaseExpiresAt: Date.now(), nextAttemptAt: null }
+            : { status: 'queued' as const, leaseId: null, leaseExpiresAt: null, nextAttemptAt: Date.now() + retryDelay(attempts) }),
           attempts,
-          nextAttemptAt: Date.now() + retryDelay(attempts),
           lastError: operatorSafeConfigBundleFailure('runtime_reconciliation'),
           updatedAt: Date.now(),
         };

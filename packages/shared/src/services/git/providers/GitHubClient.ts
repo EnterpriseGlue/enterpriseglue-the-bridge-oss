@@ -1,3 +1,4 @@
+import { releaseJournal } from '../../platform-admin/ReleaseEffectJournal.js';
 /**
  * GitHub Provider Client
  * Uses Octokit for GitHub API interactions
@@ -84,6 +85,10 @@ export class GitHubClient implements GitProviderClient {
   }
 
   async createRepository(options: CreateRepoOptions): Promise<RepoInfo> {
+    return releaseJournal.run('git_remote_mutation', () => this.createRepositoryOnce(options), result => result.id);
+  }
+
+  private async createRepositoryOnce(options: CreateRepoOptions): Promise<RepoInfo> {
     let data;
     
     // Check if organization is actually an organization (not the user's personal account)
@@ -149,6 +154,10 @@ export class GitHubClient implements GitProviderClient {
   }
 
   async deleteRepository(repo: string): Promise<void> {
+    return releaseJournal.run('git_remote_mutation', () => this.deleteRepositoryOnce(repo), () => 'delete-acknowledged');
+  }
+
+  private async deleteRepositoryOnce(repo: string): Promise<void> {
     const [owner, name] = this.parseRepo(repo);
     await this.octokit.rest.repos.delete({ owner, repo: name });
   }
@@ -173,6 +182,10 @@ export class GitHubClient implements GitProviderClient {
   }
 
   async createBranch(repo: string, branchName: string, fromBranch?: string): Promise<BranchInfo> {
+    return releaseJournal.run('git_remote_mutation', () => this.createBranchOnce(repo, branchName, fromBranch), result => result.sha);
+  }
+
+  private async createBranchOnce(repo: string, branchName: string, fromBranch?: string): Promise<BranchInfo> {
     const [owner, name] = this.parseRepo(repo);
     
     // Get the SHA of the source branch
@@ -200,6 +213,10 @@ export class GitHubClient implements GitProviderClient {
   }
 
   async pushFiles(options: PushOptions): Promise<CommitInfo> {
+    return releaseJournal.run('git_remote_mutation', () => this.pushFilesOnce(options), result => result.sha);
+  }
+
+  private async pushFilesOnce(options: PushOptions): Promise<CommitInfo> {
     const [owner, repo] = this.parseRepo(options.repo);
     
     // Get the current commit SHA
@@ -475,6 +492,10 @@ export class GitHubClient implements GitProviderClient {
   }
 
   async createTag(repo: string, tagName: string, commitSha: string, message?: string): Promise<{ name: string; sha: string }> {
+    return releaseJournal.run('git_remote_mutation', () => this.createTagOnce(repo, tagName, commitSha, message), result => result.sha);
+  }
+
+  private async createTagOnce(repo: string, tagName: string, commitSha: string, message?: string): Promise<{ name: string; sha: string }> {
     const [owner, repoName] = this.parseRepo(repo);
 
     if (message) {

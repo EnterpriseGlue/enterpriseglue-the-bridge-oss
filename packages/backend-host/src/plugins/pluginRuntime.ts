@@ -1,3 +1,4 @@
+import { releaseJournal } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectJournal.js';
 import { createHash, createPublicKey, randomUUID, timingSafeEqual } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { dirname, extname, resolve, sep } from 'node:path';
@@ -1563,6 +1564,8 @@ async function handlePluginOperation(
   const streamTimeout = streamController
     ? setTimeout(() => streamController.abort(), operation.timeoutMs)
     : undefined;
+  const effect = ['GET', 'HEAD', 'OPTIONS'].includes(operation.method) ? null
+    : await releaseJournal.begin('plugin_gateway_invocation');
   let pluginResponse: Awaited<ReturnType<typeof fetch>>;
   try {
     pluginResponse = await fetch(`${baseUrl}/${requestedPath}`, {
@@ -1576,6 +1579,7 @@ async function handlePluginOperation(
         'Content-Type': 'application/json',
         'X-EnterpriseGlue-Plugin-Invocation': token,
         'X-Correlation-ID': correlationId,
+        ...(effect ? { 'X-EnterpriseGlue-Operation': effect.operation } : {}),
       },
       body:
         forwardedBody === undefined ? undefined : JSON.stringify(forwardedBody),
@@ -1676,6 +1680,9 @@ async function handlePluginOperation(
     'response',
     responseBody,
   );
+  if (effect && pluginResponse.status !== 202) {
+    await effect.confirm(JSON.stringify([effect.operation, pluginResponse.status, correlationId]));
+  }
   circuitLease.succeed();
   response.status(pluginResponse.status);
   response.setHeader('Cache-Control', 'no-store');

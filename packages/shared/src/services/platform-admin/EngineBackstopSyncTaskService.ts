@@ -1,3 +1,4 @@
+import { journalEnabled, admitQueued, claimQueued, finishQueued } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectJournal.js';
 import { IsNull, LessThanOrEqual, MoreThan } from 'typeorm';
 import { getDataSource } from '../../db/data-source.js';
 import { EngineBackstopSyncTask } from '../../infrastructure/persistence/entities/EngineBackstopSyncTask.js';
@@ -99,6 +100,7 @@ export class EngineBackstopSyncTaskService {
         status: 'queued' as const, leaseId: null, leaseExpiresAt: null, attempts: 0, nextAttemptAt: null,
         resultJson: null, lastError: null, completedAt: null, createdAt: now, updatedAt: now,
       };
+      await admitQueued(manager, 'engine_backstop_sync', task.id);
       try {
         await repository.insert(task);
       } catch (error) {
@@ -130,7 +132,10 @@ export class EngineBackstopSyncTaskService {
     const now = Date.now();
     const leaseMs = Math.max(options.leaseMs ?? DEFAULT_LEASE_MS, 1_000);
     const runIdFilter = options.runId?.trim() ? { runId: options.runId.trim() } : {};
-    await repository.update({ ...runIdFilter, status: 'running', leaseExpiresAt: LessThanOrEqual(now) }, {
+    // A managed lease can expire after the provider has accepted the work.
+    // Keep its identity for reconciliation instead of erasing and retrying it.
+    const managed = journalEnabled();
+    if (!managed) await repository.update({ ...runIdFilter, status: 'running', leaseExpiresAt: LessThanOrEqual(now) }, {
       status: 'queued', leaseId: null, leaseExpiresAt: null, updatedAt: now,
     });
     const candidates = await repository.find({
@@ -143,8 +148,11 @@ export class EngineBackstopSyncTaskService {
     });
     for (const candidate of candidates) {
       const leaseId = generateId();
-      const claim = await repository.update({ id: candidate.id, status: 'queued' }, {
-        status: 'running', leaseId, leaseExpiresAt: now + leaseMs, updatedAt: now,
+      const claim = await dataSource.transaction(async manager => {
+        const updated = await manager.getRepository(EngineBackstopSyncTask).update(
+          { id: candidate.id, status: 'queued' }, { status: 'running', leaseId, leaseExpiresAt: now + leaseMs, updatedAt: now });
+        if (updated.affected) await claimQueued(manager, 'engine_backstop_sync', candidate.id);
+        return updated;
       });
       if (!claim.affected) continue;
       let renewalInFlight: Promise<boolean> | null = null;
@@ -168,6 +176,7 @@ export class EngineBackstopSyncTaskService {
       };
       const heartbeat = setInterval(() => { void renew(); }, Math.floor(leaseMs / 3));
       try {
+        await assertLease();
         const result = await execute({ ...candidate, leaseId, assertLease });
         await assertLease();
         const completedAt = Date.now();
@@ -175,15 +184,21 @@ export class EngineBackstopSyncTaskService {
           status: 'completed' as const, leaseId: null, leaseExpiresAt: null, nextAttemptAt: null,
           resultJson: JSON.stringify(result || {}), lastError: null, completedAt, updatedAt: completedAt,
         };
-        const completion = await repository.update({ id: candidate.id, status: 'running', leaseId, leaseExpiresAt: MoreThan(completedAt) }, values);
-        if (completion.affected !== 1) throw new EngineBackstopTaskLeaseLostError('Engine backstop task lease was lost before completion');
+        await dataSource.transaction(async manager => {
+          const completion = await manager.getRepository(EngineBackstopSyncTask).update(
+            { id: candidate.id, status: 'running', leaseId, leaseExpiresAt: MoreThan(completedAt) }, values);
+          if (completion.affected !== 1) throw new EngineBackstopTaskLeaseLostError('Engine backstop task lease was lost before completion');
+          await finishQueued(manager, 'engine_backstop_sync', candidate.id, completedAt);
+        });
         return resultFor({ ...candidate, ...values } as EngineBackstopSyncTask);
       } catch (error) {
         const attempts = Number(candidate.attempts || 0) + 1;
         const failedAt = Date.now();
         const values = {
-          status: 'queued' as const, leaseId: null, leaseExpiresAt: null, attempts,
-          nextAttemptAt: failedAt + retryDelay(attempts),
+          ...(managed
+            ? { status: 'running' as const, leaseExpiresAt: failedAt, nextAttemptAt: null }
+            : { status: 'queued' as const, leaseId: null, leaseExpiresAt: null, nextAttemptAt: failedAt + retryDelay(attempts) }),
+          attempts,
           lastError: sanitizedTaskFailure(error),
           updatedAt: failedAt,
         };

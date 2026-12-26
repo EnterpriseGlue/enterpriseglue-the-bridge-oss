@@ -100,11 +100,11 @@ test('creates and verifies an exact immutable candidate receipt', async () => {
     name: 'EnforceExplicitPostgresContext1700000000132',
     timestamp: 1700000000132,
   })
-  assert.equal(created.schemaEpoch.ownerRuntimeGrant, 'configured-role-release-effect-cohorts-cloud-passkeys-and-domain-membership/v1')
+  assert.equal(created.schemaEpoch.ownerRuntimeGrant, 'configured-role-release-effects-and-identity/v2')
   assert.equal(created.schemaEpoch.freshDatabase, 'requires-separate-signed-bootstrap')
   assert.equal(created.schemaEpoch.emptyMigrationLedger, 'requires-separate-signed-recovery')
   assert.match(created.schemaEpoch.executableImplementationSha256, /^[0-9a-f]{64}$/)
-  assert.equal(created.schemaEpoch.executableImplementationPurpose, 'owner-transition-1700000000131-to-1700000000138-engine-connection-policy/v1')
+  assert.equal(created.schemaEpoch.executableImplementationPurpose, 'owner-transition-1700000000131-to-1700000000139-release-effect-journal/v1')
   assert.equal(created.schemaEpoch.releaseEffectInventoryVersion, 'release-effect-inventory.enterpriseglue.io/v1')
   assert.equal(created.schemaEpoch.releaseEffectInventorySha256, 'c35183c2dee4ec8477948fdcd00d8b0b5e10de051d6e5ce9001950e2dac36087')
   assert.deepEqual(created.schemaEpoch.acceptedDatabaseEpochs.map(({ id, through, postgresPolicyProfile }) => ({
@@ -117,6 +117,7 @@ test('creates and verifies an exact immutable candidate receipt', async () => {
     { id: 'platform-group-ownership', through: 1700000000135, postgresPolicyProfile: 'explicit-context/v1' },
     { id: 'domain-membership', through: 1700000000136, postgresPolicyProfile: 'explicit-context/v1' },
     { id: 'engine-connection-policy', through: 1700000000138, postgresPolicyProfile: 'explicit-context/v1' },
+    { id: 'release-effect-journal', through: 1700000000139, postgresPolicyProfile: 'explicit-context/v1' },
   ])
   assert.deepEqual(created.schemaEpoch.plannedMigration, {
     name: 'AddCloudEmailPasskeys1700000000133', timestamp: 1700000000133,

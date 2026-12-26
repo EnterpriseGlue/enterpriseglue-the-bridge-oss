@@ -268,12 +268,14 @@ describe.each(cases)('$name pooled queue scope', queue => {
       else receipts.update.mockResolvedValueOnce({ affected: 0 });
 
       await expect(bound(queue.next)).resolves.toMatchObject({ status: 'queued', attempts: 1 });
-      expect(transaction).toHaveBeenCalledTimes(2);
+      expect(transaction).toHaveBeenCalledTimes(3);
       expect(rollbacks).toHaveBeenCalledTimes(1);
-      expect(commits).toHaveLength(1);
-      expect(commits[0].map(write => write.kind)).toEqual(['task', 'receipt']);
-      expect(commits[0][0].value).toMatchObject({ status: 'queued', attempts: 1 });
-      expect(commits[0][1].value.resultJson).toContain('"status":"failed"');
+      expect(commits).toHaveLength(2);
+      expect(commits[0].map(write => write.kind)).toEqual(['task']);
+      expect(commits[0][0].value).toMatchObject({ status: 'running' });
+      expect(commits[1].map(write => write.kind)).toEqual(['task', 'receipt']);
+      expect(commits[1][0].value).toMatchObject({ status: 'queued', attempts: 1 });
+      expect(commits[1][1].value.resultJson).toContain('"status":"failed"');
       expect(events.every(event => event.tenantId === 'a')).toBe(true);
       expect(getTenantDatabaseContext()).toBeUndefined();
     });

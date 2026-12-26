@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -31,6 +32,15 @@ test('recovery rehearsal preserves segregated SSO and tenant plugin states', () 
   assert.match(recovery, /\(id, tenant_id, key, protocol, is_enabled\) IN/);
   assert.match(recovery, /\(id, plugin_id, tenant_ref, enabled\) IN/);
   assert.match(recovery, /\^3,3,2,1,3,3,/);
+  assert.ok(recovery.includes('^3,3,2,1,3,3,140$'));
+  assert.ok(recovery.includes('bounded-0131-through-0139'));
+  const admission = recovery.indexOf('probe_recovery_journal before');
+  const backup = recovery.indexOf('current-upgraded.dump');
+  const readback = recovery.indexOf('probe_recovery_journal restored');
+  assert.ok(admission > 0 && admission < backup && backup < readback);
+  assert.ok(recovery.includes('assert.equal(calls, 0)'));
+  assert.ok(recovery.includes('assert.equal(state.journal.outstanding.email_delivery, 1)'));
+  assert.ok(recovery.includes('[[ "$before_receipt" == "$after_receipt" ]]'));
   assert.match(recovery, /pg_dump[\s\S]*current-upgraded\.dump/);
   assert.match(recovery, /pg_restore[\s\S]*--exit-on-error[\s\S]*--role="\$migration_owner_user"/);
   assert.match(recovery, /application_rollback=previous-v0\.18\.0-ready-on-restored-pre-upgrade-schema/);
@@ -155,4 +165,18 @@ test('cloud-ready migrations resolve metadata by stable names rather than class 
     assert.match(source, /getMetadata\(entityName\)/);
     assert.doesNotMatch(source, /getMetadata\(entity\)/);
   }
+});
+
+test('recovery reserves its own bridge and never accepts public, oversized or unaligned subnets', () => {
+  const block = recovery.slice(recovery.indexOf('recovery_subnet='), recovery.indexOf('temp_dir='));
+  assert.ok(block.includes('node - "$recovery_subnet"'));
+  for (const [prefix, expected] of [['', 0], ['10.0.0.0/28', 0], ['172.31.0.16/28', 0],
+    ['192.168.3.240/28', 0], ['172.32.0.0/28', 2], ['8.8.8.0/28', 2], ['10.0.0.0/8', 2],
+    ['10.0.0.1/28', 2], ['10.0.0.0/28/0', 2], ['--internal', 2]]) {
+    const result = spawnSync('bash', ['-eu', '-c', block], { env: { PATH: process.env.PATH, SAAS_RECOVERY_SUBNET: prefix } });
+    assert.equal(result.status, expected);
+  }
+  assert.ok(recovery.includes('docker network create --subnet "$recovery_subnet" "$network_name"'));
+  assert.ok(recovery.includes('docker network rm "$network_id"'));
+  assert.doesNotMatch(recovery, /docker network prune/);
 });

@@ -41,6 +41,11 @@ export interface ReleaseEffectSettlementStatusV1 {
   readonly configuredInventoryVersion: typeof RELEASE_EFFECT_INVENTORY_VERSION;
   readonly inventorySha256: string;
   readonly configuredInventorySha256: string;
+  readonly journal?: {
+    admitted: Record<string, number>;
+    outstanding: Record<string, number>;
+    digest: string;
+  };
   readonly inventoryComplete: boolean;
   readonly releaseAssignmentsOutstanding: number;
   readonly coveredSourcesSettled: boolean;
@@ -127,11 +132,20 @@ export async function assertReleaseEffectAdmission(
   if (!source || source.coverage !== 'authoritative' || !source.settlementRequired) {
     throw new ReleaseEffectAdmissionError('release_effect_admission_source_uncovered');
   }
-  if (!runtime.releaseId || input.releaseId !== runtime.releaseId) {
+  await assertReleaseCohortOpen(manager, input.releaseId, runtime);
+}
+
+// The journal shares the exact cohort row lock and inventory check used by
+// durable queues. It does not change the coverage of an older release.
+export async function assertReleaseCohortOpen(
+  manager: EntityManager, releaseId: string | null, runtime: ReleaseEffectRuntimeBindingV1,
+): Promise<void> {
+  if (runtime.managedPooledCloud && runtime.releaseId) assertSignedCandidateReceiptReleaseId(runtime.releaseId);
+  if (!runtime.releaseId || releaseId !== runtime.releaseId) {
     throw new ReleaseEffectAdmissionError('release_effect_admission_release_mismatch');
   }
   const repository = manager.getRepository(ReleaseEffectCohort);
-  const current = await repository.findOneBy({ releaseId: input.releaseId });
+  const current = await repository.findOneBy({ releaseId: releaseId });
   const inventorySha256 = releaseEffectInventorySha256();
   if (
     !current ||
@@ -145,7 +159,7 @@ export async function assertReleaseEffectAdmission(
   const fenced = await repository.update(
     {
       id: current.id,
-      releaseId: input.releaseId,
+      releaseId: releaseId,
       cohortEpoch: runtime.cohortEpoch,
       state: 'open',
       revision: current.revision,
@@ -232,8 +246,8 @@ export class ReleaseEffectSettlementService {
   }): Promise<ReleaseEffectSettlementStatusV1> {
     this.assertRuntimeBinding(input.releaseId, input.cohortEpoch);
     const source = await this.dataSourceProvider();
-    const current = await this.requireCohort(source.manager, input);
-    return this.snapshot(source.manager, current);
+    return source.transaction(source.options.type === 'postgres' ? 'REPEATABLE READ' : 'SERIALIZABLE',
+      async manager => this.snapshot(manager, await this.requireCohort(manager, input)));
   }
 
   async verify(input: {
@@ -243,7 +257,7 @@ export class ReleaseEffectSettlementService {
   }): Promise<ReleaseEffectSettlementStatusV1> {
     this.assertRuntimeBinding(input.releaseId, input.cohortEpoch);
     const source = await this.dataSourceProvider();
-    return source.transaction(async (manager) => {
+    return source.transaction(source.options.type === 'postgres' ? 'REPEATABLE READ' : 'SERIALIZABLE', async (manager) => {
       const current = await this.requireCohort(manager, input);
       const currentRevision = Number(current.revision);
       if (current.state === 'settled' && currentRevision === input.expectedRevision + 1) {
@@ -306,6 +320,11 @@ export class ReleaseEffectSettlementService {
     manager: EntityManager,
     cohort: ReleaseEffectCohortRecord,
   ): Promise<ReleaseEffectSettlementStatusV1> {
+    // The historical inventory is immutable. A new journal can block
+    // settlement but cannot certify coverage of a pre-journal process.
+    const journal = this.runtimeBinding().managedPooledCloud
+      ? await (await import('./ReleaseEffectJournal.js')).readJournal(manager, cohort.releaseId, Number(cohort.cohortEpoch))
+      : undefined;
     const events = await manager.getRepository(PluginEventDelivery).createQueryBuilder('effect_event')
         .where('effect_event.releaseId = :releaseId', { releaseId: cohort.releaseId })
         .andWhere('effect_event.status IN (:...statuses)', { statuses: EVENT_UNRESOLVED })
@@ -340,7 +359,7 @@ export class ReleaseEffectSettlementService {
     );
     const coveredSourcesSettled = sources.every(
       (source) => source.coverage !== 'authoritative' || source.outstanding === 0,
-    ) && assignments === 0;
+    ) && assignments === 0 && (!journal || Object.values(journal.outstanding).every(value => value === 0));
     const proofReady = cohort.state !== 'open'
       && cohort.inventoryVersion === RELEASE_EFFECT_INVENTORY_VERSION
       && cohort.inventorySha256 === configuredInventorySha256
@@ -356,6 +375,7 @@ export class ReleaseEffectSettlementService {
       configuredInventoryVersion: RELEASE_EFFECT_INVENTORY_VERSION,
       inventorySha256: cohort.inventorySha256,
       configuredInventorySha256,
+      ...(journal ? { journal } : {}),
       inventoryComplete,
       releaseAssignmentsOutstanding: assignments,
       coveredSourcesSettled,

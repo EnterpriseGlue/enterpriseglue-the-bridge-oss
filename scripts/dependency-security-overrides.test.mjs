@@ -462,3 +462,12 @@ test('both plugin images enforce patched BusyBox packages and verify the ARM64 f
     }
   }
 });
+
+test('the Carbon runtime and DOM test harness resolve patched utility and parser releases', async () => {
+  const lock = await readFile(new URL('pnpm-lock.yaml', root), 'utf8')
+  for (const [name, floor] of [['es-toolkit', [1, 53, 1]], ['parse5', [8, 1, 1]]]) {
+    const versions = [...lock.matchAll(new RegExp('^  ' + name + '@([0-9]+[.][0-9]+[.][0-9]+):', 'gm'))]
+    assert.ok(versions.length > 0, 'missing ' + name)
+    for (const [, version] of versions) assert.ok(isAtLeast(version, floor), 'unpatched ' + name)
+  }
+})

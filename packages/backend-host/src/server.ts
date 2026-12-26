@@ -1,3 +1,4 @@
+import { releaseJournal } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectJournal.js';
 import 'reflect-metadata';
 import { logger } from '@enterpriseglue/shared/utils/logger.js';
 import { createApp, registerBaseRoutes, registerFinalMiddleware } from './app.js';
@@ -95,6 +96,9 @@ export async function startServer() {
 
   // Initialize database schema before starting server
   await initializeDatabase();
+  // Every serving process registers before accepting work. A crash or
+  // incomplete drain leaves a membership record requiring reconciliation.
+  const membership = await releaseJournal.begin('release_runtime_membership');
 
   // Application verify mode is a read-only startup contract. Schema-owner jobs
   // and a published predecessor bootstrap must perform every schema/data seed.
@@ -174,6 +178,7 @@ export async function startServer() {
   const shutdown = createShutdown({
     tasks: backgroundTasks,
     server,
+    drained: async () => { await membership?.confirm('drained:' + runtimeRole); },
     disconnect: async () => { await Promise.all([closeConnectionPool(), closeDataSource()]); },
     exit: status => {
       if (status) logger.error('Server shutdown did not complete cleanly');

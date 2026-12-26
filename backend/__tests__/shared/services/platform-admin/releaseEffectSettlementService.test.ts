@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { AddReleaseEffectJournal1700000000139 } from '@enterpriseglue/shared/db/migrations/1700000000139-add-release-effect-journal.js';
+import { ReleaseEffectJournal, readJournal, journalSources } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectJournal.js';
 import { DataSource } from 'typeorm';
 
 import {
@@ -8,7 +10,7 @@ import {
 import {
   PluginEventDelivery,
   PluginScheduledJob,
-  ReleaseEffectCohort,
+  ReleaseEffectCohort, ReleaseEffectEntry,
   TenantReleaseWorkAssignment,
 } from '@enterpriseglue/shared/infrastructure/persistence/entities/PluginPlatform.js';
 import {
@@ -26,9 +28,11 @@ beforeEach(async () => {
   source = new DataSource({
     type: 'sqljs',
     synchronize: true,
-    entities: [ReleaseEffectCohort, PluginEventDelivery, PluginScheduledJob, TenantReleaseWorkAssignment],
+    entities: [ReleaseEffectCohort, ReleaseEffectEntry, PluginEventDelivery, PluginScheduledJob, TenantReleaseWorkAssignment],
   });
   await source.initialize();
+  const runner = source.createQueryRunner();
+  try { await new AddReleaseEffectJournal1700000000139().up(runner); } finally { await runner.release(); }
 });
 
 afterEach(async () => {
@@ -186,3 +190,65 @@ function schedule(overrides: Partial<PluginScheduledJob> = {}): PluginScheduledJ
     ...overrides,
   } as PluginScheduledJob;
 }
+
+describe('durable release operations', () => {
+  const journal = new ReleaseEffectJournal(async () => source, () => binding);
+  const snapshot = () => readJournal(source.manager, releaseId, cohortEpoch);
+
+  it('commits before sending, never retries an uncertain operation and keeps its evidence private', async () => {
+    await open();
+    let sends = 0;
+    const send = () => journal.run('email_delivery', async () => {
+      sends++;
+      expect((await snapshot()).outstanding.email_delivery).toBe(1);
+      expect(source.manager.queryRunner?.isTransactionActive).toBeFalsy();
+      throw Error('reply lost');
+    }, () => 'receipt', 'private-key');
+    await expect(send()).rejects.toThrow('reply lost');
+    await expect(send()).rejects.toThrow('already admitted');
+    expect(sends).toBe(1);
+    expect(JSON.stringify(await source.getRepository(ReleaseEffectEntry).find())).not.toContain('private-key');
+    expect((await snapshot()).outstanding.email_delivery).toBe(1);
+  });
+
+  it('fences every journal source and permits late exact results after closure', async () => {
+    await open();
+    for (const id of journalSources) {
+      await journal.run(id, async () => true, () => 'private-result', 'first');
+      expect((await snapshot()).outstanding[id]).toBe(0);
+    }
+    const late = await journal.begin('engine_api_mutation', 'second');
+    await service().close({ ...binding, expectedRevision: 1 });
+    await expect(journal.begin('engine_api_mutation')).rejects.toThrow('admission_closed');
+    expect((await snapshot()).outstanding.engine_api_mutation).toBe(1);
+    await late!.confirm('private-result');
+    const before = await snapshot();
+    await late!.confirm('private-result');
+    expect(await snapshot()).toEqual(before);
+    await expect(late!.confirm('different')).rejects.toThrow('Conflicting');
+    expect(JSON.stringify(await source.getRepository(ReleaseEffectEntry).find())).not.toContain('private-result');
+    expect(before.outstanding.engine_api_mutation).toBe(0);
+  });
+
+  it('does not balance an unrelated orphan against an uncertain operation', async () => {
+    await open();
+    await journal.run('git_remote_mutation', async () => true, () => 'receipt');
+    await source.getRepository(ReleaseEffectEntry).delete({ phase: 'intent' });
+    await journal.begin('git_remote_mutation');
+    await expect(snapshot()).rejects.toThrow('without intent');
+  });
+
+  it('exposes an aggregate to the controller but never infers coverage from empty rows', async () => {
+    const runtime = { releaseId: managedReleaseId, cohortEpoch, managedPooledCloud: true };
+    const subject = new ReleaseEffectSettlementService(async () => source, () => runtime);
+    await subject.open({ ...runtime, expectedRevision: 0 });
+    const managed = new ReleaseEffectJournal(async () => source, () => runtime);
+    await managed.run('diagnostic_bundle_handoff', async () => 202, () => undefined);
+    const result = await subject.close({ ...runtime, expectedRevision: 1 });
+    expect(result.journal?.outstanding.diagnostic_bundle_handoff).toBe(1);
+    expect(result.coveredSourcesSettled).toBe(false);
+    expect(result.eligibleForShutdown).toBe(false);
+    const invalid = new ReleaseEffectJournal(async () => source, () => ({ managedPooledCloud: true }));
+    await expect(invalid.begin('email_delivery')).rejects.toThrow('Invalid release operation');
+  });
+});

@@ -51,7 +51,7 @@ const PlannedMigrationSchema = z.object({
 
 const ImplementationInventorySchema = z.object({
   algorithm: z.literal('sha256-source-v1'),
-  purpose: z.literal('owner-transition-1700000000131-to-1700000000138-engine-connection-policy/v1'),
+  purpose: z.literal('owner-transition-1700000000131-to-1700000000139-release-effect-journal/v1'),
   count: z.number().int().positive(),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
 }).strict();
@@ -62,8 +62,8 @@ const ReleaseEffectInventorySchema = z.object({
 }).strict();
 
 const SchemaEpochManifestSchema = z.object({
-  schemaVersion: z.literal('enterpriseglue-schema-epoch/v7'),
-  id: z.literal('postgres-engine-connection-policy-v7'),
+  schemaVersion: z.literal('enterpriseglue-schema-epoch/v8'),
+  id: z.literal('postgres-release-effect-journal-v8'),
   target: z.object({
     databaseType: z.literal('postgres'),
     tenancyMode: z.literal('pooled'),
@@ -80,7 +80,7 @@ const SchemaEpochManifestSchema = z.object({
       from: OwnerSourceMigrationInventorySchema,
       intermediate: OwnerIntermediateMigrationInventorySchema,
       through: z.number().int().nonnegative(),
-      runtimeGrant: z.literal('configured-role-release-effect-cohorts-cloud-passkeys-and-domain-membership/v1'),
+      runtimeGrant: z.literal('configured-role-release-effects-and-identity/v2'),
     }).strict(),
   }).strict(),
   runtimeCapability: z.literal('postgres-explicit-context/v1'),
@@ -92,7 +92,7 @@ const SchemaEpochManifestSchema = z.object({
   executableMigrationInventory: MigrationInventorySchema,
   executableImplementationInventory: ImplementationInventorySchema,
   releaseEffectInventory: ReleaseEffectInventorySchema,
-  acceptedDatabaseEpochs: z.tuple([DatabaseEpochSchema, DatabaseEpochSchema, FutureDatabaseEpochSchema, SsoDatabaseEpochSchema, PlatformGroupDatabaseEpochSchema, MigrationInventorySchema.extend({ id: z.literal('domain-membership'), postgresPolicyProfile: z.literal('explicit-context/v1') }).strict(), MigrationInventorySchema.extend({ id: z.literal('engine-connection-policy'), postgresPolicyProfile: z.literal('explicit-context/v1') }).strict()]),
+  acceptedDatabaseEpochs: z.tuple([DatabaseEpochSchema, DatabaseEpochSchema, FutureDatabaseEpochSchema, SsoDatabaseEpochSchema, PlatformGroupDatabaseEpochSchema, MigrationInventorySchema.extend({ id: z.literal('domain-membership'), postgresPolicyProfile: z.literal('explicit-context/v1') }).strict(), MigrationInventorySchema.extend({ id: z.literal('engine-connection-policy'), postgresPolicyProfile: z.literal('explicit-context/v1') }).strict(), MigrationInventorySchema.extend({ id: z.literal('release-effect-journal'), postgresPolicyProfile: z.literal('explicit-context/v1') }).strict()]),
   plannedMigration: PlannedMigrationSchema,
 }).strict();
 
@@ -148,7 +148,7 @@ function assertInventory(
 
 export function parseSchemaEpochManifest(value: unknown): SchemaEpochManifest {
   const manifest = SchemaEpochManifestSchema.parse(value);
-  const [pre, post, future, sso, platformGroups, membership, connections] = manifest.acceptedDatabaseEpochs;
+  const [pre, post, future, sso, platformGroups, membership, connections, journal] = manifest.acceptedDatabaseEpochs;
   if (
     pre.id !== 'pre-enforcement'
     || pre.postgresPolicyProfile !== 'dual-context-compatibility/v1'
@@ -156,9 +156,9 @@ export function parseSchemaEpochManifest(value: unknown): SchemaEpochManifest {
     || post.postgresPolicyProfile !== 'explicit-context/v1'
     || future.id !== 'cloud-email-passkeys'
     || future.postgresPolicyProfile !== 'explicit-context/v1'
-    || manifest.executableMigrationInventory.through !== connections.through
-    || manifest.executableMigrationInventory.count !== connections.count
-    || manifest.executableMigrationInventory.sha256 !== connections.sha256
+    || manifest.executableMigrationInventory.through !== journal.through
+    || manifest.executableMigrationInventory.count !== journal.count
+    || manifest.executableMigrationInventory.sha256 !== journal.sha256
     || manifest.roles.ownerMigration.through !== manifest.executableMigrationInventory.through
     || manifest.roles.ownerMigration.from.through !== pre.through
     || manifest.roles.ownerMigration.from.count !== pre.count
@@ -169,8 +169,8 @@ export function parseSchemaEpochManifest(value: unknown): SchemaEpochManifest {
     || manifest.roles.ownerMigration.intermediate.sha256 !== post.sha256
     || manifest.roles.ownerMigration.intermediate.postgresPolicyProfile !== post.postgresPolicyProfile
     || manifest.roles.ownerMigration.intermediate.timestamp !== post.through
-    || manifest.roles.ownerMigration.from.through + 7 !== manifest.executableMigrationInventory.through
-    || manifest.roles.ownerMigration.from.count + 6 !== manifest.executableMigrationInventory.count
+    || manifest.roles.ownerMigration.from.through + 8 !== manifest.executableMigrationInventory.through
+    || manifest.roles.ownerMigration.from.count + 7 !== manifest.executableMigrationInventory.count
     || manifest.upgradeContract.minimumDatabaseEpoch.through !== manifest.roles.ownerMigration.from.through
     || manifest.upgradeContract.minimumDatabaseEpoch.count !== manifest.roles.ownerMigration.from.count
     || manifest.upgradeContract.minimumDatabaseEpoch.sha256 !== manifest.roles.ownerMigration.from.sha256
@@ -188,9 +188,11 @@ export function parseSchemaEpochManifest(value: unknown): SchemaEpochManifest {
     // Migration 0137 belongs exclusively to self-hosted gateway settings.
     || connections.through !== membership.through + 2
     || connections.count !== membership.count + 1
+    || journal.through !== connections.through + 1
+    || journal.count !== connections.count + 1
     || platformGroups.count !== sso.count + 1
   ) {
-    throw new Error('Schema-epoch manifest does not describe the bounded platform group ownership owner transition');
+    throw new Error('Schema-epoch manifest does not describe the bounded release journal owner transition');
   }
   return manifest;
 }
@@ -231,7 +233,7 @@ export function assertSchemaEpochInvocation(
  * Bind this process to the manifest's bounded executable migration inventory.
  *
  * The application and separately credentialed owner job use the same signed
- * bytes. The owner may apply only 0132, 0133, 0134 and 0135 in order, verifying the
+ * bytes. The owner advances through each declared ledger in order, verifying the
  * explicit-context policy after 0132; application startup is verify-only.
  */
 export function bindDataSourceToSchemaEpoch(

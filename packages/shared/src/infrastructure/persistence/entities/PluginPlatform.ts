@@ -2,6 +2,19 @@ import { Column, Entity, Index } from 'typeorm';
 
 import { AppBaseEntity } from './BaseEntity.js';
 
+// Global, append-only evidence. Never persist request bodies or tenant credentials.
+@Index('idx_effect_journal_cohort', ['releaseId', 'cohortEpoch', 'sourceId'])
+@Entity({ name: 'release_effect_journal', schema: 'main', synchronize: false })
+export class ReleaseEffectEntry extends AppBaseEntity {
+  @Column({ name: 'release_id', type: 'text' }) releaseId!: string;
+  @Column({ name: 'cohort_epoch', type: 'bigint' }) cohortEpoch!: number;
+  @Column({ name: 'source_id', type: 'text' }) sourceId!: string;
+  @Column({ name: 'operation_hash', type: 'text' }) operationHash!: string;
+  @Column({ type: 'text' }) phase!: 'intent' | 'confirmed' | 'rejected';
+  @Column({ name: 'receipt_hash', type: 'text', nullable: true }) receiptHash!: string | null;
+  @Column({ name: 'recorded_at', type: 'bigint' }) recordedAt!: number;
+}
+
 @Entity({ name: 'plugin_platform_state', schema: 'main' })
 export class PluginPlatformState extends AppBaseEntity {
   @Column({ name: 'installer_revision', type: 'bigint', default: 0 })
@@ -1133,4 +1146,5 @@ export const pluginPlatformEntities = [
   PluginManagerCapability,
   PluginManagerAdmission,
   ReleaseEffectCohort,
+  ReleaseEffectEntry,
 ] as const;

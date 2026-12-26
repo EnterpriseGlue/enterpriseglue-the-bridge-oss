@@ -284,6 +284,7 @@ const deploymentGlobalRows = records([
   'plugin_permission_grants',
   'plugin_platform_state',
   'release_effect_cohorts',
+  'release_effect_journal',
   'service_accounts',
   'tenant_lifecycle_operations',
 ], {
