@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.49.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.48.3...v0.49.0) (2026-12-26)
+
+
+### Features
+
+* **runtime:** journal managed release operations and migrate existing databases to epoch v8 ([531d2b3](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/531d2b304191e060ec329febe442c5df512e5a53))
+* **runtime:** record managed release operations and migrate existing databases to epoch v8 ([9c7e531](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/9c7e531c9a1e54644549a7450aefd144bd019e35))
+
+
+### Bug Fixes
+
+* **deps:** patch the Carbon utility and DOM parser in the release batch ([20e0189](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/20e0189ab292e542a8f6324c3784146edeb81d0b))
+* **runtime:** exclude message content and provider payloads from operation identifiers ([5d5238f](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/5d5238fbb9e52658e73d537c5c0b075380e0c9a2))
+* **runtime:** prevent ambiguous provider retries and bind managed delivery receipts ([8baa0f5](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/8baa0f5f0cb9c76339974d6dbbe17348fb82f019))
+* **runtime:** prevent ambiguous provider retries and verify organization delivery receipts ([93110b1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/93110b12b567a3571798a3ed6001f476243a78e5))
+
 ## [0.48.3](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.48.2...v0.48.3) (2026-12-23)
 
 ### Changes
