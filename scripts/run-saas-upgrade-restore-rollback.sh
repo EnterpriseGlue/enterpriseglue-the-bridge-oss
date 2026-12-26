@@ -3,11 +3,27 @@ set -Eeuo pipefail
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 artifact_dir="${SAAS_RECOVERY_ARTIFACT_DIR:-$root_dir/.artifacts/saas-upgrade-restore-rollback}"
-temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/enterpriseglue-saas-recovery.XXXXXX")"
 postgres_name="eg-saas-recovery-db-${RANDOM}${RANDOM}"
 baseline_name="eg-saas-recovery-baseline-${RANDOM}${RANDOM}"
 predecessor_overlap_name="eg-saas-recovery-predecessor-${RANDOM}${RANDOM}"
 network_name="eg-saas-recovery-${RANDOM}${RANDOM}"
+network_id=""
+# A busy development daemon may have exhausted its default bridge pools.
+# Keep the normal Docker allocator in CI. Only a distinct, private /28 is
+# accepted for local runs. Docker must still reject any overlapping range.
+recovery_subnet="${SAAS_RECOVERY_SUBNET:-}"
+if [[ -n "$recovery_subnet" ]]; then
+  node - "$recovery_subnet" <<'NODE'
+const [address, bits, ...extra] = process.argv[2].split('/');
+const [a, b, , last] = address.split('.').map(Number);
+if (require('node:net').isIPv4(address) === false || bits !== '28' || extra.length ||
+    last % 16 !== 0 || !(a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168))) {
+  console.error('[saas-recovery] Expected a private IPv4 /28 network address.');
+  process.exit(2);
+}
+NODE
+fi
+temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/enterpriseglue-saas-recovery.XXXXXX")"
 baseline_image="${SAAS_BASELINE_BACKEND_IMAGE:-ghcr.io/enterpriseglue/enterpriseglue-the-bridge-oss-backend:v0.18.0}"
 predecessor_image="ghcr.io/enterpriseglue/enterpriseglue-the-bridge-oss-backend@sha256:21b196a9ece726dac9f6a492cbb030c9dab6efadedf1f3f5ac842219027a3646"
 predecessor_tag=v0.24.2
@@ -50,7 +66,7 @@ cleanup() {
   trap - EXIT
   capture_diagnostics
   docker rm -f "$baseline_name" "$predecessor_overlap_name" "$postgres_name" >/dev/null 2>&1 || true
-  docker network rm "$network_name" >/dev/null 2>&1 || true
+  if [[ -n "$network_id" ]]; then docker network rm "$network_id" >/dev/null 2>&1 || true; fi
   rm -rf "$temp_dir"
   exit "$status"
 }
@@ -99,7 +115,11 @@ if [[ "$bridge_labels" != "$bridge_revision $bridge_tag" ]]; then
   exit 1
 fi
 
-docker network create "$network_name" >/dev/null
+if [[ -n "$recovery_subnet" ]]; then
+  network_id="$(docker network create --subnet "$recovery_subnet" "$network_name")"
+else
+  network_id="$(docker network create "$network_name")"
+fi
 docker run --name "$postgres_name" \
   --network "$network_name" \
   --network-alias db \
