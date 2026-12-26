@@ -38,10 +38,40 @@ record its corresponding response. A lost response leaves the intent open
 across restarts. A stable queue key prevents a second admission of the same
 operation even across overlapping releases sharing a database. Managed workers
 retain an expired lease on an uncertain dispatch. Do not clear the lease or
-recreate the task. A new inline call may carry a new key. Reconcile with the original
-provider before any retry. The private controller accepts no operator-supplied
-success flag. A process drain receipt also requires independent workload
-membership evidence from Cloud.
+recreate the task. An inline call uses a digest of its logical scope.
+Another call in that scope can advance only after the previous outcome is
+recorded. This prevents a caller from reopening a lost write merely by
+generating a new correlation ID. Repeated, completed inline calls remain
+distinct operations. A changed scope requires separate reconciliation.
+The private controller accepts no operator-supplied success flag. A
+process drain receipt also requires independent workload membership evidence
+from Cloud.
+
+Only a terminal delete response confirms a repository deletion. GitHub and
+Bitbucket return a status that the client can check. The current GitLab
+and Azure clients do not expose terminal deletion evidence. Their deletes
+stay open for provider reconciliation. Do not retry them to get a receipt.
+
+### Organization notification receipts
+
+Each fixed notification is bound to the request, account and notification
+kind. A managed worker sends its existing attempt UUID in
+`X-EnterpriseGlue-Notification-Attempt`. When this header is present the
+host commits the logical notice and the named attempt in one transaction
+before dispatch. Both records become confirmed together when the transport
+returns a message identifier. The journal counts the two claims separately.
+
+For a named send, require the matching attempt and provider acceptance headers on the initial response as well. Activate the journal and upgrade the host before enabling a worker that sends named attempts.
+
+If the worker misses that response, send a read-only POST to
+`/api/workloads/cloud/organization-notifications/receipt` with the original
+`requestId`, `kind`, `accountId` and `attemptId`. Authenticate with the
+private release controller and supply the exact serving release header.
+Only HTTP 204 with `X-EnterpriseGlue-Notification: provider-accepted` and the
+matching attempt header confirms acceptance. This does not establish inbox
+delivery. A legacy host, missing attempt, missing provider response or
+conflicting record must leave the notice uncertain. Never fall back to the
+send path or change a pending organization request during reconciliation.
 
 Retain the original databases and the journal if an upgrade fails. The owner
 migration refuses to drop the evidence. Before serving any writes, verify the

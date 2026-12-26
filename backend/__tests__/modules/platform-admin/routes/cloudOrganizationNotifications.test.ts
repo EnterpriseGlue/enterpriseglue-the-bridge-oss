@@ -8,6 +8,7 @@ const lookup = vi.hoisted(() => vi.fn(async (_criteria: unknown): Promise<{ emai
 vi.mock('@enterpriseglue/shared/services/email/config.js', () => ({ sendEmailWithConfig: send }));
 vi.mock('@enterpriseglue/shared/db/data-source.js', () => ({ getDataSource: async () => ({ getRepository: () => ({ findOneBy: lookup }) }) }));
 
+import { releaseJournal } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectJournal.js';
 import { config } from '@enterpriseglue/shared/config/index.js';
 import { errorHandler } from '@enterpriseglue/shared/middleware/errorHandler.js';
 import router from '@enterpriseglue/backend-host/modules/tenancy/routes/tenants.js';
@@ -31,6 +32,55 @@ describe('Cloud organization notification transport', () => {
     expect((await post('wrong-release').send(input)).status).toBe(400);
     expect((await post().send({ ...input, recipient: 'someone@example.test' })).status).toBe(400);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('uses a controller-only receipt route that has no send path even with an invalid body', async () => {
+    const saved = config.tenantReleaseEffectCohortEpoch;
+    const spy = vi.spyOn(releaseJournal, 'confirmed').mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+    const body = { accountId: input.accountId, requestId: input.requestId, kind: input.kind,
+      attemptId: '00000000-0000-4000-8000-000000000022' };
+    const check = (release = 'release-a') => request(app).post(endpoint + '/receipt')
+      .auth(settings.tenantReleaseControllerToken, { type: 'bearer' }).set('x-enterpriseglue-release-id', release);
+    try {
+      config.tenantReleaseEffectCohortEpoch = 139;
+      expect((await request(app).post(endpoint + '/receipt').send(body)).status).toBe(401);
+      expect((await check('wrong').send(body)).status).toBe(400);
+      expect((await check().send(input)).status).toBe(400);
+      expect(spy).not.toHaveBeenCalled();
+      expect((await check().send(body)).status).toBe(404);
+      const result = await check().send(body);
+      expect(result.status).toBe(204);
+      expect(result.headers['x-enterpriseglue-notification']).toBe('provider-accepted');
+      expect(result.headers['cache-control']).toBe('no-store');
+      expect(result.headers['x-enterpriseglue-notification-attempt']).toBe(body.attemptId);
+      const operation = JSON.stringify(['organization/v1', input.requestId, input.kind, input.accountId]);
+      expect(spy).toHaveBeenLastCalledWith('email_delivery', JSON.stringify(['organization-attempt/v1', operation, body.attemptId]));
+      expect(send).not.toHaveBeenCalled();
+      expect(lookup).not.toHaveBeenCalled();
+    } finally { spy.mockRestore(); config.tenantReleaseEffectCohortEpoch = saved; }
+  });
+
+  it('checks both durable keys before acknowledging the original named send', async () => {
+    const saved = config.tenantReleaseEffectCohortEpoch;
+    const spy = vi.spyOn(releaseJournal, 'confirmed').mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+    const attempt = '00000000-0000-4000-8000-000000000022';
+    const submit = (id: string) => post().set('x-enterpriseglue-notification-attempt', id).send(input);
+    try {
+      expect((await submit('invalid')).status).toBe(400);
+      expect((await submit(attempt)).status).toBe(409);
+      expect(send).not.toHaveBeenCalled();
+      config.tenantReleaseEffectCohortEpoch = 139;
+      expect((await submit('00000000-0000-4000-8000-000000000033')).status).toBe(503);
+      const ack = await submit(attempt);
+      expect(ack.status).toBe(204);
+      expect(ack.headers['x-enterpriseglue-notification']).toBe('provider-accepted');
+      expect(ack.headers['x-enterpriseglue-notification-attempt']).toBe(attempt);
+      const operationKey = JSON.stringify(['organization/v1', input.requestId, input.kind, input.accountId]);
+      const dispatchKey = JSON.stringify(['organization-attempt/v1', operationKey, attempt]);
+      expect(send.mock.calls[send.mock.calls.length - 1]?.[5]).toEqual({ operationKey, dispatchKey });
+      expect(spy).toHaveBeenLastCalledWith('email_delivery', dispatchKey);
+    } finally { spy.mockRestore(); config.tenantReleaseEffectCohortEpoch = saved; }
   });
 
   it('cannot accept a message override or send without a deployment template', async () => {

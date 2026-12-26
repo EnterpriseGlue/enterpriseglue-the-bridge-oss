@@ -1,3 +1,4 @@
+import { releaseJournal } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectJournal.js';
 import { createServer } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BitbucketClient } from '@enterpriseglue/shared/services/git/providers/BitbucketClient.js';
@@ -64,6 +65,20 @@ describe('Bitbucket Cloud HTTP contracts', () => {
     expect(JSON.parse(call(fetch, 3).init.body).is_private).toBe(false);
     expect(fetch).toHaveBeenCalledTimes(4);
   });
+  it('uses the same repository identity across aliases and records only terminal deletion', async () => {
+    const confirm = vi.fn(async (_value: string) => {});
+    const admission = vi.spyOn(releaseJournal, 'beginInline').mockResolvedValue({ operation: 'fixture', confirm });
+    try {
+      wire(new Response(null, { status: 202 }), new Response(null, { status: 204 }));
+      const c = client();
+      await c.deleteRepository('https://bitbucket.org/team/project.git');
+      expect(confirm).not.toHaveBeenCalled();
+      await c.deleteRepository('team/project');
+      expect(admission.mock.calls[0]).toEqual(admission.mock.calls[1]);
+      expect(confirm).toHaveBeenCalledExactlyOnceWith('DELETE 204');
+    } finally { admission.mockRestore(); }
+  });
+
   it('gets/deletes repositories and preserves missing/error semantics', async () => {
     const fetch = wire(json(repo), new Response(null, { status: 204 }), json({}, 404), json({}, 429));
     const c = client();

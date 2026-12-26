@@ -16,6 +16,8 @@ import {
 export type EmailProvider = 'resend' | 'sendgrid' | 'mailgun' | 'mailjet' | 'smtp';
 
 export interface SendEmailParams {
+  operationKey?: string;
+  dispatchKey?: string;
   provider: EmailProvider;
   apiKey: string;
   fromName: string;
@@ -68,17 +70,23 @@ function providerHttpError(provider: string, status: number): SendEmailResult {
  * Send an email using the specified provider
  */
 export async function sendEmail(params: SendEmailParams): Promise<SendEmailResult> {
-  return releaseJournal.run('email_delivery', () => sendOnce(params),
-    result => result.success && result.messageId ? result.messageId : undefined);
+  const effect = params.operationKey !== undefined
+    ? await releaseJournal.begin('email_delivery', params.operationKey, params.dispatchKey)
+    : await releaseJournal.beginInline('email_delivery', [params.to.trim().toLowerCase(), params.subject, params.html, params.text]);
+  const result = await sendOnce(params, effect?.operation);
+  if (!effect || !result.success) return result;
+  if (!result.messageId?.trim()) return { success: false, error: 'Email acceptance could not be verified' };
+  await effect.confirm(JSON.stringify([params.provider, result.messageId]));
+  return result;
 }
 
-async function sendOnce(params: SendEmailParams): Promise<SendEmailResult> {
+async function sendOnce(params: SendEmailParams, operation?: string): Promise<SendEmailResult> {
   const { provider, apiKey, fromName, fromEmail, replyTo, to, subject, html, text, smtpHost, smtpPort, smtpSecure, smtpUser } = params;
 
   try {
     switch (provider) {
       case 'resend':
-        return await sendWithResend({ apiKey, fromName, fromEmail, replyTo, to, subject, html, text });
+        return await sendWithResend({ operation, apiKey, fromName, fromEmail, replyTo, to, subject, html, text });
       case 'sendgrid':
         return await sendWithSendGrid({ apiKey, fromName, fromEmail, replyTo, to, subject, html, text });
       case 'mailgun':
@@ -129,6 +137,7 @@ export async function sendTestEmail(params: TestEmailParams): Promise<SendEmailR
 // Provider-specific implementations
 
 interface ProviderEmailParams {
+  operation?: string;
   apiKey: string;
   fromName: string;
   fromEmail: string;
@@ -151,7 +160,7 @@ async function sendWithResend(params: ProviderEmailParams): Promise<SendEmailRes
     subject,
     html,
     text,
-  });
+  }, ...(params.operation ? [{ idempotencyKey: params.operation }] : []));
 
   if (result.error) {
     return { success: false, error: result.error.message };

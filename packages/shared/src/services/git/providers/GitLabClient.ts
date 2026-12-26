@@ -82,7 +82,8 @@ export class GitLabClient implements GitProviderClient {
   }
 
   async createRepository(options: CreateRepoOptions): Promise<RepoInfo> {
-    return releaseJournal.run('git_remote_mutation', () => this.createRepositoryOnce(options), result => result.id);
+    return releaseJournal.runInline('git_remote_mutation', [this.type, 'createRepository', options.organization ?? null, options.name],
+      () => this.createRepositoryOnce(options), result => result.id);
   }
 
   private async createRepositoryOnce(options: CreateRepoOptions): Promise<RepoInfo> {
@@ -136,7 +137,9 @@ export class GitLabClient implements GitProviderClient {
   }
 
   async deleteRepository(repo: string): Promise<void> {
-    return releaseJournal.run('git_remote_mutation', () => this.deleteRepositoryOnce(repo), () => 'delete-acknowledged');
+    return releaseJournal.runInline('git_remote_mutation', [this.type, 'deleteRepository', this.normalizeProjectPath(repo).toLowerCase()],
+      // An SDK promise alone does not establish terminal deletion.
+      () => this.deleteRepositoryOnce(repo), () => undefined);
   }
 
   private async deleteRepositoryOnce(repo: string): Promise<void> {
@@ -157,7 +160,8 @@ export class GitLabClient implements GitProviderClient {
   }
 
   async createBranch(repo: string, branchName: string, fromBranch?: string): Promise<BranchInfo> {
-    return releaseJournal.run('git_remote_mutation', () => this.createBranchOnce(repo, branchName, fromBranch), result => result.sha);
+    return releaseJournal.runInline('git_remote_mutation', [this.type, 'createBranch', this.normalizeProjectPath(repo).toLowerCase(), branchName],
+      () => this.createBranchOnce(repo, branchName, fromBranch), result => result.sha);
   }
 
   private async createBranchOnce(repo: string, branchName: string, fromBranch?: string): Promise<BranchInfo> {
@@ -175,7 +179,8 @@ export class GitLabClient implements GitProviderClient {
   }
 
   async pushFiles(options: PushOptions): Promise<CommitInfo> {
-    return releaseJournal.run('git_remote_mutation', () => this.pushFilesOnce(options), result => result.sha);
+    return releaseJournal.runInline('git_remote_mutation', [this.type, 'pushFiles', this.normalizeProjectPath(options.repo).toLowerCase(), options.branch, options.files, options.deletions ?? []],
+      () => this.pushFilesOnce(options), result => result.sha);
   }
 
   private async pushFilesOnce(options: PushOptions): Promise<CommitInfo> {
@@ -312,7 +317,8 @@ export class GitLabClient implements GitProviderClient {
   }
 
   async createTag(repo: string, tagName: string, commitSha: string, message?: string): Promise<{ name: string; sha: string }> {
-    return releaseJournal.run('git_remote_mutation', () => this.createTagOnce(repo, tagName, commitSha, message), result => result.sha);
+    return releaseJournal.runInline('git_remote_mutation', [this.type, 'createTag', this.normalizeProjectPath(repo).toLowerCase(), tagName],
+      () => this.createTagOnce(repo, tagName, commitSha, message), result => result.sha);
   }
 
   private async createTagOnce(repo: string, tagName: string, commitSha: string, message?: string): Promise<{ name: string; sha: string }> {

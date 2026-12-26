@@ -1,7 +1,7 @@
 import { decodeJavaBatch } from '../../../../../packages/backend-host/src/modules/mission-control/shared/java-decoder.js';
 import { variablePreviewRead } from '../../../../../packages/backend-host/src/modules/mission-control/shared/binary-variables.js';
 import { EventEmitter } from 'node:events';
-import corpus from '../../../../../test/e2e/mock-camunda/fixtures/java-preview-cases.json';
+import corpus from '../../../../../test/e2e/mock-camunda/fixtures/java-preview-cases.json' with { type: 'json' };
 import type { Request } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { camundaGet } from '@enterpriseglue/shared/services/bpmn-engine-client.js';
@@ -145,7 +145,7 @@ describe('Java object inspection', () => {
       variablePreviewRead(req, res as any, next);
       return next.mock.calls[0][0];
     };
-    expect(check(response(), { ...request, headers: { prefer: 'java-object-view=fields, java-object-ref=bad' } } as Request))
+    expect(check(response(), Object.assign({}, request, { headers: { prefer: 'java-object-view=fields, java-object-ref=bad' } })))
       .toMatchObject({ statusCode: 400 });
     const readers = Array.from({ length: 16 }, response);
     const extra = response();
@@ -393,7 +393,7 @@ describe('Java object inspection', () => {
   });
 
   it('binds requested historic collections to their process even with a broad read grant', async () => {
-    const req = { ...request, query: { processInstanceId: 'expected' } } as Request;
+    const req = Object.assign({}, request, { query: { processInstanceId: 'expected' } });
     const matching = { type: 'String', value: 'public', processInstanceId: 'expected' };
     const other = { ...java(streams.map), processInstanceId: 'other' };
     expect(await presentHistoricVariables(req, [matching, other, java(streams.map)])).toEqual([matching]);

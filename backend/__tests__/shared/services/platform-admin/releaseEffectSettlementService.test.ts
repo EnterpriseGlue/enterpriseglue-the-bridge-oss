@@ -219,7 +219,7 @@ describe('durable release operations', () => {
     }
     const late = await journal.begin('engine_api_mutation', 'second');
     await service().close({ ...binding, expectedRevision: 1 });
-    await expect(journal.begin('engine_api_mutation')).rejects.toThrow('admission_closed');
+    await expect(journal.begin('engine_api_mutation', 'second-operation')).rejects.toThrow('admission_closed');
     expect((await snapshot()).outstanding.engine_api_mutation).toBe(1);
     await late!.confirm('private-result');
     const before = await snapshot();
@@ -230,11 +230,62 @@ describe('durable release operations', () => {
     expect(before.outstanding.engine_api_mutation).toBe(0);
   });
 
+  it('retains the open inline slot across a restart and distinguishes an acknowledged repeat', async () => {
+    await open();
+    const restarted = new ReleaseEffectJournal(async () => source, () => binding);
+    for (const name of ['git_remote_mutation', 'plugin_gateway_invocation', 'engine_api_mutation', 'email_delivery', 'tenant_secret_broker_mutation'] as const) {
+      const first = ['tenant-a', { ref: 'private-resource', version: 3 }];
+      const same = ['tenant-a', { version: 3, ref: 'private-resource' }];
+      let calls = 0;
+      const send = () => restarted.runInline(name, same, async () => ++calls, () => 'remote-receipt');
+      for (let i = 0; i < 6; i++) await send();
+      const effect = await journal.beginInline(name, first);
+      await expect(send()).rejects.toThrow('requires reconciliation');
+      expect(calls).toBe(6);
+      await restarted.runInline(name, ['tenant-b', same[1]], async () => true, () => 'receipt');
+      await effect!.confirm('provider-accepted');
+      await expect(send()).resolves.toBe(7);
+      expect((await snapshot()).outstanding[name]).toBe(0);
+    }
+    expect(JSON.stringify(await source.getRepository(ReleaseEffectEntry).find())).not.toContain('private-resource');
+  });
+
+  it('requires a matching committed provider outcome and never creates evidence during lookup', async () => {
+    await open();
+    const accepted = () => journal.confirmed('email_delivery', 'org/request/ready');
+    expect(await accepted()).toBe(false);
+    const attempt = await journal.begin('email_delivery', 'org/request/ready');
+    expect(await accepted()).toBe(false);
+    await attempt!.confirm('private-provider-id');
+    const before = await snapshot();
+    expect(await accepted()).toBe(true);
+    expect(await journal.confirmed('email_delivery', 'org/request/approved')).toBe(false);
+    expect(await journal.confirmed('git_remote_mutation', 'org/request/ready')).toBe(false);
+    expect(await snapshot()).toEqual(before);
+    await source.getRepository(ReleaseEffectEntry).update({ phase: 'confirmed' }, { receiptHash: null });
+    await expect(accepted()).rejects.toThrow('receipt mismatch');
+  });
+
+  it('atomically binds the logical operation and original dispatch, including on conflict', async () => {
+    await open();
+    const effect = await journal.begin('email_delivery', 'notice-a', 'dispatch-1');
+    await expect(journal.begin('email_delivery', 'notice-b', 'dispatch-1')).rejects.toThrow('already admitted');
+    await expect(journal.begin('email_delivery', 'notice-a', 'dispatch-2')).rejects.toThrow('already admitted');
+    expect((await snapshot()).admitted.email_delivery).toBe(2);
+    expect(await journal.confirmed('email_delivery', 'notice-a')).toBe(false);
+    await effect!.confirm('accepted-message');
+    expect(await journal.confirmed('email_delivery', 'notice-a')).toBe(true);
+    expect(await journal.confirmed('email_delivery', 'dispatch-1')).toBe(true);
+    expect(await journal.confirmed('email_delivery', 'dispatch-2')).toBe(false);
+    await expect(journal.begin('email_delivery', 'notice-a', 'dispatch-3')).rejects.toThrow('already admitted');
+    expect((await snapshot()).outstanding.email_delivery).toBe(0);
+  });
+
   it('does not balance an unrelated orphan against an uncertain operation', async () => {
     await open();
-    await journal.run('git_remote_mutation', async () => true, () => 'receipt');
+    await journal.run('git_remote_mutation', async () => true, () => 'receipt', 'first-operation');
     await source.getRepository(ReleaseEffectEntry).delete({ phase: 'intent' });
-    await journal.begin('git_remote_mutation');
+    await journal.begin('git_remote_mutation', 'second-operation');
     await expect(snapshot()).rejects.toThrow('without intent');
   });
 
@@ -243,12 +294,12 @@ describe('durable release operations', () => {
     const subject = new ReleaseEffectSettlementService(async () => source, () => runtime);
     await subject.open({ ...runtime, expectedRevision: 0 });
     const managed = new ReleaseEffectJournal(async () => source, () => runtime);
-    await managed.run('diagnostic_bundle_handoff', async () => 202, () => undefined);
+    await managed.run('diagnostic_bundle_handoff', async () => 202, () => undefined, 'diagnostic-1');
     const result = await subject.close({ ...runtime, expectedRevision: 1 });
     expect(result.journal?.outstanding.diagnostic_bundle_handoff).toBe(1);
     expect(result.coveredSourcesSettled).toBe(false);
     expect(result.eligibleForShutdown).toBe(false);
     const invalid = new ReleaseEffectJournal(async () => source, () => ({ managedPooledCloud: true }));
-    await expect(invalid.begin('email_delivery')).rejects.toThrow('Invalid release operation');
+    await expect(invalid.begin('email_delivery', 'second-operation')).rejects.toThrow('Invalid release operation');
   });
 });

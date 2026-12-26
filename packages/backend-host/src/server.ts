@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { releaseJournal } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectJournal.js';
 import 'reflect-metadata';
 import { logger } from '@enterpriseglue/shared/utils/logger.js';
@@ -98,7 +99,7 @@ export async function startServer() {
   await initializeDatabase();
   // Every serving process registers before accepting work. A crash or
   // incomplete drain leaves a membership record requiring reconciliation.
-  const membership = await releaseJournal.begin('release_runtime_membership');
+  const membership = await releaseJournal.begin('release_runtime_membership', randomUUID());
 
   // Application verify mode is a read-only startup contract. Schema-owner jobs
   // and a published predecessor bootstrap must perform every schema/data seed.

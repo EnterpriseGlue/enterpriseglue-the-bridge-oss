@@ -160,6 +160,7 @@ export class HttpTenantSecretBroker implements TenantSecretBrokerPort {
   private async call(
     operation: 'resolve' | 'put' | 'availability' | 'retire',
     input: TenantSecretOperationContext & Record<string, unknown>,
+    operationId?: string,
   ): Promise<Record<string, unknown>> {
     requiredToken(input.tenantId, 'tenant');
     requiredToken(input.correlationId, 'correlation');
@@ -176,6 +177,7 @@ export class HttpTenantSecretBroker implements TenantSecretBrokerPort {
           authorization: `Bearer ${authToken}`,
           'content-type': 'application/json',
           'x-correlation-id': input.correlationId,
+          ...(operationId ? { 'x-enterpriseglue-operation': operationId } : {}),
           'x-enterpriseglue-tenant-id': input.tenantId,
         },
         body: JSON.stringify(input),
@@ -204,9 +206,10 @@ export class HttpTenantSecretBroker implements TenantSecretBrokerPort {
       throw new TenantSecretBrokerError('invalid_context');
     }
     if (input.previousReference) assertTenantSecretReference(input.previousReference, input);
-    const intent = await releaseJournal.begin('tenant_secret_broker_mutation',
+    const intent = await releaseJournal.beginInline('tenant_secret_broker_mutation',
+      ['put', input.tenantId, input.purpose, input.previousReference],
       JSON.stringify(['put', input.tenantId, input.purpose, input.correlationId]));
-    const metadata = safeMetadata(await this.call('put', input), input);
+    const metadata = safeMetadata(await this.call('put', input, intent?.operation), input);
     await intent?.confirm(JSON.stringify([metadata.reference, metadata.version, metadata.updatedAt]));
     return metadata;
   }
@@ -228,9 +231,10 @@ export class HttpTenantSecretBroker implements TenantSecretBrokerPort {
 
   async retire(input: TenantSecretOperationContext & { reference: string }): Promise<{ retired: boolean; retiredAt: number }> {
     assertTenantSecretReference(input.reference, input);
-    const intent = await releaseJournal.begin('tenant_secret_broker_mutation',
+    const intent = await releaseJournal.beginInline('tenant_secret_broker_mutation',
+      ['retire', input.tenantId, input.purpose, input.reference],
       JSON.stringify(['retire', input.tenantId, input.purpose, input.correlationId, input.reference]));
-    const response = await this.call('retire', input);
+    const response = await this.call('retire', input, intent?.operation);
     const retiredAt = Number(response.retiredAt);
     if (typeof response.retired !== 'boolean' || !Number.isSafeInteger(retiredAt) || retiredAt < 0) {
       throw new TenantSecretBrokerError('invalid_response');

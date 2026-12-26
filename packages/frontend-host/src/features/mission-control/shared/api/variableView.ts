@@ -4,9 +4,9 @@ export const variableViewOptions = {
   headers: { Prefer: 'java-object-view=fields' },
 } as const
 
-import { apiClient } from '../../../../shared/api/client'
+import { apiClient } from '../../../../shared/api/client.js'
 import type { BinaryPreview } from '@enterpriseglue/shared/schemas/mission-control/java-preview.js'
-import type { PreviewVariable } from '../../process-instance-detail/components/objectPreview'
+import type { PreviewVariable } from '../../process-instance-detail/components/objectPreview.js'
 
 export type LoadableBinary = BinaryPreview & {
   load?: (signal: AbortSignal) => Promise<PreviewVariable | null>

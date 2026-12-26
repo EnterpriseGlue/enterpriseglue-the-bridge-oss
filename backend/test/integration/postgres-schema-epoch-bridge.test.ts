@@ -412,9 +412,44 @@ describe('PostgreSQL schema-epoch bridge policy readiness', () => {
       for (const j of [journal, successor]) {
         await expect(j.begin('email_delivery', 'across-releases')).rejects.toThrow('already admitted');
       }
-      const lost = await journal.begin('engine_api_mutation');
+      expect(await successor.confirmed('email_delivery', 'single-operation')).toBe(true);
+      expect(await successor.confirmed('email_delivery', 'across-releases')).toBe(false);
+      // A restarted worker must match both the notice and its original attempt,
+      // including when another release races to dispatch the same notice.
+      const claimNotice = (j: ReleaseEffectJournal, key: string, attempt: string) =>
+        j.begin('email_delivery', key, attempt);
+      const claims = await Promise.allSettled([claimNotice(journal, 'notice-a', 'attempt-1'),
+        claimNotice(successor, 'notice-a', 'attempt-2')]);
+      expect(claims.filter(c => c.status === 'fulfilled')).toHaveLength(1);
+      const index = claims.findIndex(c => c.status === 'fulfilled');
+      const winner = claims[index];
+      if (winner.status !== 'fulfilled' || !winner.value) throw Error('missing notice claim');
+      const original = 'attempt-' + (index + 1);
+      const unused = 'attempt-' + (2 - index);
+      await expect(claimNotice(successor, 'notice-b', original)).rejects.toThrow('already admitted');
+      expect(await successor.confirmed('email_delivery', original)).toBe(false);
+      await winner.value.confirm('provider-accepted');
+      const restarted = new ReleaseEffectJournal(async () => runtime, () => other);
+      expect(await restarted.confirmed('email_delivery', 'notice-a')).toBe(true);
+      expect(await restarted.confirmed('email_delivery', original)).toBe(true);
+      expect(await restarted.confirmed('email_delivery', unused)).toBe(false);
+      // A conflict on the second key must have rolled the first key back.
+      const independentNotice = await claimNotice(restarted, 'notice-b', unused);
+      await independentNotice!.confirm('second-receipt');
+      const scope = ['tenant-a', 'private-repository', 'branch'];
+      let remoteWrites = 0;
+      const dispatch = (client: ReleaseEffectJournal) => client.runInline('git_remote_mutation', scope,
+        async () => { remoteWrites++; throw Error('provider response lost'); }, () => undefined);
+      const attemptsAcrossCohorts = await Promise.allSettled([dispatch(journal), dispatch(successor)]);
+      expect(attemptsAcrossCohorts.every(result => result.status === 'rejected')).toBe(true);
+      await expect(dispatch(new ReleaseEffectJournal(async () => runtime, () => other))).rejects.toThrow('requires reconciliation');
+      expect(remoteWrites).toBe(1);
+      const independent = await Promise.all(Array.from({ length: 5 }, (_, i) =>
+        journal.runInline('git_remote_mutation', ['tenant-b', i], async () => i, value => String(value))));
+      expect(independent).toEqual([0,1,2,3,4]);
+      const lost = await journal.begin('engine_api_mutation', 'second-operation');
       await cohorts.update({ id: 'release-8' }, { state: 'closing', revision: 2 });
-      await expect(journal.begin('git_remote_mutation')).rejects.toThrow(/admission_closed/);
+      await expect(journal.begin('git_remote_mutation', 'second-operation')).rejects.toThrow(/admission_closed/);
       const snapshot = () => runtime.transaction('REPEATABLE READ',
         manager => readJournal(manager, binding.releaseId, 8));
       expect((await snapshot()).outstanding.engine_api_mutation).toBe(1);
