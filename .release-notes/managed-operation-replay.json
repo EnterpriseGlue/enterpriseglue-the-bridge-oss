@@ -37,13 +37,15 @@
     ]
   },
   "security": [
-    "The receipt endpoint requires the exact serving release and controller authentication. It never accepts a caller-supplied outcome or returns message content."
+    "The receipt endpoint requires the exact serving release and controller authentication. It never accepts a caller-supplied outcome or returns message content.",
+    "Retry identifiers use resource metadata. They exclude rendered messages, uploaded files and plugin and engine request bodies."
   ],
   "documentation": [
     "See the managed release effect settlement runbook."
   ],
   "knownLimitations": [
-    "Provider acceptance does not prove inbox delivery. Missing provider responses and historical gaps remain unresolved."
+    "Provider acceptance does not prove inbox delivery. Missing provider responses and historical gaps remain unresolved.",
+    "An unanswered unnamed email holds other unnamed sends to the same recipient until reconciliation. Git pushes share a scope per repository and branch."
   ],
   "rollback": [
     "Keep admission closed when reverting to a worker that cannot verify a receipt. Preserve original attempts and reconcile outstanding work first."

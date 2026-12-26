@@ -117,14 +117,15 @@ export async function acknowledgeClaim(manager: EntityManager, sourceId: Journal
 
 type InlineSource = 'plugin_gateway_invocation' | 'git_remote_mutation' | 'engine_api_mutation' | 'email_delivery' | 'tenant_secret_broker_mutation';
 
-// Keep only the digest. A different object insertion order, request correlation,
-// credential rotation or release transition must not reopen an ambiguous write.
-function scopeDigest(scope: readonly unknown[]) {
-  if (!scope.length) throw Error('Missing operation scope');
-  return createHash('sha256').update(JSON.stringify(scope, (_key, value) =>
-    value && typeof value === 'object' && !Array.isArray(value)
-      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
-      : value)).digest('hex');
+// Only resource identifiers belong in the admission scope. Never derive
+// the key from a message, temporary credential, file or request payload.
+type InlineScope = readonly (string | number | null | undefined)[];
+function scopeDigest(scope: InlineScope) {
+  if (!Array.isArray(scope) || !scope.length || !scope.every(part =>
+    part == null || typeof part === 'string' || Number.isSafeInteger(part))) {
+    throw Error('Invalid operation scope');
+  }
+  return createHash('sha256').update(JSON.stringify(scope)).digest('hex');
 }
 
 async function observe(manager: EntityManager, requested: EffectIdentity) {
@@ -153,7 +154,7 @@ async function observe(manager: EntityManager, requested: EffectIdentity) {
 // sequence by primary key in logarithmic time. The insert, not this lookup,
 // arbitrates simultaneous callers and overlapping release cohorts.
 async function nextKey(manager: EntityManager, runtime: ReleaseEffectRuntimeBindingV1,
-  source: InlineSource, scope: readonly unknown[]) {
+  source: InlineSource, scope: InlineScope) {
   const base = 'inline/v1/' + scopeDigest(scope) + '/';
   const occupied = async (slot: number) => {
     const id = identity(runtime, source, base + slot);
@@ -194,7 +195,7 @@ export class ReleaseEffectJournal {
     return this.admit(sourceId, () => key, attemptKey);
   }
 
-  beginInline(sourceId: InlineSource, scope: readonly unknown[], attemptKey?: string) {
+  beginInline(sourceId: InlineSource, scope: InlineScope, attemptKey?: string) {
     return this.admit(sourceId, (manager, binding) => nextKey(manager, binding, sourceId, scope), attemptKey);
   }
 
@@ -229,7 +230,7 @@ export class ReleaseEffectJournal {
     return this.dispatch(await this.begin(sourceId, key), dispatch, terminal);
   }
 
-  async runInline<T>(sourceId: InlineSource, scope: readonly unknown[], dispatch: () => Promise<T>,
+  async runInline<T>(sourceId: InlineSource, scope: InlineScope, dispatch: () => Promise<T>,
     terminal: (value: T) => string | undefined): Promise<T> {
     return this.dispatch(await this.beginInline(sourceId, scope), dispatch, terminal);
   }

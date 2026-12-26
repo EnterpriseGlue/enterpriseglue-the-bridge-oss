@@ -624,10 +624,6 @@ export async function resolveBpmnEngineConnection(
   }
 }
 
-function engineMutationInput(body: string): unknown {
-  try { return JSON.parse(body) } catch { return body }
-}
-
 /**
  * Executes all persisted-engine HTTP calls through one bounded transport.
  * Only safe reads retry, and thrown errors never contain endpoint URLs,
@@ -645,8 +641,7 @@ export async function fetchBpmnEngineEndpoint(
   const connection = await resolveBpmnEngineConnection(input, { ...request, method })
 
   const effect = ['GET', 'HEAD', 'OPTIONS'].includes(method) ? null : await releaseJournal.beginInline('engine_api_mutation',
-    [getBpmnEngineRequestContext()?.tenantId, request.engineId || input.id, method, new URL(connection.url).pathname,
-      typeof init?.body === 'string' ? engineMutationInput(init.body) : null])
+    [getBpmnEngineRequestContext()?.tenantId, request.engineId || input.id, method, new URL(connection.url).pathname])
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     let response: Awaited<ReturnType<typeof fetch>>
     try {

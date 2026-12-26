@@ -1566,7 +1566,7 @@ async function handlePluginOperation(
     : undefined;
   const effect = ['GET', 'HEAD', 'OPTIONS'].includes(operation.method) ? null
     : await releaseJournal.beginInline('plugin_gateway_invocation',
-      [request.tenant?.tenantId, request.user!.userId, record.pluginId, operationId, requestedPath, forwardedBody]);
+      [request.tenant?.tenantId, request.user!.userId, record.pluginId, operationId]);
   let pluginResponse: Awaited<ReturnType<typeof fetch>>;
   try {
     pluginResponse = await fetch(`${baseUrl}/${requestedPath}`, {

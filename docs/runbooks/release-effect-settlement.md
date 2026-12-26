@@ -43,6 +43,14 @@ Another call in that scope can advance only after the previous outcome is
 recorded. This prevents a caller from reopening a lost write merely by
 generating a new correlation ID. Repeated, completed inline calls remain
 distinct operations. A changed scope requires separate reconciliation.
+
+Use resource identifiers only. Exclude email subjects and bodies, submitted
+files, plugin inputs and engine payloads from retry keys. Unnamed mail
+shares a scope per normalized recipient. A pending attempt blocks another
+unnamed send to that recipient until reconciliation. Git pushes use the
+repository and branch. Plugin calls use the actor, tenant, plugin and
+operation. Engine calls use the tenant, engine, method and path. Changing
+a payload cannot reopen the same unresolved operation.
 The private controller accepts no operator-supplied success flag. A
 process drain receipt also requires independent workload membership evidence
 from Cloud.

@@ -179,7 +179,7 @@ export class GitLabClient implements GitProviderClient {
   }
 
   async pushFiles(options: PushOptions): Promise<CommitInfo> {
-    return releaseJournal.runInline('git_remote_mutation', [this.type, 'pushFiles', this.normalizeProjectPath(options.repo).toLowerCase(), options.branch, options.files, options.deletions ?? []],
+    return releaseJournal.runInline('git_remote_mutation', [this.type, 'pushFiles', this.normalizeProjectPath(options.repo).toLowerCase(), options.branch],
       () => this.pushFilesOnce(options), result => result.sha);
   }
 

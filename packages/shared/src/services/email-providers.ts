@@ -72,7 +72,7 @@ function providerHttpError(provider: string, status: number): SendEmailResult {
 export async function sendEmail(params: SendEmailParams): Promise<SendEmailResult> {
   const effect = params.operationKey !== undefined
     ? await releaseJournal.begin('email_delivery', params.operationKey, params.dispatchKey)
-    : await releaseJournal.beginInline('email_delivery', [params.to.trim().toLowerCase(), params.subject, params.html, params.text]);
+    : await releaseJournal.beginInline('email_delivery', ['recipient', params.to.trim().toLowerCase()]);
   const result = await sendOnce(params, effect?.operation);
   if (!effect || !result.success) return result;
   if (!result.messageId?.trim()) return { success: false, error: 'Email acceptance could not be verified' };

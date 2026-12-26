@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { releaseJournal } from '@enterpriseglue/shared/services/platform-admin/ReleaseEffectJournal.js';
 import { sendEmail } from '@enterpriseglue/shared/services/email-providers.js';
 
 vi.mock('resend', () => ({
@@ -36,6 +37,18 @@ describe('email-providers', () => {
     html: '<p>Hello</p>',
     text: 'Hello',
   };
+
+  it('fences attempts by destination without using rendered mail, passwords or credentials', async () => {
+    const admission = vi.spyOn(releaseJournal, 'beginInline').mockRejectedValue(Error('pending'));
+    try {
+      for (const value of ['first', 'second']) {
+        await expect(sendEmail({ ...common, provider: 'sendgrid', to: ' Recipient@Example.com ',
+          subject: value, apiKey: value, html: '<b>' + value + '</b>', text: value })).rejects.toThrow('pending');
+      }
+      expect(admission.mock.calls).toEqual(Array(2).fill(['email_delivery', ['recipient', 'recipient@example.com']]));
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally { admission.mockRestore(); }
+  });
 
   it('sends SendGrid credentials only to the fixed endpoint with hardened transport options', async () => {
     fetchMock.mockResolvedValue(new Response(null, {

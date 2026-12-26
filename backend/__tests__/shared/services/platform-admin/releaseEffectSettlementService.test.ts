@@ -234,8 +234,10 @@ describe('durable release operations', () => {
     await open();
     const restarted = new ReleaseEffectJournal(async () => source, () => binding);
     for (const name of ['git_remote_mutation', 'plugin_gateway_invocation', 'engine_api_mutation', 'email_delivery', 'tenant_secret_broker_mutation'] as const) {
-      const first = ['tenant-a', { ref: 'private-resource', version: 3 }];
-      const same = ['tenant-a', { version: 3, ref: 'private-resource' }];
+      await expect(journal.beginInline(name, ['tenant-a', { body: 'private-resource' } as never]))
+        .rejects.toThrow('Invalid operation scope');
+      const first = ['tenant-a', 'private-resource', 3];
+      const same = [...first];
       let calls = 0;
       const send = () => restarted.runInline(name, same, async () => ++calls, () => 'remote-receipt');
       for (let i = 0; i < 6; i++) await send();

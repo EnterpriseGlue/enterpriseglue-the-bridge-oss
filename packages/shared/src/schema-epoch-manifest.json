@@ -52,7 +52,7 @@
     "algorithm": "sha256-source-v1",
     "purpose": "owner-transition-1700000000131-to-1700000000139-release-effect-journal/v1",
     "count": 33,
-    "sha256": "ea69a682d1d53693871312860b4ebd4107dd324a131d25ff4d7c87842015b081"
+    "sha256": "5393145a038b282754ae5721356939a6546d648c0ebee0df1ac6480351f85188"
   },
   "releaseEffectInventory": {
     "version": "release-effect-inventory.enterpriseglue.io/v1",
