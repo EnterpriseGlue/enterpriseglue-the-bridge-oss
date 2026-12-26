@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.49.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.48.3...v0.49.0) (2026-12-26)
+
+### Changes
+
+- **managed-release-runtime:** Keep uncertain external operations fenced across restarts and let the private controller verify provider acceptance for an existing organization email.
+- **managed-release-runtime:** Record managed outbound operations before dispatch and preserve uncertain results across restarts.
+
+Full upgrade, compatibility and verification details: [v0.49.0 release notes](docs/releases/v0.49.0.md).
+
 ## [0.48.3](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.48.2...v0.48.3) (2026-12-23)
 
 ### Changes
