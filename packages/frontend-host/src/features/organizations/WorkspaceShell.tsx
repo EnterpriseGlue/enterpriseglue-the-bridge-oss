@@ -78,7 +78,13 @@ function WorkspaceHeader({ onboardingPath }: { onboardingPath?: string }) {
       <Theme theme={authPage ? 'g100' : 'g10'} className={authPage ? 'eg-workspace-shell eg-workspace-shell--auth' : 'eg-workspace-shell'}>
         <Theme theme="g100">
           <Header className="eg-workspace-header" aria-label={`${branding.brandTitle} application header`}>
-            <SkipToContent href={authPage ? '#public-auth-main' : '#main-content'}>Skip to main content</SkipToContent>
+            {/* Refresh the accessible URL of this fragment link without remounting the header. */}
+            <SkipToContent
+              key={location.pathname + location.search}
+              href={authPage ? '#public-auth-main' : '#main-content'}
+            >
+              Skip to main content
+            </SkipToContent>
             <HeaderName as={RouterLink} to={hasTenantHome ? `/t/${tenantPath}/` : '/'} prefix="">
               <PublicAuthHeaderBrand branding={branding} />
             </HeaderName>

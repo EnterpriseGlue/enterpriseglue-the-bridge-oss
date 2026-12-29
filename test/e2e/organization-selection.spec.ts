@@ -421,6 +421,42 @@ test.describe('Cloud organization selection @organization-selection @identity-li
     }
   })
 
+  test('refreshes only the skip link when switching organizations by keyboard', async ({ page }) => {
+    const session = await installAccount(page, [alpha, bravo], false, alpha)
+    await page.goto('/t/northwind/?view=summary#previous')
+    await expect(dashboard(page)).toBeVisible()
+    const loads = session.documentRequests()
+    const skip = header(page).getByRole('link', { name: 'Skip to main content' })
+    const main = page.locator('main#main-content')
+    await header(page).evaluate((element) => element.setAttribute('data-shell', 'persistent'))
+
+    const useSkipLink = async (target: string) => {
+      await expect(skip).toHaveJSProperty('href', new URL(target, page.url()).href)
+      await skip.focus()
+      await page.keyboard.press('Enter')
+      await expect(main).toBeFocused()
+      await expect(page).toHaveURL(target)
+      expect(session.documentRequests()).toBe(loads)
+    }
+
+    await useSkipLink('/t/northwind/?view=summary#main-content')
+    for (const destination of [bravo, alpha]) {
+      // A persistent fragment-only anchor can retain the prior resolved URL in assistive technology.
+      await skip.evaluate((element) => element.setAttribute('data-before-switch', 'true'))
+      await account(page).focus()
+      await page.keyboard.press('Enter')
+      await page.getByRole('button', { name: 'Switch organization' }).press('Enter')
+      await page.getByRole('option', { name: new RegExp(destination.tenantName) }).press('Enter')
+      const target = `/t/${destination.tenantSlug}/`
+      await expect(page).toHaveURL(target)
+      await expect(dashboard(page)).toBeVisible()
+      await expect(header(page)).toHaveAttribute('data-shell', 'persistent')
+      await expect(skip).not.toHaveAttribute('data-before-switch', 'true')
+      await useSkipLink(target + '#main-content')
+    }
+    expect(session.switches).toEqual(['westmere', 'northwind'])
+  })
+
   test('keeps another tab from reversing an explicit organization switch', async ({ page, context }) => {
     const fixture = await installAccount(page, [alpha, bravo], false, alpha)
     const selectionHintReads: string[] = []
