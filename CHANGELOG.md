@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.49.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.49.0...v0.49.1) (2026-12-29)
+
+### Changes
+
+- **frontend:** Keeps the “Skip to main content” link on the current page when switching organizations.
+
+Full upgrade, compatibility and verification details: [v0.49.1 release notes](docs/releases/v0.49.1.md).
+
 ## [0.49.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.48.3...v0.49.0) (2026-12-26)
 
 ### Changes
