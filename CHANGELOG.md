@@ -6,11 +6,11 @@ This project follows [Semantic Versioning](https://semver.org/) and uses [Releas
 
 ## [0.49.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.49.0...v0.49.1) (2026-12-29)
 
+### Changes
 
-### Bug Fixes
+- **frontend:** Keeps the “Skip to main content” link on the current page when switching organizations.
 
-* **frontend:** refresh the skip link after switching organizations ([aa023f7](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/aa023f7d96f9b3270665c35975211e57905d94c0))
-* **frontend:** refresh the skip link after switching organizations ([213ac2c](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/213ac2c7dfc83cbd50be9f3b34b5408b789243b1))
+Full upgrade, compatibility and verification details: [v0.49.1 release notes](docs/releases/v0.49.1.md).
 
 ## [0.49.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.48.3...v0.49.0) (2026-12-26)
 
