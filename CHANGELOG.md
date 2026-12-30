@@ -6,13 +6,12 @@ This project follows [Semantic Versioning](https://semver.org/) and uses [Releas
 
 ## [0.50.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.50.0...v0.50.1) (2026-12-30)
 
+### Changes
 
-### Bug Fixes
+- **mission-control:** Recover from process list and diagram load failures in Mission Control without losing filters.
+- **api:** Show the application release in Swagger and list endpoint changes for operators who maintain API gateways and web application firewalls.
 
-* **api:** align Swagger versions and generate WAF upgrade guidance ([734206c](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/734206c88dc409d6486390325069eed7b4482114))
-* **api:** align Swagger versions and generate WAF upgrade guidance ([b2f66b5](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/b2f66b5c6d1ddd9e59d2e1e208b459ae1bf214a5))
-* **mission-control:** recover from process loading errors without losing filters ([75933d8](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/75933d8b6f90a96d13222568777bf36bb68558b9))
-* **mission-control:** recover from process loading errors without losing filters ([00ca6df](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/00ca6df61585befd435c29983c1cb668ffdc9236))
+Full upgrade, compatibility and verification details: [v0.50.1 release notes](docs/releases/v0.50.1.md).
 
 ## [0.50.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.49.1...v0.50.0) (2026-12-30)
 
