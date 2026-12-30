@@ -340,8 +340,13 @@ test.describe('Operaton native authorization backstop browser workflow', () => {
         await expect(activeFilter).not.toBeChecked();
         await expect(incidentFilter).not.toBeChecked();
         await expect(completedFilter).toBeChecked();
-        await expect(page.getByText('1 Process Instances', { exact: true })).toBeVisible({ timeout: 30_000 });
-        const instanceLink = page.getByTitle(started.id, { exact: true });
+        const instances = page.getByRole('tabpanel', { name: 'Process instances', exact: true });
+        // Completed-only totals reconcile multiple history reads, so the UI timestamps the measurement.
+        await expect(instances.getByRole('status')).toHaveText(/^1 shown · Last measured 1 at \S+/, { timeout: 30_000 });
+        const rows = instances.getByRole('row').filter({ has: page.getByRole('cell') });
+        await expect(rows).toHaveCount(1);
+        await expect(rows.getByRole('img', { name: 'Completed', exact: true })).toBeVisible();
+        const instanceLink = rows.getByTitle(started.id, { exact: true });
         await expect(instanceLink).toBeVisible();
         await instanceLink.click();
         await expect(page).toHaveURL(new RegExp(`/mission-control/processes/instances/${started.id}(?:\\?|$)`));
