@@ -7,9 +7,9 @@ import { monitorBrowserDiagnostics } from '../utils/browserDiagnostics';
 const shouldSkip = !hasE2ECredentials();
 const requireMock = process.env.E2E_REQUIRE_MISSION_CONTROL_MOCK === 'true';
 
-async function waitForJsonResponse(page: Page, pathFragment: string) {
+async function waitForJsonResponse(page: Page, pathFragment: string, method = 'GET') {
   const response = await page.waitForResponse((candidate) => {
-    return candidate.request().method() === 'GET' && candidate.url().includes(pathFragment);
+    return candidate.request().method() === method && new URL(candidate.url()).pathname.endsWith(pathFragment);
   });
   expect(response.status()).toBe(200);
   return response.json();
@@ -42,16 +42,22 @@ test.describe('Smoke: Mission Control processes', () => {
       ? waitForJsonResponse(page, '/mission-control-api/process-definitions')
       : Promise.resolve(null);
     const instancesPromise = requireMock
-      ? waitForJsonResponse(page, '/mission-control-api/process-instances')
+      ? waitForJsonResponse(page, '/mission-control-api/process-instances/query', 'POST')
       : Promise.resolve(null);
 
+    const countPromise = requireMock
+      ? waitForJsonResponse(page, '/mission-control-api/process-instances/query/count', 'POST')
+      : Promise.resolve(null);
     await page.goto('/mission-control/processes');
-    const [definitions, instances] = await Promise.all([definitionsPromise, instancesPromise]);
+    const [definitions, instances, total] = await Promise.all([definitionsPromise, instancesPromise, countPromise]);
     if (requireMock) {
       expect(Array.isArray(definitions)).toBe(true);
       expect(Array.isArray(instances.items)).toBe(true);
       expect(instances.items.length).toBeLessThanOrEqual(50);
-      expect(instances.total).toBeGreaterThanOrEqual(instances.items.length);
+      expect(instances.items.length).toBeGreaterThan(0);
+      expect(['end', 'more', 'unknown']).toContain(instances.continuation);
+      expect(['exact', 'observed']).toContain(total.kind);
+      expect(total.count).toBeGreaterThanOrEqual(instances.items.length);
       expect(definitions.some((definition: any) => {
         return definition?.key === fixture?.listProcessDefinitionKey && definition?.name === fixture?.listProcessDefinitionName;
       })).toBe(true);

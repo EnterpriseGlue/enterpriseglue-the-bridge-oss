@@ -411,18 +411,23 @@ test.describe('Engine selector layout', () => {
         const query = new URL(route.request().url()).searchParams;
         expect(query.get('engineId')).toBe('orders');
         expect(query.get('includeTotal')).toBe('true');
-        const first = Number(query.get('firstResult'));
-        const limit = Number(query.get('maxResults'));
+        expect(query.get('maxResults')).toBe('1');
+        expect(query.has('active') && query.has('withIncidents')).toBe(true);
+        return route.fulfill({ json: { items: [], total: 37 } });
+      });
+      await page.route(/\/mission-control-api\/process-instances\/query(?:\/count)?$/, route => {
+        const body = route.request().postDataJSON();
+        const isCount = route.request().url().endsWith('/count');
+        expect(body.engineId).toBe('orders');
+        const query = new URLSearchParams();
+        for (const [name, value] of Object.entries(body.filters)) if (value) query.set(name, String(value));
+        const first = Number(body.cursor ?? 0);
+        const limit = body.limit;
         const active = query.has('active');
         const timed = query.has('startedAfter');
         const focused = query.has('processDefinitionId');
         const completed = query.has('completed');
-        if (limit === 1) {
-          expect(active && query.has('withIncidents')).toBe(true);
-          return route.fulfill({ json: { items: [], total: 37 } });
-        }
-        expect(query.get('statusMode')).toBe('instance');
-        expect(limit).toBe(50);
+        if (!isCount) expect(limit).toBe(50);
         expect(query.has('search')).toBe(false);
         if (focused) {
           expect(query.get('processDefinitionId')).toBe('definition');
@@ -445,7 +450,10 @@ test.describe('Engine selector layout', () => {
           startTime: new Date(oldest - (i + 60) * 60000).toISOString(),
           endTime: completed ? new Date(oldest - (i + 48) * 60000).toISOString() : null,
         }));
-        return route.fulfill({ json: { items: items.slice(first, first + limit), total } });
+        if (isCount) return route.fulfill({ json: { kind: 'exact', count: total, countedAt: new Date().toISOString() } });
+        const more = first + limit < total;
+        return route.fulfill({ json: { items: items.slice(first, first + limit), continuation: more ? 'more' : 'end',
+          nextCursor: more ? String(first + limit) : undefined } });
       });
       await page.route('**/mission-control-api/process-instances/*/incidents*', route => route.fulfill({ json: [
         route.request().url().includes('/order-24/')

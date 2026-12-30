@@ -31,6 +31,18 @@ vi.mock('@enterpriseglue/shared/services/bpmn-engine-client.js', () => ({
 }));
 
 describe('mission-control-service', () => {
+  it('limits diagram history to a single lookahead batch and suppresses partial counts', async () => {
+    vi.mocked(camundaGet).mockResolvedValueOnce(Array.from({ length: 1001 }, (_, i) => ({
+      id: String(i), processDefinitionId: 'orders',
+    })));
+    const counts = await getActivityCountsByState('engine', 'orders', { statusMode: 'instance', bounded: 'true' });
+    expect(counts).toMatchObject({ coverage: 'unavailable', completed: {} });
+    expect(counts).not.toHaveProperty('summary');
+    expect(camundaGet).toHaveBeenCalledTimes(1);
+    expect(camundaGet).toHaveBeenCalledWith('engine', '/history/process-instance',
+      expect.objectContaining({ firstResult: 0, maxResults: 1001 }), expect.any(AbortSignal));
+  });
+
   beforeAll(async () => {
     ({
       getActivityCountsByState,

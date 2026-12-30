@@ -681,14 +681,16 @@ completed disconnect from leaving an unread browser transport that later aborts.
 
 ## Process status queries
 
-The overview requests `statusMode=instance` on two authenticated GET endpoints.
-Both also mount under `/t/{tenantSlug}`. The tenant slug, session, engine
+The overview uses independent read-only POSTs for the table. The diagram
+uses GET with `statusMode=instance&bounded=true`. These routes also mount under `/t/{tenantSlug}`. The tenant slug, session, engine
 selector (`engineId`) and runtime grants are checked on each request.
 
 | Path under `/mission-control-api` | Required runtime action | Response |
 | --- | --- | --- |
 | `/process-definitions/{id}/activity-counts-by-state` | `engine.runtime.process-definitions.read` | Five maps keyed by BPMN activity ID and an optional `summary` |
-| `/process-instances` | `engine.runtime.process-instances.read` | Existing collection or `{ items, total }` with `includeTotal=true` |
+| `POST /process-instances/query` | `engine.runtime.process-instances.read` | Up to 50 authorized rows and a continuation |
+| `POST /process-instances/query/count` | `engine.runtime.process-instances.read` | Full-filter count status and measurement time |
+| `GET /process-instances` | `engine.runtime.process-instances.read` | Compatibility collection or `{ items, total }` with `includeTotal=true` |
 
 Omitting `statusMode` preserves the original aggregation and filtering behavior.
 In instance mode the definition ID fixes the version. Optional `startedAfter`
@@ -710,6 +712,118 @@ parents and failures recorded before the activity started. The table applies
 its own text search and pagination after filtering. The diagram and the table
 read independently and can briefly differ as an engine advances. Missing
 history limits the available activity and start-time data.
+
+### Process table query and count
+
+Both POST bodies accept the same engine ID and filter object. This example
+requests Active, Incidents and Completed across definitions.
+
+```json
+{
+  "engineId": "example",
+  "filters": { "active": true, "withIncidents": true, "completed": true }
+}
+```
+
+Only the page route accepts `cursor`, `limit`, `sortBy`, `sortOrder` and
+`includeActionDecisions`. The two requests run independently. Both apply
+the current grants and return private, non-cacheable responses. Tenantless
+grants stay separate. Keys may share a request only for identical tenant
+sets. The host checks returned lineage and masks values before text search.
+
+The reader uses portable Operaton or Camunda REST primitives. Each page
+has three seconds, eight engine requests and at most two process history
+batches of 100 candidates each. It starts with a day, narrows dense
+windows and seeks across gaps. The default order is descending start time
+then ascending instance ID. History-only finish bounds switch the table
+to end-time order and preserve start bounds. Live membership and current
+incidents come from runtime queries on bounded ID sets. Missing history
+can produce a labeled, ID-ordered live-only view for a single grant group
+without time or activity filters.
+
+A response with `continuation: more` has a verified next match. With
+`unknown`, the consumer may continue even after an empty page. Both carry
+`nextCursor`. Only `end` proves exhaustion. Restart on a stale cursor (409)
+or narrow the filter if the tie replay exceeds 5,000 candidates (422).
+The opaque cursor binds user, tenant, grants, engine, filter, order and
+page size. It expires after 15 minutes. Keep it out of logs and URLs.
+Resuming replays the last consumed ID within its timestamp group. Concurrent
+cleanup or changes in membership can invalidate that anchor. Paging does
+not hold a database snapshot.
+
+A count omits internal windows and page positions. A single native count
+is `exact` at measurement time. Combining disjoint reads produces
+`observed`. For example, Active plus Incidents counts active instances
+and suspended instances with incidents. A six-second deadline and an
+eight-call ceiling also apply across grant groups. An unsupported filter,
+unreconciled historic state or timeout returns `unavailable`. Never sum
+diagram activity badges to infer the table total. The client can count
+a complete first page when no aggregate is available.
+
+The bounded diagram request reads each required source once, with a
+lookahead after 1,000 records. It returns `coverage: unavailable` and
+omits the summary if the budget is exceeded. Disregard the maps in that
+response. The diagram uses start bounds, so the client suppresses these
+counts while filtering on finish time. Legacy callers can omit `bounded`.
+
+Deploy the new API before enabling the table. Roll back the frontend
+first. Application and engine schemas are unchanged.
+
+### Reproducing the history qualification
+
+Use isolated loopback Operaton 2.1 engines with history enabled. The
+test fixtures under `backend/test/qualification/fixtures/instance-browse`
+write synthetic engine data and must only run on disposable databases.
+They are outside application builds and migration paths.
+
+1. Set `EG_HISTORY_SCALE_URL` to the local engine REST URL, for example
+   `http://127.0.0.1:56154/engine-rest`. Run `node template.mjs` from the
+   fixture directory. It deploys and completes one process.
+2. Run `oracle.sql` as SCALE in the test PDB or `postgres.sql` as scale
+   in database scale. Set `EG_HISTORY_SCALE_ROWS` to 2000000 or 10000000
+   respectively. History copies share timestamps in groups of four.
+3. From `backend`, run `pnpm exec vitest run test/qualification/instance-browse-scale.test.ts --config vitest.config.ts --maxWorkers=1 --silent=false`.
+   Use `EG_HISTORY_SCALE_LOAD=true` for 100 measured pages per filter with
+   ten readers. The harness replaces the engine configuration lookup and
+   uses the actual REST transport, persistence and engine queries.
+4. To add incidents and legacy records, run `node live.mjs` in the fixture
+   directory, execute `legacy.sql` once in the same schema and set
+   `EG_HISTORY_SCALE_LEGACY=true`. Repeat the test. The cancellation
+   with a missing state is excluded from Completed.
+5. For persisted host lookups, build the backend host and set
+   `EG_HISTORY_SCALE_HOST_URLS` to a comma-separated list of those
+   loopback endpoints. Run the existing engine tenancy database matrix
+   with HTTP permitted for the exact loopback host in the disposable
+   test environment. Its service stage checks paging, an exact 52-row
+   range, tenant isolation and cursor rejection after a grant change.
+   Keep the default matrix independent of the optional engine fixtures.
+6. For authenticated browser coverage, use an isolated host stack and
+   the local PostgreSQL E2E seed configuration. Set `E2E_CAMUNDA_BASE_URL`
+   to the legacy fixture and `EG_HISTORY_SCALE_BROWSER=true`. Run
+   `test/e2e/mission-control-scale.spec.ts` with `test/e2e/playwright.config.ts`.
+   It checks the definition picker, 100 distinct mixed rows across two
+   pages and the Completed filter through the signed-in browser.
+
+### Compatibility GET paging for active instances and incidents
+
+For an engine-wide, newest-first query with Active and Incidents selected,
+the runtime total in instance mode is the active count plus the count of
+suspended instances with an open incident. Active instances with incidents
+already contribute to the first count. Counting incident records themselves
+would count an instance more than once if it has several incidents.
+
+The host reads unfinished history in start-time order, breaking ties by
+instance ID. For each window of up to 100 IDs it checks current runtime
+membership and incident status. It stops once it has enough verified rows
+for the requested offset and page size. A suspended incident alone must
+never force a scan of all active instances. Completed rows are merged with
+these candidates before slicing the requested page.
+
+When history cannot supply enough start times, the runtime scan preserves
+undated instances. Resource-scoped reads still verify tenant and definition
+lineage before counting. For older finished history whose state counts
+do not reconcile, the host still checks individual delete reasons to
+distinguish cancellation from completion. These paths can require more reads.
 
 The overview and instance detail use the same unscaled `DiagramStatus`
 overlays. `layoutStatusBadges` reserves 48 × 24 CSS pixels for one or two

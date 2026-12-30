@@ -5,7 +5,9 @@ import { z } from 'zod';
 export const ProcessDefinitionSchema = z.object({
   id: z.string(),
   key: z.string(),
-  name: z.string().optional(),
+  // Operaton returns null for unnamed definitions. Normalize to the existing
+  // optional wire field so clients can fall back to the process key.
+  name: z.preprocess(value => value === null ? undefined : value, z.string().optional()),
   version: z.number(),
   // Camunda-compatible engines use null when no version tag was deployed.
   versionTag: z.string().nullable().optional(),
@@ -153,6 +155,7 @@ export const ActivityCountByActivityIdSchema = z.record(z.string(), z.number().n
 const statusMode = z.literal('instance').optional().describe('Count each process instance once per activity, with incidents taking priority over active or suspended work.')
 
 export const ActivityCountsByStateSchema = z.object({
+  coverage: z.literal('unavailable').optional().describe('No counts are available within the diagram budget. Ignore all maps.'),
   active: ActivityCountByActivityIdSchema,
   incidents: ActivityCountByActivityIdSchema,
   suspended: ActivityCountByActivityIdSchema,
@@ -171,6 +174,7 @@ export const ActivityCountsByStateSchema = z.object({
 });
 
 export const ActivityCountsByStateQueryParamsSchema = z.object({
+  bounded: z.literal('true').optional().describe('Use a bounded instance summary. Large results return unavailable coverage.'),
   statusMode,
   engineId: z.string().optional(),
   startedAfter: z.iso.datetime({ offset: true }).describe('Inclusive lower bound on the process instance start time.').optional(),
@@ -375,3 +379,44 @@ export type ProcessInstanceJob = z.infer<typeof ProcessInstanceJobSchema>;
 export type ProcessInstanceJobList = z.infer<typeof ProcessInstanceJobListSchema>;
 export type ProcessInstanceExternalTask = z.infer<typeof ProcessInstanceExternalTaskSchema>;
 export type ProcessInstanceExternalTaskList = z.infer<typeof ProcessInstanceExternalTaskListSchema>;
+
+// Both reads use exactly the same scope. Engine tenant predicates are server-owned.
+const browseDate = z.iso.datetime({ offset: true }).optional()
+export const InstanceFiltersSchema = z.object({
+  processDefinitionKey: z.string().min(1).optional(),
+  processDefinitionId: z.string().min(1).optional(),
+  superProcessInstanceId: z.string().min(1).optional(),
+  activityId: z.string().min(1).optional(),
+  active: z.boolean().optional(), suspended: z.boolean().optional(),
+  withIncidents: z.boolean().optional(), completed: z.boolean().optional(), canceled: z.boolean().optional(),
+  startedAfter: browseDate, startedBefore: browseDate, finishedAfter: browseDate, finishedBefore: browseDate,
+  search: z.string().trim().max(512).optional(),
+}).strict().refine(f => !(f.processDefinitionId && f.processDefinitionKey), 'Choose either a definition or a key')
+  .refine(f => !(f.finishedAfter || f.finishedBefore) || !(f.active || f.suspended || f.withIncidents), 'Finish dates require history only')
+  .refine(f => (!f.startedBefore || !f.startedAfter || Date.parse(f.startedBefore) >= Date.parse(f.startedAfter)) &&
+    (!f.finishedBefore || !f.finishedAfter || Date.parse(f.finishedBefore) >= Date.parse(f.finishedAfter)), 'Invalid date range')
+export const InstanceCountRequestSchema = z.object({
+  engineId: z.string().min(1), filters: InstanceFiltersSchema,
+}).strict()
+export const InstanceBrowseRequestSchema = InstanceCountRequestSchema.extend({
+  sortBy: z.enum(['startTime','endTime']).optional(),
+  sortOrder: z.enum(['asc','desc']).optional(),
+  cursor: z.string().min(1).max(16384).optional(),
+  limit: z.number().int().min(1).max(PROCESS_INSTANCE_PAGE_SIZE).optional(),
+  includeActionDecisions: z.boolean().optional(),
+}).refine(q => q.sortBy !== 'endTime' || !(q.filters.active || q.filters.suspended || q.filters.withIncidents), 'Finish order requires history only')
+export const InstanceBrowsePageSchema = z.object({
+  items: z.array(ProcessInstanceSchema).max(PROCESS_INSTANCE_PAGE_SIZE),
+  continuation: z.enum(['more','unknown','end']),
+  nextCursor: z.string().optional(),
+  coverage: z.literal('liveOnly').optional(),
+}).refine(page => (page.continuation === 'end') === !page.nextCursor, 'Invalid page continuation')
+export const InstanceCountResultSchema = z.union([
+  z.object({ kind: z.enum(['exact','observed']), count: z.number().int().nonnegative(), countedAt: z.iso.datetime() }),
+  z.object({ kind: z.literal('unavailable'), reason: z.enum(['timeout','filter','inconsistent','budget','engine']), countedAt: z.iso.datetime() }),
+])
+export type InstanceFilters = z.infer<typeof InstanceFiltersSchema>
+export type InstanceBrowseRequest = z.infer<typeof InstanceBrowseRequestSchema>
+export type InstanceBrowsePage = z.infer<typeof InstanceBrowsePageSchema>
+export type InstanceCountRequest = z.infer<typeof InstanceCountRequestSchema>
+export type InstanceCountResult = z.infer<typeof InstanceCountResultSchema>

@@ -148,12 +148,19 @@ export default function ProSidebar() {
   
   const kind = onDecisionsPage ? 'decision' : 'process'
   const [timeModalOpen, setTimeModalOpen] = React.useState(false)
+  const [editFinish, setEditFinish] = React.useState(false)
   React.useEffect(() => setTimeModalOpen(false), [effectivePathname])
 
   const processFilters = useProcessesFilterStore()
   const decisionFilters = useDecisionsFilterStore()
-  const { dateFrom, dateTo, timeFrom, timeTo, setDateRange, setTimeFrom, setTimeTo } =
-    kind === 'process' ? processFilters : decisionFilters
+  const start = kind === 'process' ? processFilters : decisionFilters
+  const editingFinish = kind === 'process' && editFinish
+  const finish = processFilters.finish ?? { dateFrom: '', dateTo: '', timeFrom: '', timeTo: '' }
+  const hasFinish = Boolean(finish.dateFrom || finish.dateTo)
+  const { dateFrom, dateTo, timeFrom, timeTo } = editingFinish ? finish : start
+  const updateFinish = (change: Partial<typeof finish>) => useProcessesFilterStore.setState(s => ({
+    finish: { ...(s.finish ?? finish), ...change }, focusedState: null,
+  }))
 
   const {
     selectedProcess,
@@ -264,25 +271,26 @@ export default function ProSidebar() {
   const setFilterDate = (bound: 'from' | 'to', value: string) => {
     if (!timeModalOpen) return
     if (value && formatDate(new Date(`${value}T00:00:00`)) !== value) return
+    if (editingFinish) return updateFinish(bound === 'from' ? { dateFrom: value } : { dateTo: value })
     const current = kind === 'process' ? useProcessesFilterStore.getState() : useDecisionsFilterStore.getState()
-    if (bound === 'from') setDateRange(value, current.dateTo)
-    else setDateRange(current.dateFrom, value)
+    if (bound === 'from') start.setDateRange(value, current.dateTo)
+    else start.setDateRange(current.dateFrom, value)
   }
 
   const clearTimeRange = () => {
     const empty = { dateFrom: '', dateTo: '', timeFrom: '', timeTo: '' }
-    if (kind === 'process') useProcessesFilterStore.setState(empty)
+    if (kind === 'process') useProcessesFilterStore.setState({ ...empty, startWindow: undefined })
     else useDecisionsFilterStore.setState(empty)
   }
 
   const timeRangeControl = (
     <TimeRangeFilter
       label={kind === 'process' ? 'Start time' : 'Evaluation time'}
-      dateFrom={dateFrom}
-      dateTo={dateTo}
-      timeFrom={timeFrom}
-      timeTo={timeTo}
-      onEdit={() => setTimeModalOpen(true)}
+      dateFrom={start.dateFrom}
+      dateTo={start.dateTo}
+      timeFrom={start.timeFrom}
+      timeTo={start.timeTo}
+      onEdit={() => { setEditFinish(false); setTimeModalOpen(true) }}
       onClear={clearTimeRange}
     />
   )
@@ -496,6 +504,12 @@ export default function ProSidebar() {
               </div>
 
               {timeRangeControl}
+              {(hasFinish || (selectedStates.length > 0 && selectedStates.every(s => ['completed', 'canceled'].includes(s.id)))) && (
+                <TimeRangeFilter label="Finished time" {...finish}
+                  onEdit={() => { setEditFinish(true); setTimeModalOpen(true) }}
+                  onClear={() => useProcessesFilterStore.setState({ finish: undefined })} />
+              )}
+              {hasFinish && <div style={{ fontSize: '0.75rem', marginBottom: 8 }}>Clear Finished time to include live instances.</div>}
 
               {/* Status Checkboxes - stay g100 */}
               <div style={{ marginBottom: '8px' }}>
@@ -507,7 +521,7 @@ export default function ProSidebar() {
                   marginBottom: '8px',
                 }}>
                   Status
-                  <button type="button" onClick={() => setSelectedStates(liveOnly ? statusOptions : statusOptions.slice(0, 3))}
+                  <button type="button" disabled={hasFinish} onClick={() => setSelectedStates(liveOnly ? statusOptions : statusOptions.slice(0, 3))}
                     style={{ float: 'right', cursor: 'pointer', color: 'var(--cds-link-primary)', background: 'none', border: 0, padding: 0, font: 'inherit' }}>
                     {liveOnly ? 'All states' : 'Live only'}
                   </button>
@@ -516,6 +530,7 @@ export default function ProSidebar() {
                   {statusOptions.map(status => (
                     <Checkbox
                       key={status.id}
+                      disabled={hasFinish && !['completed', 'canceled'].includes(status.id)}
                       id={`sidebar-status-${status.id}`}
                       labelText={
                         <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -582,15 +597,16 @@ export default function ProSidebar() {
       {/* Mount outside the sidebar so the editor can take focus above the compact drawer. */}
       {definitionOverview && createPortal(
       <Modal
-        key={kind}
+        key={editingFinish ? 'finish' : kind}
         open={timeModalOpen}
         onRequestClose={() => setTimeModalOpen(false)}
         onRequestSubmit={() => setTimeModalOpen(false)}
-        modalHeading={kind === 'process' ? 'Filter by Start Time' : 'Filter by Evaluation Time'}
+        modalHeading={editingFinish ? 'Filter by Finished Time' : kind === 'process' ? 'Filter by Start Time' : 'Filter by Evaluation Time'}
         primaryButtonText="Apply"
         secondaryButtonText="Clear"
         onSecondarySubmit={() => {
-          clearTimeRange()
+          if (editingFinish) useProcessesFilterStore.setState({ finish: undefined })
+          else clearTimeRange()
           setTimeModalOpen(false)
         }}
         size="sm"
@@ -618,7 +634,7 @@ export default function ProSidebar() {
             labelText="From time"
             placeholder="hh:mm"
             value={timeFrom}
-            onChange={(e: any) => setTimeFrom(e.target.value)}
+            onChange={(e: any) => editingFinish ? updateFinish({ timeFrom: e.target.value }) : start.setTimeFrom(e.target.value)}
             size="md"
             maxLength={5}
             pattern="([01]\\d|2[0-3]):[0-5]\\d"
@@ -648,7 +664,7 @@ export default function ProSidebar() {
             labelText="To time"
             placeholder="hh:mm"
             value={timeTo}
-            onChange={(e: any) => setTimeTo(e.target.value)}
+            onChange={(e: any) => editingFinish ? updateFinish({ timeTo: e.target.value }) : start.setTimeTo(e.target.value)}
             size="md"
             maxLength={5}
             pattern="([01]\\d|2[0-3]):[0-5]\\d"

@@ -3,7 +3,11 @@ import { camundaGet, camundaPost } from '@enterpriseglue/shared/services/bpmn-en
 import { pageProcessInstances } from '../../../../../packages/backend-host/src/modules/mission-control/shared/process-instance-page.js';
 import type { ProcessInstance } from '@enterpriseglue/shared/schemas/mission-control/process.js';
 
-vi.mock('@enterpriseglue/shared/services/bpmn-engine-client.js', () => ({ camundaGet: vi.fn(), camundaPost: vi.fn() }));
+vi.mock('@enterpriseglue/shared/services/bpmn-engine-client.js', () => ({
+  camundaGet: vi.fn(),
+  camundaPost: vi.fn(),
+  BpmnEngineOperationError: class extends Error {},
+}));
 
 const unchanged = async (rows: ProcessInstance[]) => rows;
 
@@ -82,6 +86,75 @@ describe('authorized process instance pages', () => {
     expect(page.total).toBe(rows.length);
     expect(page.items.map(row => row.id)).toEqual(rows.slice(50, 100).map(row => row.id));
     expect(historyReads).toEqual([100, 100]);
+  });
+
+  it.each([0, 50])('pages active, incident and completed rows at offset %i without scanning the live population', async firstResult => {
+    const live = Array.from({ length: 2003 }, (_, i) => ({
+      id: 'live-' + i, definitionId: 'orders:1:def', suspended: [0, 1, 50].includes(i),
+      startTime: new Date(1700000000000 - 2000 * i).toISOString(),
+    }));
+    // One ordinary suspension, one active incident and two suspended incidents.
+    const incidents = new Set(['live-1', 'live-2', 'live-50']);
+    const finished = Array.from({ length: 5000 }, (_, i) => ({
+      id: 'done-' + i, processDefinitionId: 'orders:1:def', state: 'COMPLETED',
+      startTime: new Date(1700000000000 - 2000 * i - 1000).toISOString(),
+    }));
+    const expected = [...live.filter(row => !row.suspended || incidents.has(row.id)), ...finished]
+      .sort((a, b) => Date.parse(b.startTime) - Date.parse(a.startTime));
+    let calls = 0;
+    vi.mocked(camundaGet).mockImplementation(async (_engine, path, query = {}) => {
+      calls++;
+      const rows = live.filter(row => (!query.active || !row.suspended) && (!query.suspended || row.suspended)
+        && (!query.withIncident || incidents.has(row.id)));
+      if (path === '/process-instance/count') return { count: rows.length };
+      expect(path).toBe('/process-instance');
+      expect(query.processInstanceIds, 'every live read must verify an ordered candidate window').toBeDefined();
+      const ids = new Set(query.processInstanceIds.split(','));
+      expect(ids.size).toBeLessThanOrEqual(100);
+      return rows.filter(row => ids.has(row.id));
+    });
+    vi.mocked(camundaPost).mockImplementation(async (_engine, path, filters) => {
+      calls++;
+      if (path === '/history/process-instance/count') return { count: finished.length };
+      const { searchParams } = new URL(path, 'http://fixture');
+      const offset = Number(searchParams.get('firstResult'));
+      const limit = Number(searchParams.get('maxResults'));
+      expect(limit).toBeLessThanOrEqual(100);
+      return (filters.unfinished ? live : finished).slice(offset, offset + limit);
+    });
+    const result = await pageProcessInstances('engine', {
+      statusMode: 'instance', active: 'true', withIncidents: 'true', completed: 'true', firstResult, maxResults: 50,
+    }, null, undefined, unchanged);
+    expect(result.total).toBe(7002);
+    expect(result.items.map(row => row.id)).toEqual(expected.slice(firstResult, firstResult + 50).map(row => row.id));
+    expect(result.items.filter(row => row.hasIncident).map(row => [row.id, row.state])).toEqual(firstResult === 0
+      ? [['live-1', 'SUSPENDED'], ['live-2', 'ACTIVE']] : [['live-50', 'SUSPENDED']]);
+    expect(calls).toBeLessThanOrEqual(firstResult === 0 ? 9 : 13);
+  });
+
+  it('includes suspended incidents with missing start times when history cannot fill the page', async () => {
+    const live = Array.from({ length: 60 }, (_, i) => ({
+      id: 'pi-' + String(i).padStart(2, '0'), definitionId: 'orders:1:def', suspended: true,
+    }));
+    vi.mocked(camundaGet).mockImplementation(async (_engine, path, query = {}) => {
+      if (path === '/history/process-instance') return [];
+      const selected = query.suspended && query.withIncident ? live : [];
+      return path === '/process-instance/count' ? { count: selected.length } : selected;
+    });
+    vi.mocked(camundaPost).mockResolvedValue([]);
+    const result = await pageProcessInstances('engine', {
+      statusMode: 'instance', active: 'true', withIncidents: 'true', maxResults: 50,
+    }, null, undefined, unchanged);
+    expect(result.total).toBe(60);
+    expect(result.items.map(row => row.id)).toEqual(live.slice(0, 50).map(row => row.id));
+    expect(result.items.every(row => row.hasIncident && row.startTime === null)).toBe(true);
+  });
+
+  it('rejects invalid suspended counts before computing the combined total', async () => {
+    vi.mocked(camundaGet).mockImplementation(async (_engine, _path, query = {}) => ({ count: query.suspended ? -1 : 100 }));
+    await expect(pageProcessInstances('engine', {
+      statusMode: 'instance', active: 'true', withIncidents: 'true',
+    }, null, undefined, unchanged)).rejects.toThrow('Invalid runtime count');
   });
 
   it('includes completed history from before the engine recorded explicit states', async () => {
