@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.50.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.50.0...v0.50.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **api:** align Swagger versions and generate WAF upgrade guidance ([734206c](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/734206c88dc409d6486390325069eed7b4482114))
+* **api:** align Swagger versions and generate WAF upgrade guidance ([b2f66b5](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/b2f66b5c6d1ddd9e59d2e1e208b459ae1bf214a5))
+* **mission-control:** recover from process loading errors without losing filters ([75933d8](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/75933d8b6f90a96d13222568777bf36bb68558b9))
+* **mission-control:** recover from process loading errors without losing filters ([00ca6df](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/00ca6df61585befd435c29983c1cb668ffdc9236))
+
 ## [0.50.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.49.1...v0.50.0) (2026-12-30)
 
 ### Changes
