@@ -44,6 +44,7 @@
     "test:tenant-ownership-inventory": "node --test scripts/cloud-readiness-ownership-inventory.test.mjs",
     "guard:tenant-ownership-inventory": "node scripts/cloud-readiness-ownership-inventory.mjs --check",
     "release-notes:preflight": "node scripts/run-release-notes-preflight.mjs",
+    "release-notes:refresh-api": "pnpm --filter ./packages/shared run build && node scripts/release-api-inventory.mjs --write",
     "release-notes:validate": "node scripts/release-notes.mjs validate",
     "release-notes:preview": "node scripts/release-notes.mjs preview",
     "release-notes:render": "node scripts/release-notes.mjs render",

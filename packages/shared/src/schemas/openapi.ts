@@ -1,6 +1,7 @@
 import { SsoConnectionViewSchema, SsoConnectionUpdateSchema, SsoConnectionTestSchema, SsoConnectionTestResultSchema, SsoProxyCatalogueViewSchema, SsoProxyCatalogueUpdateSchema } from './platform-admin/sso-connection.js';
 import { DocumentationLogoutResponseSchema, DocumentationConfigurationResponseSchema, DocumentationGrantRequestSchema, DocumentationGrantResponseSchema, DocumentationExchangeRequestSchema, DocumentationExchangeResponseSchema, DocumentationAccessResponseSchema, DocumentationSubscriberIdentitySchema, DocumentationWorkspacesResponseSchema, DocumentationWorkspaceQuerySchema } from './auth/documentation.js';
 import { z } from 'zod';
+import { backendProductVersion } from '../utils/release-version.js';
 import { extendZodWithOpenApi, OpenAPIRegistry, OpenApiGeneratorV3, type ResponseConfig } from '@asteasolutions/zod-to-openapi';
 
 // Extend zod BEFORE loading schema modules — zod 4 requires this to run
@@ -6028,6 +6029,9 @@ export function generateOpenApi(): any {
   const generator = new OpenApiGeneratorV3(registry.definitions);
   return generator.generateDocument({
     openapi: '3.0.3',
-    info: { title: 'Voyager API', version: '0.1.0' },
+    info: {
+      title: 'Voyager API',
+      version: backendProductVersion() ?? 'unversioned',
+    },
   });
 }

@@ -10,6 +10,7 @@ import {
 } from './lib/package-version-authority.mjs'
 
 import { validateDocumentationImpact } from './lib/documentation-release-policy.mjs'
+import { endpointChanges, inventoryPath, parseInventory } from './release-api-inventory.mjs'
 
 const FRAGMENT_DIR = '.release-notes'
 const FRAGMENT_SCHEMA_VERSION = 1
@@ -225,7 +226,7 @@ export function validatePathCoverage(changedFiles, fragments, { exempt = false, 
       fail('Migration changes require database.migrations and rollback release notes.')
     }
   }
-  if (pathsMatch(/openapi|enterprise-plugin-api\/src|schemas?\/.*(?:api|config)/i)) {
+  if (relevant.includes(inventoryPath) || pathsMatch(/openapi|enterprise-plugin-api\/src|schemas?\/.*(?:api|config)/i)) {
     requirements.push('API compatibility')
     if (!any((fragment) => fragment.api.compatibility !== 'none' && fragment.api.changes.length > 0)) {
       fail('Public API or schema changes require api.compatibility and api.changes release notes.')
@@ -312,7 +313,7 @@ function isReleaseRelevantPath(file) {
 }
 
 function isHighRiskPath(file) {
-  return /(^|\/)migrations?\/|openapi|enterprise-plugin-api\/src|(?:^|\/)(?:auth|authz|identity|sso)(?:\/|[-_.])/i.test(file)
+  return file === inventoryPath || /(^|\/)migrations?\/|openapi|enterprise-plugin-api\/src|(?:^|\/)(?:auth|authz|identity|sso)(?:\/|[-_.])/i.test(file)
 }
 
 function listFragmentPaths(root) {
@@ -449,8 +450,30 @@ lifecycle: release
 
 `
 
-export function renderReleaseNotes(fragments, { version = 'next', baseRef = '' } = {}) {
+function releaseEndpointChanges(root, baseRef) {
+  // Match changedPaths' three-dot comparison, including the working tree for local previews.
+  const base = git(['merge-base', baseRef, 'HEAD'], root)
+  const hasBaseline = git(['ls-tree', '--name-only', base, '--', inventoryPath], root)
+  const current = join(root, inventoryPath)
+  if (!existsSync(current)) {
+    if (hasBaseline || existsSync(join(root, 'packages/shared/src/schemas/openapi.ts'))) {
+      fail('Missing API inventory. Run pnpm run release-notes:refresh-api.')
+    }
+    return []
+  }
+  const after = parseInventory(readFileSync(current, 'utf8'))
+  // The tag preceding the initial snapshot has no inventory. Use the first
+  // snapshot in this batch so subsequent changes in the very same batch count.
+  const ref = hasBaseline ? base : git([
+    'log', '--diff-filter=A', '--reverse', '--format=%H', base + '..HEAD', '--', inventoryPath,
+  ], root).split('\n')[0]
+  if (!ref) return []
+  return endpointChanges(parseInventory(git(['show', ref + ':' + inventoryPath], root)), after)
+}
+
+export function renderReleaseNotes(fragments, { version = 'next', baseRef = '', endpoints = [] } = {}) {
   if (fragments.length === 0) {
+    if (endpoints.length) fail('API endpoint changes require a release-note fragment.')
     return `${generatedReleaseDocumentHeader}# EnterpriseGlue ${version === 'next' ? 'Release Notes Preview' : `v${version} Release Notes`}\n\nNo release-note fragments changed since \`${baseRef || 'the selected baseline'}\`.\n`
   }
   const releaseTitle = version === 'next' ? 'Release Notes Preview' : `v${version} Release Notes`
@@ -466,7 +489,18 @@ export function renderReleaseNotes(fragments, { version = 'next', baseRef = '' }
   output += section('User and administrator impact', fragments.flatMap((fragment) => fragment.userImpact))
 
   const upgradeItems = fragments.flatMap((fragment) => fragment.upgrade.instructions)
+  if (endpoints.length) {
+    upgradeItems.push('Before rollout, review the following changes against your web application firewall (WAF) and API gateway policies.')
+  }
   output += section('Upgrade and compatibility', upgradeItems)
+  if (endpoints.length) {
+    output += '### WAF and API gateway changes\n\n'
+    output += 'Use only the paths deployed in your environment. Replace path placeholders with the appropriate values or constrained patterns. Preserve authentication and request inspection. Test the actual HTTP methods with an authorized account. Keep rules needed for rollback until the rollback window closes.\n\n'
+    for (const { route, kind, changed } of endpoints) {
+      output += `- ${kind} \`${route}\`${changed ? ' (' + changed.join(', ') + ')' : ''}\n`
+    }
+    output += '\n'
+  }
   output += section('API and integration compatibility', fragments.flatMap((fragment) => fragment.api.changes))
   output += section('Configuration', fragments.flatMap((fragment) => fragment.configuration))
 
@@ -606,7 +640,8 @@ function runPreviewOrRender(root, options, command) {
   const version = command === 'preview' ? 'next' : options.version
   if (command === 'render' && !version) fail('render requires --version X.Y.Z.')
   if (version !== 'next') parseVersion(version, 'release version')
-  writeOutput(options.output, renderReleaseNotes(fragments, { version, baseRef }), root)
+  const endpoints = releaseEndpointChanges(root, baseRef)
+  writeOutput(options.output, renderReleaseNotes(fragments, { version, baseRef, endpoints }), root)
 }
 
 function runRecommendOrAssert(root, options, command) {

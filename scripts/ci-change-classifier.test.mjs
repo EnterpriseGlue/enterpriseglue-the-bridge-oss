@@ -3,6 +3,15 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { classifyChangedFiles, renderClassifierSummary } from './ci-change-classifier.mjs';
 
+test('the release API inventory and generator must pass the backend OpenAPI parity test', () => {
+  for (const file of ['scripts/release-api-inventory.json', 'scripts/release-api-inventory.mjs']) {
+    const result = classifyChangedFiles([file]);
+    assert.equal(result.run_tests, true);
+    assert.equal(result.workflow_or_release, true);
+  }
+  assert.equal(classifyChangedFiles(['scripts/release-api-inventory.test.mjs']).run_tests, false);
+});
+
 test('release-note and ordinary documentation changes use the policy-only fast path', () => {
   const result = classifyChangedFiles([
     '.release-notes/example-fix.json',

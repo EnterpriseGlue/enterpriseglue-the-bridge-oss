@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { main as releaseNotes } from './release-notes.mjs'
+import { inventoryPath, serializeInventory } from './release-api-inventory.mjs'
 import { verifyPublication } from './release-publication-approval.mjs'
 import { detailedNotesMarker } from './lib/release-publication-policy.mjs'
 
@@ -13,7 +14,7 @@ const template = JSON.parse(readFileSync(new URL('../.release-notes/operator-con
 
 template.customerDocumentation = {impact: 'none', owner: 'fixture-maintainer', pages: [], reason: 'Synthetic maintainer test does not change customer tasks.'}
 
-function fixture(t, { wrongDocument = false } = {}) {
+function fixture(t, { wrongDocument = false, api = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'eg-release-batch-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -25,16 +26,24 @@ function fixture(t, { wrongDocument = false } = {}) {
   write('.github/.release-please-manifest.json', '{".":"0.29.3"}\n')
   write('.github/release-please-config.json', '{"bump-minor-pre-major":true}\n')
   write('CHANGELOG.md', '# Changelog\n\n## [0.29.3]\n')
+  const get = { responses: { 200: { description: 'OK' } } }
+  const baseline = serializeInventory({ paths: { '/old': { get }, '/instances': { get } } })
+  if (api === 'tagged') write(inventoryPath, baseline)
   git(['add', '.']); git(['commit', '-m', 'chore: previous release']); git(['tag', 'v0.29.3'])
   const breaking = { ...structuredClone(template), id: 'breaking-one', type: 'breaking', breaking: true, summary: 'First PR changes a server installation contract.',
     api: { compatibility: 'breaking', changes: ['Supply server peers in direct consumers.'] }, packages: [] }
   write('.release-notes/breaking-one.json', JSON.stringify(breaking))
   write('scripts/first.mjs', 'export const first = true\n')
+  if (api === 'bootstrap') write(inventoryPath, baseline)
   git(['add', '.']); git(['commit', '-m', 'fix(deps)!: isolate server dependencies'])
   const first = git(['rev-parse', 'HEAD'])
   const fix = { ...structuredClone(template), id: 'fix-two', summary: 'Second PR fixes bounded browser evidence.', packages: [] }
   write('.release-notes/fix-two.json', JSON.stringify(fix))
   write('scripts/second.mjs', 'export const second = true\n')
+  if (api) write(inventoryPath, serializeInventory({ paths: {
+    '/instances': { get: { ...get, parameters: [{ in: 'query', name: 'bounded' }] } },
+    '/instances/query': { post: get },
+  } }))
   git(['add', '.']); git(['commit', '-m', 'fix(ci): bounded browser evidence'])
   const second = git(['rev-parse', 'HEAD'])
   return { root, git, write, first, second, wrongDocument }
@@ -105,6 +114,23 @@ function releaseFixture(t, options) {
   return { ...f, sha, runApi, env: { GITHUB_SHA: sha, GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch',
     GITHUB_EVENT_PATH: eventPath, GITHUB_REPOSITORY: repository, GITHUB_ACTOR: 'test-operator', GITHUB_RUN_ID: '1',
     GITHUB_OUTPUT: join(f.root, '.artifacts/output') } }
+}
+
+for (const api of ['tagged', 'bootstrap']) {
+  test('preview, release notes and publication agree on WAF changes with a ' + api + ' inventory', t => {
+    const f = releaseFixture(t, { api })
+    releaseNotes(['preview', '--base-ref', 'v0.29.3', '--output', '.artifacts/preview.md'], f.root)
+    for (const file of ['.artifacts/preview.md', 'docs/releases/v0.30.0.md']) {
+      const notes = readFileSync(join(f.root, file), 'utf8')
+      assert.match(notes, /## Upgrade and compatibility[\s\S]+### WAF and API gateway changes/)
+      assert.ok(notes.includes('Added `POST /instances/query`'))
+      assert.ok(notes.includes('Removed `GET /old`'))
+      assert.ok(notes.includes('Changed `GET /instances` (request)'))
+    }
+    verifyPublication({ root: f.root, env: f.env, runApi: f.runApi })
+    f.write(inventoryPath, '{}')
+    assert.throws(() => releaseNotes(['preview', '--base-ref', 'v0.29.3'], f.root), /Empty API inventory/)
+  })
 }
 
 test('real Git ancestry and regenerated multi-PR documentation produce a non-publishing approval receipt', t => {
