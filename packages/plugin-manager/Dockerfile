@@ -41,7 +41,7 @@ RUN pnpm --filter @enterpriseglue/plugin-sdk build \
       /packs/enterpriseglue-plugin-manager-*.tgz \
   && test -z "$(find /output -type f -name '*.node' -print -quit)"
 
-FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine3.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef AS oras
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS oras
 
 ARG TARGETOS
 ARG TARGETARCH
@@ -79,29 +79,35 @@ RUN --mount=type=cache,id=enterpriseglue-plugin-toolchain-go-modules,target=/go/
   && mkdir -p /cosign-build \
   && cd /cosign-build \
   && go mod init enterpriseglue.local/cosign-build \
-  && retry go get github.com/sigstore/cosign/v3/cmd/cosign@v3.1.3 \
-      github.com/go-jose/go-jose/v4@v4.1.6 \
-      github.com/go-openapi/swag/yamlutils@v0.27.1 \
-      github.com/klauspost/compress@v1.20.2 \
-      golang.org/x/crypto@v0.60.0 \
+  && retry go get github.com/sigstore/cosign/v3/cmd/cosign@v3.1.7 \
+      github.com/go-chi/chi/v5@v5.5.0 \
+      go.opentelemetry.io/otel/trace@v1.48.0 \
+      github.com/go-jose/go-jose/v4@v4.1.9 \
+      github.com/go-openapi/swag/yamlutils@v0.29.2 \
+      github.com/klauspost/compress@v1.20.3 \
+      golang.org/x/crypto@v0.61.0 \
       golang.org/x/net@v0.64.0 \
-      google.golang.org/grpc@v1.83.2 \
-      golang.org/x/mod@v0.42.0 \
-      golang.org/x/text@v0.44.0 \
+      google.golang.org/grpc@v1.85.0 \
+      golang.org/x/mod@v0.44.0 \
+      golang.org/x/text@v0.45.0 \
   && CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" \
       go build -buildvcs=false -trimpath \
-        -ldflags='-buildid= -X sigs.k8s.io/release-utils/version.gitVersion=v3.1.3-enterpriseglue.11 -X sigs.k8s.io/release-utils/version.gitCommit=11926fa5bbbbde47e88fc006b625a17769b743b2 -X sigs.k8s.io/release-utils/version.gitTreeState=clean -X sigs.k8s.io/release-utils/version.buildDate=2026-08-06T00:10:15Z' \
+        -ldflags='-buildid= -X sigs.k8s.io/release-utils/version.gitVersion=v3.1.7-enterpriseglue.1 -X sigs.k8s.io/release-utils/version.gitCommit=b885999ed48e497e2d8992e9bb89a3b69eedf687 -X sigs.k8s.io/release-utils/version.gitTreeState=clean -X sigs.k8s.io/release-utils/version.buildDate=2026-12-17T14:05:43Z' \
         -o /out/cosign github.com/sigstore/cosign/v3/cmd/cosign \
-  && go version -m /out/cosign | grep -E 'github.com/go-jose/go-jose/v4[[:space:]]+v4\.1\.6([[:space:]]|$)' \
-  && go version -m /out/cosign | grep -E 'golang.org/x/crypto[[:space:]]+v0\.60\.0' \
+  && go version -m /out/cosign > /tmp/cosign.modules \
+  && grep -E 'github.com/go-chi/chi/v5[[:space:]]+v5\.5\.0([[:space:]]|$)' /tmp/cosign.modules \
+  && grep -E 'go.opentelemetry.io/otel/trace[[:space:]]+v1\.48\.0([[:space:]]|$)' /tmp/cosign.modules \
+  && ! grep -F 'golang.org/x/crypto/openpgp' /tmp/cosign.modules \
+  && go version -m /out/cosign | grep -E 'github.com/go-jose/go-jose/v4[[:space:]]+v4\.1\.9([[:space:]]|$)' \
+  && go version -m /out/cosign | grep -E 'golang.org/x/crypto[[:space:]]+v0\.61\.0' \
   && go version -m /out/cosign | grep -E 'golang.org/x/net[[:space:]]+v0\.64\.0' \
-  && go version -m /out/cosign | grep -E 'golang.org/x/mod[[:space:]]+v0\.42\.0' \
-  && go version -m /out/cosign | grep -E 'golang.org/x/text[[:space:]]+v0\.44\.0' \
-  && go version -m /out/cosign | grep -E 'google.golang.org/grpc[[:space:]]+v1\.83\.2'
-RUN go version -m /out/cosign | grep -E 'github.com/klauspost/compress[[:space:]]+v1\.20\.2([[:space:]]|$)' \
-  && go version -m /out/cosign | grep -E 'github.com/go-openapi/swag/yamlutils[[:space:]]+v0\.27\.1([[:space:]]|$)'
-RUN go version -m /out/oras | grep -E '^/out/oras: go1\.26\.12$' \
-  && go version -m /out/cosign | grep -E '^/out/cosign: go1\.26\.12$'
+  && go version -m /out/cosign | grep -E 'golang.org/x/mod[[:space:]]+v0\.44\.0' \
+  && go version -m /out/cosign | grep -E 'golang.org/x/text[[:space:]]+v0\.45\.0' \
+  && go version -m /out/cosign | grep -E 'google.golang.org/grpc[[:space:]]+v1\.85\.0'
+RUN go version -m /out/cosign | grep -E 'github.com/klauspost/compress[[:space:]]+v1\.20\.3([[:space:]]|$)' \
+  && go version -m /out/cosign | grep -E 'github.com/go-openapi/swag/yamlutils[[:space:]]+v0\.29\.2([[:space:]]|$)'
+RUN go version -m /out/oras | grep -E '^/out/oras: go1\.27\.5$' \
+  && go version -m /out/cosign | grep -E '^/out/cosign: go1\.27\.5$'
 
 FROM alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
 

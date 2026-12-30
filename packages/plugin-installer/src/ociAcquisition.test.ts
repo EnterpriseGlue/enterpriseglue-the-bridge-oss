@@ -462,7 +462,7 @@ describe('connected OCI plugin acquisition', () => {
     const connectedBranch = wrapper.slice(connectedStart, connectedEnd);
     expect(connectedStart).toBeGreaterThanOrEqual(0);
     expect(connectedEnd).toBeGreaterThan(connectedStart);
-    expect(dockerfile).toContain('golang:1.26.12-alpine3.24@sha256:');
+    expect(dockerfile).toContain('golang:1.27.5-alpine3.24@sha256:');
     expect(dockerfile).toContain('go get oras.land/oras/cmd/oras@v1.3.4');
     expect(dockerfile).toContain(
       'go build -buildvcs=false -trimpath -o /out/oras oras.land/oras/cmd/oras',
@@ -470,18 +470,20 @@ describe('connected OCI plugin acquisition', () => {
     expect(dockerfile).not.toContain('go install oras.land/oras/cmd/oras');
     expect(dockerfile).toContain('GOTOOLCHAIN=local');
     expect(dockerfile).toContain(
-      'github.com/sigstore/cosign/v3/cmd/cosign@v3.1.3',
+      'github.com/sigstore/cosign/v3/cmd/cosign@v3.1.7',
     );
-    expect(dockerfile.match(/golang\.org\/x\/crypto@v0\.60\.0/g)).toHaveLength(
-      2,
-    );
+    const [orasBuild, cosignBuild] = dockerfile.split('&& cd /cosign-build');
+    expect(orasBuild).toContain('golang.org/x/crypto@v0.60.0');
+    expect(cosignBuild).toContain('golang.org/x/crypto@v0.61.0');
+    expect(cosignBuild).toContain('github.com/go-chi/chi/v5@v5.5.0');
+    expect(cosignBuild).toContain('go.opentelemetry.io/otel/trace@v1.48.0');
     expect(dockerfile.match(/golang\.org\/x\/net@v0\.64\.0/g)).toHaveLength(2);
-    expect(dockerfile).toContain('golang.org/x/mod@v0.42.0');
-    expect(dockerfile).toContain('golang.org/x/text@v0.44.0');
-    expect(dockerfile).toContain('google.golang.org/grpc@v1.83.2');
-    expect(dockerfile).toContain('github.com/go-openapi/swag/yamlutils@v0.27.1');
-    expect(dockerfile).toContain('github.com/klauspost/compress@v1.20.2');
-    expect(dockerfile).toContain('github.com/klauspost/compress[[:space:]]+v1\\.20\\.2([[:space:]]|$)');
+    expect(dockerfile).toContain('golang.org/x/mod@v0.44.0');
+    expect(dockerfile).toContain('golang.org/x/text@v0.45.0');
+    expect(dockerfile).toContain('google.golang.org/grpc@v1.85.0');
+    expect(dockerfile).toContain('github.com/go-openapi/swag/yamlutils@v0.29.2');
+    expect(dockerfile).toContain('github.com/klauspost/compress@v1.20.3');
+    expect(dockerfile).toContain('github.com/klauspost/compress[[:space:]]+v1\\.20\\.3([[:space:]]|$)');
     expect(dockerfile).toContain(
       'enterpriseglue-plugin-installer/Apache-2.0.txt',
     );
@@ -489,7 +491,7 @@ describe('connected OCI plugin acquisition', () => {
       '!packages/plugin-installer/third_party_licenses.json',
     );
     expect(containerNotices).toContain('| ORAS CLI | 1.3.4 | Apache-2.0 |');
-    expect(containerNotices).toContain('| Cosign | 3.1.3 | Apache-2.0 |');
+    expect(containerNotices).toContain('| Cosign | 3.1.7 | Apache-2.0 |');
     expect(connectedBranch).toContain('--network "$network"');
     expect(connectedBranch).toContain(
       '[ "${1:-}" = "import-airgap" ]',

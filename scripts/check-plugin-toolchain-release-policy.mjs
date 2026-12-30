@@ -89,33 +89,31 @@ assert.doesNotMatch(
   /^  (?:push|pull_request|pull_request_target|release|schedule):/m,
 );
 for (const dockerfile of [installerDockerfile, managerDockerfile]) {
-  assert.match(dockerfile, /^FROM --platform=\$BUILDPLATFORM golang:1\.26\.12-alpine3\.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef AS oras$/m);
+  assert.match(dockerfile, /^FROM --platform=\$BUILDPLATFORM golang:1\.27\.5-alpine3\.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS oras$/m);
   for (const binary of ['oras', 'cosign']) {
     assert.ok(
-      dockerfile.includes(`go version -m /out/${binary} | grep -E '^/out/${binary}: go1\\.26\\.12$'`),
+      dockerfile.includes(`go version -m /out/${binary} | grep -E '^/out/${binary}: go1\\.27\\.5$'`),
       `The emitted ${binary} binary must verify the patched Go compiler version`,
     );
   }
   assert.match(dockerfile, /oras\.land\/oras\/cmd\/oras@v1\.3\.4/);
   assert.match(dockerfile, /go build -buildvcs=false -trimpath -o \/out\/oras/);
   assert.doesNotMatch(dockerfile, /go install oras\.land\/oras\/cmd\/oras/);
-  assert.match(dockerfile, /github\.com\/sigstore\/cosign\/v3\/cmd\/cosign@v3\.1\.3/);
-  assert.equal(
-    [...dockerfile.matchAll(/golang\.org\/x\/crypto@v0\.60\.0/g)].length,
-    2,
-    'Both embedded OCI tools must use the fixed x/crypto dependency floor',
-  );
-  assert.equal(
-    [...dockerfile.matchAll(/golang\.org\/x\/crypto\[\[:space:\]\]\+v0\\\.60\\\.0/g)].length,
-    2,
-    'Both embedded OCI binaries must verify the fixed x/crypto dependency floor',
-  );
+  assert.match(dockerfile, /github\.com\/sigstore\/cosign\/v3\/cmd\/cosign@v3\.1\.7/);
+  const [orasBuild, cosignBuild] = dockerfile.split('&& cd /cosign-build');
+  for (const [build, version] of [[orasBuild, '0.60.0'], [cosignBuild, '0.61.0']]) {
+    assert.ok(build.includes(`golang.org/x/crypto@v${version}`));
+    assert.ok(build.includes(`golang.org/x/crypto[[:space:]]+v${version.replaceAll('.', '\\.')}`));
+  }
+  assert.ok(cosignBuild.includes('github.com/go-chi/chi/v5@v5.5.0'));
+  assert.ok(cosignBuild.includes('go.opentelemetry.io/otel/trace@v1.48.0'));
+  assert.ok(cosignBuild.includes("! grep -F 'golang.org/x/crypto/openpgp' /tmp/cosign.modules"));
   assert.equal([...dockerfile.matchAll(/golang\.org\/x\/net@v0\.64\.0/g)].length, 2, 'Both OCI tools must resolve the patched x/net module');
   assert.match(dockerfile, /golang\.org\/x\/net\[\[:space:\]\]\+v0\\.64\\.0/);
-  assert.match(dockerfile, /golang\.org\/x\/mod@v0\.42\.0/);
-  assert.match(dockerfile, /golang\.org\/x\/text@v0\.44\.0/);
-  assert.match(dockerfile, /google\.golang\.org\/grpc@v1\.83\.2/);
-  assert.match(dockerfile, /google\.golang\.org\/grpc\[\[:space:\]\]\+v1\\\.83\\\.2/);
+  assert.match(dockerfile, /golang\.org\/x\/mod@v0\.44\.0/);
+  assert.match(dockerfile, /golang\.org\/x\/text@v0\.45\.0/);
+  assert.match(dockerfile, /google\.golang\.org\/grpc@v1\.85\.0/);
+  assert.match(dockerfile, /google\.golang\.org\/grpc\[\[:space:\]\]\+v1\\\.85\\\.0/);
   assert.equal(
     [...dockerfile.matchAll(/id=enterpriseglue-plugin-toolchain-go-modules/g)].length,
     2,
