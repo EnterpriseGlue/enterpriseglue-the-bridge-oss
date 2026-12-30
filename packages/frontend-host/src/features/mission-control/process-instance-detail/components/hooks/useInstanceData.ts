@@ -140,6 +140,7 @@ export function useInstanceData(instanceId: string, options: UseInstanceDataOpti
     queryKey: ['mission-control', 'def-xml', defId, selectedEngineId],
     queryFn: () => defId ? fetchProcessDefinitionXml(defId, selectedEngineId) : Promise.resolve(null as any),
     enabled: !!defId && !!selectedEngineId,
+    retry: false,
   })
 
   // Variables
@@ -200,6 +201,7 @@ export function useInstanceData(instanceId: string, options: UseInstanceDataOpti
     queryKey: ['mission-control', 'act', instanceId, selectedEngineId],
     queryFn: () => getProcessInstanceActivityHistory(instanceId, selectedEngineId),
     enabled: activityHistoryEnabled && !!instanceId && !!selectedEngineId,
+    retry: false,
   })
 
   const activityTreeQ = useQuery({
@@ -238,6 +240,7 @@ export function useInstanceData(instanceId: string, options: UseInstanceDataOpti
     queryKey: ['mission-control', 'inc', instanceId, selectedEngineId],
     queryFn: () => getProcessInstanceIncidents(instanceId, selectedEngineId),
     enabled: incidentsEnabled && !!instanceId && !!selectedEngineId,
+    retry: false,
   })
 
   // Retry jobs

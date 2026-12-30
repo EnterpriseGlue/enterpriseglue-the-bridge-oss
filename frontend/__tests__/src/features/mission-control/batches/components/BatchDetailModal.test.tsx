@@ -1,6 +1,6 @@
 import React from 'react';
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 import BatchDetailModal from '@src/features/mission-control/batches/components/BatchDetailModal';
 import { AuthContext, type AuthContextValue } from '@src/contexts/AuthContext';
 
@@ -8,6 +8,7 @@ vi.mock('@src/components/EngineSelector', () => ({
   useSelectedEngine: () => 'engine-1',
 }));
 
+const query = vi.hoisted(() => ({ isError: false, progress: 25 as number | null, refetch: vi.fn() }));
 vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
   useMutation: () => ({ mutate: vi.fn(), isPending: false }),
@@ -17,7 +18,7 @@ vi.mock('@tanstack/react-query', () => ({
         id: 'batch-1',
         camundaBatchId: 'camunda-batch-1',
         status: 'RUNNING',
-        progress: 25,
+        progress: query.progress,
         type: 'DELETE_INSTANCES',
         suspended: false,
       },
@@ -26,7 +27,8 @@ vi.mock('@tanstack/react-query', () => ({
     },
     isLoading: false,
     isFetching: false,
-    error: null,
+    ...query,
+    error: query.isError ? new Error('Private batch response') : null,
   }),
 }));
 
@@ -40,10 +42,10 @@ vi.mock('@carbon/react', () => ({
   ),
   ModalBody: ({ children }: any) => <div>{children}</div>,
   ModalFooter: ({ children }: any) => <footer>{children}</footer>,
-  Button: ({ children, ...props }: any) => <button {...props}>{children}</button>,
+  Button: ({ children, renderIcon, ...props }: any) => <button {...props}>{children}</button>,
   InlineNotification: ({ title }: any) => <div>{title}</div>,
   InlineLoading: ({ description }: any) => <span>{description}</span>,
-  ProgressBar: ({ label }: any) => <div>{label}</div>,
+  ProgressBar: ({ label, helperText }: any) => <div role="progressbar" aria-label={label}>{helperText}</div>,
 }));
 
 const deniedAuthContext: AuthContextValue = {
@@ -76,6 +78,41 @@ const deniedAuthContext: AuthContextValue = {
 };
 
 describe('BatchDetailModal', () => {
+  beforeEach(() => {
+    query.isError = false;
+    query.progress = 25;
+    query.refetch.mockClear();
+  });
+
+  it('distinguishes missing progress from a reported zero', () => {
+    const modal = () => <AuthContext.Provider value={deniedAuthContext}>
+      <BatchDetailModal open batchId="batch-1" onClose={vi.fn()} />
+    </AuthContext.Provider>;
+    query.progress = null;
+    const view = render(modal());
+    expect(screen.getByText('Progress unavailable')).toBeVisible();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    query.progress = 0;
+    view.rerender(modal());
+    expect(screen.getByRole('progressbar', { name: 'Progress' })).toHaveTextContent('0%');
+  });
+
+  it('hides cached progress and actions after a failed poll, keeping retry and close available', () => {
+    query.isError = true;
+    const close = vi.fn();
+    render(<AuthContext.Provider value={deniedAuthContext}>
+      <BatchDetailModal open batchId="batch-1" onClose={close} />
+    </AuthContext.Provider>);
+    expect(screen.getByRole('alert', { name: 'Could not load batch details' })).not.toHaveTextContent('Private batch response');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.queryByText('RUNNING')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Pause batch|Cancel batch/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(query.refetch).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it('exports BatchDetailModal component', () => {
     expect(BatchDetailModal).toBeDefined();
     expect(typeof BatchDetailModal).toBe('function');

@@ -9,6 +9,7 @@ import { apiClient } from '../../../../shared/api/client'
 import { fetchList } from '../../../../shared/api/fetchList';
 import { PageLayout, PageHeader, PAGE_GRADIENTS } from '../../../../shared/components/PageLayout'
 import BatchDetailModal from './BatchDetailModal'
+import { LoadErrorState } from '../../shared/components/LoadErrorState'
 import { EngineAccessError, isEngineAccessError } from '../../shared/components/EngineAccessError'
 import { RuntimeCollectionEmptyState } from '../../shared/components/RuntimeCollectionEmptyState'
 import { useSelectedEngine } from '../../../../components/EngineSelector'
@@ -61,7 +62,8 @@ export default function BatchesList() {
       const suffix = query ? `?${query}` : ''
       return fetchList<BatchListItem>(`/mission-control-api/batches${suffix}`, undefined, { credentials: 'include' })
     },
-    refetchInterval: 5000,
+    retry: false,
+    refetchInterval: query => query.state.status === 'error' ? false : 5000,
     // The collection route applies the bounded runtime-resource filter. The
     // client snapshot intentionally does not contain its resource lineage.
     enabled: !!selectedEngineId && batchesReadDecision.allowed,
@@ -91,7 +93,7 @@ export default function BatchesList() {
         if (Number.isNaN(date.getTime())) return '--'
         return date.toISOString().replace('T',' ').slice(0,19)
       })(),
-      progress: `${b.progress || 0}%`,
+      progress: Number.isFinite(b.progress) ? `${b.progress}%` : '—',
       status: b.status,
       ops: ''
     }))
@@ -135,7 +137,8 @@ export default function BatchesList() {
 
   // Check for engine access errors (403/503)
   const engineAccessError = isEngineAccessError(listQ.error)
-  if (engineAccessError || (listQ.error as { status?: number } | null)?.status === 404) {
+  if (engineAccessError?.status === 403 || (engineAccessError?.status === 503 && !selectedEngineId)
+    || (listQ.error as { status?: number } | null)?.status === 404) {
     return <EngineAccessError status={engineAccessError?.status ?? 404} />
   }
   if (selectedEngineId && !batchesReadDecision.allowed) {
@@ -168,11 +171,9 @@ export default function BatchesList() {
         gradient={PAGE_GRADIENTS.green}
       />
 
-      {listQ.error && (
-        <InlineNotification lowContrast kind="error" title="Failed to load batches" />
-      )}
-
-      {listQ.isLoading ? (
+      {listQ.isError ? (
+        <LoadErrorState layout="section" title="Failed to load batches" error={listQ.error} onRetry={() => void listQ.refetch()} />
+      ) : listQ.isLoading ? (
         <TableContainer>
           <DataTableSkeleton
             showToolbar={false}

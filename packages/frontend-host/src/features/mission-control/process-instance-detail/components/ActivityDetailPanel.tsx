@@ -1,7 +1,7 @@
 import React from 'react'
 import type { HistoricDecisionInstanceLite, DecisionIo, VariableHistoryTarget } from './types'
 import { createBpmnIconVisualResolver, createBpmnLoopMarkerVisualResolver } from '../../../../utils/bpmnIconResolver'
-import { ExecutionTrailPanel } from './ExecutionTrailPanel'
+import { ExecutionTrailPanel, type ExecutionTrailPanelProps } from './ExecutionTrailPanel'
 import { ActivityDetailsPanel } from './ActivityDetailsPanel'
 import { ModificationPlanPanel } from './ModificationPlanPanel'
 import { buildActivityGroups, buildHistoryContext } from './activityDetailUtils'
@@ -11,7 +11,7 @@ interface ActivityDetailPanelProps {
   instanceId: string
   engineId?: string
   // Activity history data
-  actQ: { isLoading: boolean; data?: any }
+  actQ: ExecutionTrailPanelProps['actQ']
   sortedActs: any[]
   processName?: string
   incidentActivityIds: Set<string>

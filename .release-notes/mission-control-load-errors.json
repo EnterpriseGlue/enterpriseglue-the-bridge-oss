@@ -1,0 +1,60 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "mission-control-load-errors",
+  "type": "fix",
+  "scope": "mission-control",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "operators",
+    "developers"
+  ],
+  "summary": "Distinguish unavailable activity, incident, decision and batch data from empty results in Mission Control.",
+  "userImpact": [
+    "Retry a failed read without losing the current selection or reloading other sections.",
+    "Missing incident and activity data, decision counts and batch progress stay unknown until a successful response."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [],
+  "documentation": [
+    "docs/development/mission-control-engine-selection.md"
+  ],
+  "customerDocumentation": {
+    "owner": "Mission Control",
+    "impact": "none",
+    "pages": [],
+    "reason": "Recovery uses the existing screens, filters and permissions. No setup or documented procedure changes."
+  },
+  "knownLimitations": [
+    "Persistent engine or network failures can still prevent a refresh."
+  ],
+  "rollback": [
+    "Restore the previous frontend. No data changes are required."
+  ],
+  "validation": [
+    "Unit tests cover failed and empty reads, access guidance and the distinction between missing progress and zero.",
+    "Playwright simulates failed reads on all four screens and verifies keyboard recovery, preserved selections and independent retries."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.34.1",
+      "newVersion": "0.34.2",
+      "impact": "patch"
+    }
+  ]
+}

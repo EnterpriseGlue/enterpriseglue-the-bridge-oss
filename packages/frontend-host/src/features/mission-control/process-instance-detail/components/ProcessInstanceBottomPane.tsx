@@ -7,6 +7,7 @@ import { ArrowRight } from '@carbon/icons-react'
 import styles from '../styles/InstanceDetail.module.css'
 import { InstanceInfoBar } from './InstanceInfoBar'
 import { ActivityDetailPanel } from './ActivityDetailPanel'
+import type { ExecutionTrailPanelProps } from './ExecutionTrailPanel'
 import { NativePluginSlotV1 } from '../../../../plugins/nativePluginRuntime'
 import { useActionDecision } from '../../../../shared/auth/guards'
 import type { VariableHistoryTarget } from './types'
@@ -33,6 +34,7 @@ interface ProcessInstanceBottomPaneProps {
   modifyDecision?: UiAuthzDecision
   terminateDecision?: UiAuthzDecision
   showIncidentBanner: boolean
+  readErrors?: React.ReactNode
   incidentCount: number
   selectedIncident?: { incidentMessage?: string | null; incidentType?: string | null }
   incidentInChild?: boolean
@@ -51,7 +53,7 @@ interface ProcessInstanceBottomPaneProps {
   activityPanelProps: {
     instanceId: string
     engineId?: string
-    actQ: { isLoading: boolean; data?: any }
+    actQ: ExecutionTrailPanelProps['actQ']
     sortedActs: any[]
     processName?: string
     incidentActivityIds: Set<string>
@@ -139,6 +141,7 @@ export function ProcessInstanceBottomPane({
   modifyDecision,
   terminateDecision,
   showIncidentBanner,
+  readErrors,
   incidentCount,
   selectedIncident,
   incidentInChild,
@@ -193,6 +196,7 @@ export function ProcessInstanceBottomPane({
         retryDecision={retryDecision}
         incidentCount={incidentCount}
       />
+      {readErrors}
       {showIncidentBanner && (
         <div
           className={styles.incidentBanner}

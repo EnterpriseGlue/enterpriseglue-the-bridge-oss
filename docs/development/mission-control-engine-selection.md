@@ -55,6 +55,22 @@ a selection. The host no longer registers `/engines-api/saved-filters` or its
 item routes. Existing `saved_filters` rows remain in place. The overview
 does not read or write those rows or the old browser storage key.
 
+## Recovering failed reads
+
+Mission Control uses `LoadErrorState` for failed reads in the Processes and
+Decisions views, instance details and batch details. Render empty results and
+counts only for a successful query. Use the error status and known codes for
+guidance. Never put a raw response body in the alert. Retry the affected query
+with its existing engine and filters. A read retry must never replay a job,
+process or batch operation.
+
+An unavailable incident read suppresses incident actions and status overlays.
+The execution trail handles activity history separately. Decision history waits
+for the selected definition to resolve, and inputs and outputs retry separately.
+When a batch poll fails, the modal hides cached progress and action controls.
+Polling resumes after a successful read. A reported zero remains distinct from
+missing progress.
+
 ## Variable transport
 
 Runtime variable reads verify the same engine's live process identity before

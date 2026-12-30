@@ -16,6 +16,7 @@ import { DecisionsDataTable } from './DecisionsDataTable'
 import { PageLoader } from '../../../../shared/components/PageLoader'
 import { useDecisionsFilterStore } from '../../shared/stores/decisionsFilterStore'
 import { EngineAccessError, isEngineAccessError } from '../../shared/components/EngineAccessError'
+import { LoadErrorState } from '../../shared/components/LoadErrorState'
 import { RuntimeCollectionEmptyState } from '../../shared/components/RuntimeCollectionEmptyState'
 import { useSelectedEngine } from '../../../../components/EngineSelector'
 import { apiClient } from '../../../../shared/api/client'
@@ -111,6 +112,7 @@ export default function Decisions() {
   const defsQ = useQuery({
     queryKey: ['mission-control', 'decision-defs', selectedEngineId],
     queryFn: () => listDecisionDefinitions(selectedEngineId),
+    retry: false,
     enabled: !!selectedEngineId && decisionsReadDecision.allowed,
   })
 
@@ -152,12 +154,12 @@ export default function Decisions() {
   }, [defsQ.data, currentKey])
 
   React.useEffect(() => {
-    if (definitionLinkPending) return
+    if (definitionLinkPending || !defsQ.isSuccess) return
     if (versions.length > 0 && (selectedVersion === null || !versions.includes(selectedVersion))) {
       setSelectedVersion(versions[0])
     }
     if (versions.length === 0) setSelectedVersion(null)
-  }, [versions, definitionLinkPending])
+  }, [versions, definitionLinkPending, defsQ.isSuccess])
 
 
   const currentDef: DecisionDef | null = React.useMemo(() => {
@@ -177,12 +179,15 @@ export default function Decisions() {
       return fetchDecisionDefinitionDmnXml(currentDef.id, selectedEngineId)
     },
     enabled: !definitionLinkPending && !!currentDef?.id && !!selectedEngineId && decisionsReadDecision.allowed,
+    retry: false,
   })
 
   // Derived boolean flags from selectedStates
   const evaluatedOnly = selectedStates.some(s => s.id === 'evaluated')
   const failedOnly = selectedStates.some(s => s.id === 'failed')
 
+  // An unresolved filter must never fall back to history for the entire engine.
+  const missingSelection = !!currentKey && !(selectedVersion === null ? selectedDefinitionDef : currentDef)
   const historyQ = useQuery({
     queryKey: ['mission-control', 'decision-history', currentKey || null, currentDef?.id || null, currentDef?.decisionRequirementsDefinitionId || null, selectedDefinitionDef?.decisionRequirementsDefinitionKey || null, evaluatedOnly, failedOnly, maxResults, dateFrom, dateTo, timeFrom, timeTo, selectedEngineId],
     queryFn: async () => {
@@ -205,7 +210,8 @@ export default function Decisions() {
       })
       return listDecisionHistory(params)
     },
-    enabled: !definitionLinkPending && !!selectedEngineId && decisionsReadDecision.allowed,
+    enabled: !definitionLinkPending && !missingSelection && !!selectedEngineId && decisionsReadDecision.allowed,
+    retry: false,
   })
 
 
@@ -269,11 +275,11 @@ export default function Decisions() {
   }, [historyQ.data, currentDef])
 
   // Check if initial data is loading
-  const isInitialLoading = defsQ.isLoading || (!!currentDef && xmlQ.isLoading)
+  const isInitialLoading = (defsQ.isLoading && !defsQ.isFetched) || (!!currentDef && xmlQ.isLoading && !xmlQ.isFetched)
 
-  // Check for engine access errors (403/503)
   const engineAccessError = isEngineAccessError(defsQ.error)
-  if (engineAccessError || [defsQ.error, historyQ.error].some((error) => (error as { status?: number } | null)?.status === 404)) {
+  if (engineAccessError?.status === 403 || (engineAccessError?.status === 503 && !selectedEngineId)
+    || (defsQ.error as { status?: number } | null)?.status === 404) {
     return <EngineAccessError status={engineAccessError?.status ?? 404} />
   }
   if (selectedEngineId && !decisionsReadDecision.allowed) {
@@ -290,7 +296,11 @@ export default function Decisions() {
     )
   }
 
-  if (definitionLink.active) return <RuntimeDefinitionLinkNotice error={definitionLink.error} onClear={definitionLink.clear} />
+  const definitionFailure = defsQ.isError && (
+    <LoadErrorState layout={definitionLink.active ? 'pane' : 'overlay'} title="Could not load decision definitions"
+      error={defsQ.error} onRetry={() => void defsQ.refetch()} />
+  )
+  if (definitionLink.active) return definitionFailure || <RuntimeDefinitionLinkNotice error={definitionLink.error} onClear={definitionLink.clear} />
 
   return (
     <PageLoader isLoading={isInitialLoading} skeletonType="page">
@@ -417,9 +427,12 @@ export default function Decisions() {
         }}
       >
         {/* DMN Diagram area (top pane) */}
-        <Pane size={splitSize} minSize={200} style={{ overflow: 'hidden' }}>
+        <Pane size={splitSize} minSize={200} style={{
+          overflow: 'hidden',
+          maxHeight: historyQ.isError ? 'max(0px, calc(100% - 12.5rem - 5px))' : undefined,
+        }}>
         <div style={{ background: 'var(--color-bg-primary)', border: '1px solid var(--color-border-primary)', position: 'relative', overflow: 'hidden', height: '100%', width: '100%' }}>
-          {!currentKey ? (
+          {definitionFailure || (!currentKey ? (
             <div style={{ color: 'var(--color-text-tertiary)', position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 'var(--z-base)' }}>
               To view a Decision Table, select a Decision in the Filters panel
             </div>
@@ -429,17 +442,14 @@ export default function Decisions() {
             </div>
           ) : !currentDef ? (
             <div style={{ color: 'var(--color-text-tertiary)', position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 'var(--z-base)' }}>
-              Loading...
+              Select an available decision version in Filters.
             </div>
           ) : xmlQ.isLoading ? (
             <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-tertiary)', background: 'var(--color-bg-primary)', zIndex: 10 }}>
               Loading decision table...
             </div>
           ) : xmlQ.isError ? (
-            <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--color-error)', background: 'var(--color-bg-primary)', zIndex: 10 }}>
-              <div>Error loading decision table</div>
-              <div style={{ fontSize: 'var(--text-12)', marginTop: 'var(--spacing-1)' }}>Try again to load the decision table.</div>
-            </div>
+            <LoadErrorState layout="overlay" title="Could not load the decision table" error={xmlQ.error} onRetry={() => void xmlQ.refetch()} />
           ) : (
             <React.Suspense fallback={<LoadingState message="Loading decision table..." />}>
               <DMNDrdMini
@@ -449,34 +459,29 @@ export default function Decisions() {
                 decisionName={currentDef.name || undefined}
               />
             </React.Suspense>
-          )}
+          ))}
         </div>
         </Pane>
 
         {/* DataTable area (bottom pane) */}
-        <Pane minSize={200} style={{ overflow: 'auto' }}>
+        <Pane minSize={200} style={{ overflow: 'auto', ...(historyQ.isError && { flex: '1 1 0', minHeight: 0 }) }}>
         <div style={{ padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', height: '100%' }}>
-          {/* Action bar */}
-          <div style={{ 
-            background: 'white', 
-            color: 'black', 
-            padding: '1px var(--spacing-3)', 
-            display: 'flex', 
-            alignItems: 'center', 
-            gap: 'var(--spacing-4)',
-            minHeight: '25px',
-            maxHeight: '25px',
-            borderBottom: '1px solid var(--color-border-primary)',
-            zIndex: 10
+          <div style={{
+            display: 'flex', alignItems: 'center', minHeight: '2.5rem',
+            paddingInline: 'var(--cds-spacing-05, 1rem)', fontSize: '0.875rem', fontWeight: 600,
+            color: 'var(--cds-text-primary)', background: 'var(--cds-layer-01)',
+            borderBottom: '1px solid var(--cds-border-subtle-01)',
           }}>
-            <div style={{ fontSize: 'var(--text-14)', fontWeight: '', whiteSpace: 'nowrap' }}>
-              {historyQ.data?.length || 0} Decision Instances
-            </div>
+            {!missingSelection && historyQ.isSuccess
+              ? `${rows.length} Decision ${rows.length === 1 ? 'Instance' : 'Instances'}`
+              : 'Decision Instances'}
           </div>
           
           {/* Table */}
           <div style={{ flex: 1, overflow: 'auto' }}>
-            {historyQ.isLoading ? (
+            {missingSelection ? (
+              <div role="status" style={{ padding: 16 }}>Decision history requires an available decision version.</div>
+            ) : historyQ.isLoading ? (
               <div
                 style={{
                   textAlign: 'center',
@@ -487,15 +492,7 @@ export default function Decisions() {
                 Loading decision instances...
               </div>
             ) : historyQ.isError ? (
-              <div style={{ padding: 'var(--spacing-4)' }}>
-                <InlineNotification
-                  kind="error"
-                  title="Failed to load decision instances"
-                  subtitle="Try again to load decision history."
-                  lowContrast
-                  hideCloseButton
-                />
-              </div>
+              <LoadErrorState title="Could not load decision instances" error={historyQ.error} onRetry={() => void historyQ.refetch()} />
             ) : (
               <DecisionsDataTable data={rows} searchValue={searchValue} engineId={selectedEngineId} />
             )}

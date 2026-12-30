@@ -3,7 +3,7 @@ import type { ElementLinkInfo } from '../../../shared/components/viewer/viewerTy
 import styles from '../styles/InstanceDetail.module.css'
 import { LoadingState } from '../../../shared/components/LoadingState'
 import { hasBpmnDiagramLayout } from '../../../shared/components/viewer/viewerUtils'
-import { getUiErrorMessage } from '../../../../shared/api/apiErrorUtils'
+import { LoadErrorState } from '../../shared/components/LoadErrorState'
 
 const Viewer = React.lazy(() => import('../../../shared/components/Viewer'))
 
@@ -12,6 +12,7 @@ interface ProcessInstanceDiagramPaneProps {
   xml?: string | null
   isLoading?: boolean
   error?: unknown
+  onRetry: () => void
   onReady: (api: any) => void
   onDiagramReset: () => void
   onElementNavigate: (linkInfo: ElementLinkInfo) => void
@@ -22,18 +23,13 @@ export function ProcessInstanceDiagramPane({
   xml,
   isLoading = false,
   error,
+  onRetry,
   onReady,
   onDiagramReset,
   onElementNavigate,
 }: ProcessInstanceDiagramPaneProps) {
   const hasLayout = hasBpmnDiagramLayout(xml)
-  const diagramState = error
-    ? {
-        role: 'alert' as const,
-        title: 'Diagram could not be loaded',
-        description: getUiErrorMessage(error, 'The process definition XML request failed.'),
-      }
-    : !isLoading && !xml
+  const diagramState = !isLoading && !xml
       ? {
           role: 'status' as const,
           title: 'No BPMN diagram is available',
@@ -51,7 +47,9 @@ export function ProcessInstanceDiagramPane({
     <div className={styles.topPaneContainer}>
       <div className={styles.diagramContainer}>
         {isLoading && <LoadingState message="Loading diagram..." />}
-        {diagramState && (
+        {error ? (
+          <LoadErrorState layout="overlay" title="Diagram could not be loaded" error={error} onRetry={onRetry} />
+        ) : diagramState && (
           <div className={styles.diagramState} role={diagramState.role}>
             <strong>{diagramState.title}</strong>
             <span>{diagramState.description}</span>

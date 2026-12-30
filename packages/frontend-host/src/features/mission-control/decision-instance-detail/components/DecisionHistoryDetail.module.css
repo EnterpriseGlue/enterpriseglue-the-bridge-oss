@@ -1,0 +1,36 @@
+.diagramAboveError {
+  max-height: max(6rem, calc(100% - 17.5rem));
+}
+
+.values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  grid-auto-rows: minmax(14rem, 1fr);
+  flex: 1;
+  min-block-size: 14rem;
+  gap: var(--cds-spacing-03, 0.5rem);
+  padding: var(--cds-spacing-03, 0.5rem);
+  overflow: auto;
+}
+
+.values .tile {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+
+/* Leave room for both stacked tiles, even if only the outputs failed. */
+@media (max-width: 42rem) {
+  .diagramAboveError {
+    max-height: max(6rem, calc(100% - 30.5rem));
+  }
+
+  .values:has([role='alert']) {
+    grid-auto-rows: minmax(7rem, auto);
+  }
+
+  .values .tile:has([role='alert']) {
+    min-block-size: 14rem;
+  }
+}

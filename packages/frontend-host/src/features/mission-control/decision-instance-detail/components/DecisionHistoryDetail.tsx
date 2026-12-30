@@ -32,6 +32,8 @@ import { useSelectedEngine } from '../../../../components/EngineSelector'
 import styles from '../../process-instance-detail/styles/InstanceDetail.module.css'
 import { SplitPane, Pane } from 'react-split-pane'
 import { LoadingState } from '../../../shared/components/LoadingState'
+import { LoadErrorState } from '../../shared/components/LoadErrorState'
+import detailStyles from './DecisionHistoryDetail.module.css'
 import { fetchDecisionDefinitionDmnXml } from '../../shared/api/definitions'
 import type { HistoricDecisionIo, HistoricDecisionInstance as SharedHistoricDecisionInstance } from '@enterpriseglue/shared/schemas/mission-control/history.js'
 import type { DecisionEditTarget } from '@enterpriseglue/shared/schemas/mission-control/edit-target.js'
@@ -73,6 +75,7 @@ export default function DecisionHistoryDetail() {
   const processLabel = searchParams.get('processLabel') || null
   const histQ = useQuery({
     queryKey: ['mission-control', 'decision-hist', id, selectedEngineId],
+    retry: false,
     queryFn: async () => {
       const params = new URLSearchParams()
       if (selectedEngineId) params.set('engineId', selectedEngineId)
@@ -87,7 +90,7 @@ export default function DecisionHistoryDetail() {
     enabled: !!id && !!selectedEngineId && decisionsReadDecision.allowed,
   })
 
-  const decision = histQ.data as HistoricDecisionInstance | null
+  const decision = histQ.isError ? null : histQ.data
   const [drdOpen, setDrdOpen] = React.useState(false)
 
   const rootDecisionInstanceId =
@@ -95,6 +98,7 @@ export default function DecisionHistoryDetail() {
 
   const relatedQ = useQuery({
     queryKey: ['mission-control', 'decision-related', rootDecisionInstanceId, selectedEngineId],
+    retry: false,
     queryFn: async () => {
       if (!rootDecisionInstanceId) return [] as HistoricDecisionInstance[]
       const params = new URLSearchParams()
@@ -120,6 +124,7 @@ export default function DecisionHistoryDetail() {
 
   const xmlQ = useQuery({
     queryKey: ['mission-control', 'decision-xml', decision?.decisionDefinitionId, selectedEngineId],
+    retry: false,
     queryFn: () => decision?.decisionDefinitionId
       ? fetchDecisionDefinitionDmnXml(decision.decisionDefinitionId, selectedEngineId)
       : Promise.resolve(''),
@@ -128,6 +133,7 @@ export default function DecisionHistoryDetail() {
 
   const inputsQ = useQuery({
     queryKey: ['mission-control', 'decision-inputs', id, selectedEngineId],
+    retry: false,
     queryFn: () => {
       const params = new URLSearchParams()
       if (selectedEngineId) params.set('engineId', selectedEngineId)
@@ -142,6 +148,7 @@ export default function DecisionHistoryDetail() {
 
   const outputsQ = useQuery<DecisionIo[]>({
     queryKey: ['mission-control', 'decision-outputs', id, selectedEngineId],
+    retry: false,
     queryFn: () => {
       const params = new URLSearchParams()
       if (selectedEngineId) params.set('engineId', selectedEngineId)
@@ -157,12 +164,12 @@ export default function DecisionHistoryDetail() {
   const title = decision?.decisionDefinitionName || decision?.decisionDefinitionKey || 'Decision'
 
   const hitRuleIds = React.useMemo(() => {
-    const list = outputsQ.data || []
+    const list = outputsQ.isError ? [] : outputsQ.data || []
     const ids = list
       .map((o: DecisionIo) => o.ruleId)
       .filter((x): x is string => typeof x === 'string' && x.length > 0)
     return Array.from(new Set(ids))
-  }, [outputsQ.data])
+  }, [outputsQ.data, outputsQ.isError])
 
   const relatedInstances = React.useMemo(() => {
     if (!decision) return [] as HistoricDecisionInstance[]
@@ -239,7 +246,8 @@ export default function DecisionHistoryDetail() {
     editTarget: decisionEditTarget, isFetching: decisionEditTargetQ.isFetching, viewKey: id || undefined });
 
   // Check if initial data is loading
-  const isInitialLoading = histQ.isLoading || xmlQ.isLoading
+  const isInitialLoading = (histQ.isLoading && !histQ.isFetched) || (xmlQ.isLoading && !xmlQ.isFetched)
+  const hasDetailError = inputsQ.isError || outputsQ.isError || relatedQ.isError
 
   if (selectedEngineId && !decisionsReadDecision.allowed) {
     return (
@@ -340,7 +348,8 @@ export default function DecisionHistoryDetail() {
           dividerSize={5}
           className={styles.splitPane}
         >
-        <Pane defaultSize="60%" minSize={200} style={{ overflow: 'hidden' }}>
+        <Pane defaultSize="60%" minSize={200} style={{ overflow: 'hidden' }}
+          className={hasDetailError ? detailStyles.diagramAboveError : undefined}>
           {/* Top pane - DMN viewer (match main Decisions page layout) */}
           <div
             style={{
@@ -352,7 +361,11 @@ export default function DecisionHistoryDetail() {
               width: '100%',
             }}
           >
-            {xmlQ.isLoading ? (
+            {histQ.isError ? (
+              <LoadErrorState layout="overlay" title="Could not load the decision instance" error={histQ.error} onRetry={() => void histQ.refetch()} />
+            ) : !decision ? (
+              <div role="status" style={{ padding: 16 }}>This decision instance is unavailable on the selected engine.</div>
+            ) : xmlQ.isLoading ? (
               <div
                 style={{
                   position: 'absolute',
@@ -368,22 +381,7 @@ export default function DecisionHistoryDetail() {
                 Loading decision table...
               </div>
             ) : xmlQ.isError ? (
-              <div
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: 'var(--color-error)',
-                  background: 'var(--color-bg-primary)',
-                  zIndex: 10,
-                }}
-              >
-                <div>Failed to load decision table</div>
-                <div style={{ fontSize: 'var(--text-12)', marginTop: 'var(--spacing-1)' }}>{String(xmlQ.error)}</div>
-              </div>
+              <LoadErrorState layout="overlay" title="Could not load the decision table" error={xmlQ.error} onRetry={() => void xmlQ.refetch()} />
             ) : xmlQ.data ? (
               <React.Suspense fallback={<LoadingState message="Loading decision table..." />}>
                 <DMNDrdMini
@@ -408,7 +406,7 @@ export default function DecisionHistoryDetail() {
         </Pane>
 
         {/* Bottom pane - Info bar + Inputs/Outputs and Result tabs */}
-        <Pane minSize={150} style={{ overflow: 'auto' }}>
+        <Pane minSize={150} style={{ overflow: 'auto', ...(hasDetailError && { flex: '1 1 0', minHeight: 0 }) }}>
         <div
           style={{
             height: '100%',
@@ -417,61 +415,36 @@ export default function DecisionHistoryDetail() {
             background: 'var(--color-bg-primary)',
           }}
         >
-          {/* Info Bar - blue bar with decision details */}
-          <div className={styles.infoBar}>
-            <div className={styles.infoBarContent}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'auto auto auto auto auto auto auto auto auto', gap: 'var(--spacing-3)', alignItems: 'center', width: '100%' }}>
-                {/* Decision Name */}
-                <div className={styles.infoBarText}>{title}</div>
-                <div className={styles.divider} />
-                
-                {/* Decision Definition ID - shortened with copy icon */}
-                <div className={styles.infoBarTextWithFlex}>
-                  <span className={styles.badge}>Decision ID</span>
-                  <button
-                    className={styles.linkButton}
-                    style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
-                    onClick={() => decision?.decisionDefinitionId && navigator.clipboard.writeText(decision.decisionDefinitionId)}
-                    title="Click to copy full Decision Definition ID"
-                  >
-                    {decision?.decisionDefinitionId ? `${decision.decisionDefinitionId.substring(0, 6)}...${decision.decisionDefinitionId.slice(-6)}` : '—'}
-                    <Copy size={14} style={{ fill: 'white' }} />
-                  </button>
-                </div>
-                <div className={styles.divider} />
-                
-                {/* Version */}
-                <div className={styles.infoBarText}>
-                  <span className={styles.badge}>Ver.</span>
-                  {' '}{versionLabel ? versionLabel.replace('v', '') : '—'}
-                </div>
-                <div className={styles.divider} />
-                
-                {/* Evaluation Date */}
-                <div className={styles.infoBarTextWithFlex}>
-                  <span className={styles.badge}>Eval Time</span>
-                  {fmt(decision?.evaluationTime || null)}
-                </div>
-                <div className={styles.divider} />
-                
-                {/* Process Instance Key - opens in new tab */}
-                <div className={styles.infoBarTextWithFlex}>
-                  <span className={styles.badge}>Process</span>
-                  {decision?.processInstanceId ? (
-                    <button
-                      className={styles.linkButton}
-                      style={{ textDecoration: 'underline', cursor: 'pointer' }}
-                      onClick={() => window.open(toTenantPath(withSelectedEngine(`/mission-control/processes/instances/${decision.processInstanceId}`)), '_blank')}
-                    >
+          {decision && (
+            <div className={styles.infoBar}>
+              <div className={styles.summaryIdentity}>
+                <strong className={styles.summaryName}>{title}</strong>
+                {versionLabel && <span className={styles.metaLabel}>{versionLabel}</span>}
+              </div>
+              <div className={styles.summaryMeta}>
+                {decision.decisionDefinitionId && (
+                  <span className={styles.instanceLink}>
+                    <span className={styles.metaLabel}>Decision ID</span>
+                    <button className={styles.linkButton} title="Copy full decision definition ID"
+                      onClick={() => navigator.clipboard.writeText(decision.decisionDefinitionId!)}>
+                      {`${decision.decisionDefinitionId.slice(0, 6)}…${decision.decisionDefinitionId.slice(-6)}`}
+                      <Copy size={14} style={{ marginInlineStart: 4, verticalAlign: 'middle' }} />
+                    </button>
+                  </span>
+                )}
+                <span><span className={styles.metaLabel}>Evaluated (UTC)</span>{fmt(decision.evaluationTime || null)}</span>
+                <span>
+                  <span className={styles.metaLabel}>Process</span>
+                  {decision.processInstanceId ? (
+                    <button className={styles.linkButton}
+                      onClick={() => window.open(toTenantPath(withSelectedEngine(`/mission-control/processes/instances/${decision.processInstanceId}`)), '_blank')}>
                       {decision.processInstanceId}
                     </button>
-                  ) : (
-                    'None'
-                  )}
-                </div>
+                  ) : 'None'}
+                </span>
               </div>
             </div>
-          </div>
+          )}
 
           {/* Tabs header */}
           <div
@@ -484,7 +457,9 @@ export default function DecisionHistoryDetail() {
               fontSize: 'var(--text-13)',
             }}
           >
-            {relatedInstances.length > 1 ? (
+            {relatedQ.isError ? (
+              <LoadErrorState layout="inline" title="Could not load related decisions" error={relatedQ.error} onRetry={() => void relatedQ.refetch()} />
+            ) : relatedInstances.length > 1 ? (
               <div style={{ width: '100%', minWidth: 0 }}>
                 <Tabs
                   selectedIndex={selectedRelatedIndex}
@@ -507,33 +482,18 @@ export default function DecisionHistoryDetail() {
                 </Tabs>
               </div>
             ) : (
-              <div style={{ height: 40 }} />
+              null
             )}
           </div>
-          <div
-            style={{
-              flex: 1,
-              display: 'flex',
-              overflow: 'auto',
-              padding: 'var(--spacing-3)',
-              paddingTop: 'var(--cds-spacing-06, var(--spacing-5))',
-              gap: 'var(--spacing-3)',
-            }}
-          >
-            <Tile style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          <div className={detailStyles.values}>
+            <Tile className={detailStyles.tile} role="region" aria-label="Decision inputs">
               <div style={{ fontSize: 'var(--text-14)', fontWeight: 'var(--font-weight-semibold)', marginBottom: 'var(--spacing-2)' }}>
                 Inputs
               </div>
               {inputsQ.isLoading ? (
                 <div style={{ padding: 'var(--spacing-2)' }}>Loading inputs...</div>
               ) : inputsQ.isError ? (
-                <InlineNotification
-                  kind="error"
-                  title="Failed to load inputs"
-                  subtitle={String(inputsQ.error)}
-                  lowContrast
-                  hideCloseButton
-                />
+                <LoadErrorState layout="section" title="Could not load decision inputs" error={inputsQ.error} onRetry={() => void inputsQ.refetch()} />
               ) : !inputsQ.data || inputsQ.data.length === 0 ? (
                 <div style={{ color: 'var(--color-text-tertiary)', fontSize: 'var(--text-12)', padding: 'var(--spacing-2)' }}>
                   No inputs recorded for this decision instance.
@@ -589,20 +549,14 @@ export default function DecisionHistoryDetail() {
               )}
             </Tile>
 
-            <Tile style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            <Tile className={detailStyles.tile} role="region" aria-label="Decision outputs">
               <div style={{ fontSize: 'var(--text-14)', fontWeight: 'var(--font-weight-semibold)', marginBottom: 'var(--spacing-2)' }}>
                 Outputs
               </div>
               {outputsQ.isLoading ? (
                 <div style={{ padding: 'var(--spacing-2)' }}>Loading outputs...</div>
               ) : outputsQ.isError ? (
-                <InlineNotification
-                  kind="error"
-                  title="Failed to load outputs"
-                  subtitle={String(outputsQ.error)}
-                  lowContrast
-                  hideCloseButton
-                />
+                <LoadErrorState layout="section" title="Could not load decision outputs" error={outputsQ.error} onRetry={() => void outputsQ.refetch()} />
               ) : !outputsQ.data || outputsQ.data.length === 0 ? (
                 <div style={{ color: 'var(--color-text-tertiary)', fontSize: 'var(--text-12)', padding: 'var(--spacing-2)' }}>
                   No outputs recorded for this decision instance.
@@ -662,7 +616,7 @@ export default function DecisionHistoryDetail() {
         </Pane>
         </SplitPane>
       </div>
-      {drdOpen && xmlQ.data && (
+      {drdOpen && xmlQ.isSuccess && xmlQ.data && (
         <div
           style={{
             position: 'fixed',

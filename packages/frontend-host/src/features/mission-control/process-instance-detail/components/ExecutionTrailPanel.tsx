@@ -2,6 +2,7 @@ import { StatusIcon, instanceState } from '../../../shared/components/viewer/Pro
 import React from 'react'
 import styles from '../styles/InstanceDetail.module.css'
 import { useQuery } from '@tanstack/react-query'
+import { LoadErrorState } from '../../shared/components/LoadErrorState'
 import { InlineNotification, Modal, Toggle } from '@carbon/react'
 import { ChevronDown, ChevronRight } from '@carbon/icons-react'
 import type { ExecutionTrailGroup, ExecutionTrailInstance } from './activityDetailUtils'
@@ -14,7 +15,7 @@ import { GuardedOverflowMenu, GuardedOverflowMenuItem } from '../../../../shared
 export interface ExecutionTrailPanelProps {
   instanceId: string
   engineId?: string
-  actQ: { isLoading: boolean; data?: any }
+  actQ: { isLoading: boolean; isError: boolean; error: unknown; refetch: () => void }
   sortedActs: any[]
   processName?: string
   selectedActivityId: string | null
@@ -623,14 +624,15 @@ export function ExecutionTrailPanel({
         </div>
       </div>
 
-      {actQ.isLoading ? <p>Loading...</p> : null}
-      {!actQ.isLoading && (sortedActs || []).length === 0 ? <InlineNotification lowContrast kind="info" title="No activity history." /> : null}
-
-      {(sortedActs || []).length > 0 ? (
+      {actQ.isLoading ? <p role="status">Loading activity history…</p> : actQ.isError ? (
+        <LoadErrorState layout="section" title="Could not load activity history" error={actQ.error} onRetry={() => void actQ.refetch()} />
+      ) : !sortedActs.length ? (
+        <InlineNotification lowContrast kind="info" title="No activity history." />
+      ) : (
         <div ref={trailRef} className={styles.trailRows} style={{ overflowY: 'auto', overflowX: 'hidden', flex: 1, minHeight: 0, paddingTop: 0 }}>
           {renderExecutionRows(execGroups)}
         </div>
-      ) : null}
+      )}
 
       <Modal
         open={!!detailsExecution}
