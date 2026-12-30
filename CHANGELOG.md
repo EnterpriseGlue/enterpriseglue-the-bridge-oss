@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.50.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.50.0...v0.50.1) (2026-12-30)
+
+### Changes
+
+- **mission-control:** Recover from process list and diagram load failures in Mission Control without losing filters.
+- **api:** Show the application release in Swagger and list endpoint changes for operators who maintain API gateways and web application firewalls.
+
+Full upgrade, compatibility and verification details: [v0.50.1 release notes](docs/releases/v0.50.1.md).
+
 ## [0.50.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.49.1...v0.50.0) (2026-12-30)
 
 ### Changes
