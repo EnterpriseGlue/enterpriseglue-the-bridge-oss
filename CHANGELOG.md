@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.50.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.49.1...v0.50.0) (2026-12-30)
+
+
+### Features
+
+* **mission-control:** page process instances and count filtered results independently ([300369d](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/300369da0506e6b5b84929094a0376f443b65798))
+* **mission-control:** page process instances and count filtered results independently ([b2b216a](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/b2b216ab52b2b3cd09e483eaae787c981e594a9f))
+
+
+### Bug Fixes
+
+* **security:** patch gRPC and minimatch in the installation graph ([6b1d435](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/6b1d435079abb5f8cc0185c8d81e6b6d6a4c540c))
+* **security:** patch plugin Cosign, gRPC and minimatch dependencies ([97da907](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/97da907ecd4e22da66baed54af4b1c2da901eef4))
+* **security:** update Cosign in plugin installer and manager images ([d733bbe](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/d733bbe11c92b32f75a3177a4d78749f34dea23e))
+
 ## [0.49.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.49.0...v0.49.1) (2026-12-29)
 
 ### Changes
