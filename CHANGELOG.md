@@ -6,18 +6,12 @@ This project follows [Semantic Versioning](https://semver.org/) and uses [Releas
 
 ## [0.50.0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.49.1...v0.50.0) (2026-12-30)
 
+### Changes
 
-### Features
+- **mission-control:** Mission Control now loads process instances in pages of up to 50 while calculating the filtered total separately.
+- **security:** Update the Cosign verifier bundled with Plugin Installer and Plugin Manager and patch gRPC and minimatch dependencies.
 
-* **mission-control:** page process instances and count filtered results independently ([300369d](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/300369da0506e6b5b84929094a0376f443b65798))
-* **mission-control:** page process instances and count filtered results independently ([b2b216a](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/b2b216ab52b2b3cd09e483eaae787c981e594a9f))
-
-
-### Bug Fixes
-
-* **security:** patch gRPC and minimatch in the installation graph ([6b1d435](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/6b1d435079abb5f8cc0185c8d81e6b6d6a4c540c))
-* **security:** patch plugin Cosign, gRPC and minimatch dependencies ([97da907](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/97da907ecd4e22da66baed54af4b1c2da901eef4))
-* **security:** update Cosign in plugin installer and manager images ([d733bbe](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/d733bbe11c92b32f75a3177a4d78749f34dea23e))
+Full upgrade, compatibility and verification details: [v0.50.0 release notes](docs/releases/v0.50.0.md).
 
 ## [0.49.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.49.0...v0.49.1) (2026-12-29)
 
