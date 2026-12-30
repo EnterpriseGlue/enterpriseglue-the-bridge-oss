@@ -1,0 +1,50 @@
+.pane,
+.overlay {
+  display: flex;
+  padding: var(--cds-spacing-05, 1rem);
+  box-sizing: border-box;
+}
+
+.pane {
+  min-block-size: 100%;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  overflow: auto;
+  background: var(--cds-background);
+}
+
+.content {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--cds-spacing-04, 0.75rem);
+  margin: auto;
+  max-inline-size: 30rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.icon {
+  color: var(--cds-support-error);
+}
+
+.title {
+  color: var(--cds-text-primary);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.375;
+}
+
+.message {
+  margin-block-start: var(--cds-spacing-02, 0.25rem);
+  color: var(--cds-text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.content button {
+  margin-block-start: var(--cds-spacing-05, 1rem);
+}
