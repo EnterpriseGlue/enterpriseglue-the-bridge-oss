@@ -400,7 +400,7 @@ test('runtime OS floors invalidate stale zlib and glibc layers and application N
 test('both acquisition toolchains require the patched certificate verification standard library in the emitted binaries', async () => {
   for (const relative of ['packages/plugin-installer/Dockerfile', 'packages/plugin-manager/Dockerfile']) {
     const source = await readFile(new URL(relative, root), 'utf8');
-    assert.match(source, /golang:1\.26\.12-alpine3\.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef/);
+    assert.match(source, /golang:1\.27\.5-alpine3\.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868/);
     assert.ok(source.includes('brotli-libs>=1.2.1-r0'), `${relative} must retain Alpine's Brotli security floor`);
     assert.match(source, /FROM alpine:3\.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a/);
     assert.ok(source.includes("'nodejs>=24.24.0-r0'"), `${relative} must invalidate cached vulnerable Node packages`);
@@ -408,21 +408,27 @@ test('both acquisition toolchains require the patched certificate verification s
     assert.ok(source.includes('&& sh /tmp/sqlite.sh'));
     assert.ok(source.includes("'sqlite-libs>=3.54.1-r1'"), `${relative} must install the patched SQLite runtime`);
     assert.ok(source.includes("process.versions.node.split('.')[0] !== '24'"), `${relative} must retain the supported Node major`);
-    assert.ok(source.includes('^/out/oras: go1\\.26\\.12$'));
-    assert.ok(source.includes('^/out/cosign: go1\\.26\\.12$'));
+    assert.ok(source.includes('^/out/oras: go1\\.27\\.5$'));
+    assert.ok(source.includes('^/out/cosign: go1\\.27\\.5$'));
   }
 });
 
-test('both Cosign builds require the patched JWK, YAML and compression modules', async () => {
+test('both Cosign builds enforce patched modules and exclude deprecated OpenPGP', async () => {
   for (const relative of ['packages/plugin-installer/Dockerfile', 'packages/plugin-manager/Dockerfile']) {
     const source = await readFile(new URL(relative, root), 'utf8');
-    assert.ok(source.includes('github.com/go-jose/go-jose/v4@v4.1.6'));
-    assert.ok(source.includes('github.com/go-jose/go-jose/v4[[:space:]]+v4\\.1\\.6([[:space:]]|$)'));
-    assert.ok(source.includes('github.com/go-openapi/swag/yamlutils@v0.27.1'));
-    assert.ok(source.includes('github.com/go-openapi/swag/yamlutils[[:space:]]+v0\\.27\\.1([[:space:]]|$)'));
-    assert.ok(source.includes('github.com/klauspost/compress@v1.20.2'));
-    assert.ok(source.includes('github.com/klauspost/compress[[:space:]]+v1\\.20\\.2([[:space:]]|$)'));
-    assert.ok(source.includes('v3.1.3-enterpriseglue.11'));
+    assert.ok(source.includes('github.com/go-chi/chi/v5@v5.5.0'));
+    assert.ok(source.includes('github.com/go-chi/chi/v5[[:space:]]+v5\\.5\\.0([[:space:]]|$)'));
+    assert.ok(source.includes('go.opentelemetry.io/otel/trace@v1.48.0'));
+    assert.ok(source.includes('go.opentelemetry.io/otel/trace[[:space:]]+v1\\.48\\.0([[:space:]]|$)'));
+    assert.ok(source.includes('go version -m /out/cosign > /tmp/cosign.modules'));
+    assert.ok(source.includes("! grep -F 'golang.org/x/crypto/openpgp' /tmp/cosign.modules"));
+    assert.ok(source.includes('github.com/go-jose/go-jose/v4@v4.1.9'));
+    assert.ok(source.includes('github.com/go-jose/go-jose/v4[[:space:]]+v4\\.1\\.9([[:space:]]|$)'));
+    assert.ok(source.includes('github.com/go-openapi/swag/yamlutils@v0.29.2'));
+    assert.ok(source.includes('github.com/go-openapi/swag/yamlutils[[:space:]]+v0\\.29\\.2([[:space:]]|$)'));
+    assert.ok(source.includes('github.com/klauspost/compress@v1.20.3'));
+    assert.ok(source.includes('github.com/klauspost/compress[[:space:]]+v1\\.20\\.3([[:space:]]|$)'));
+    assert.ok(source.includes('v3.1.7-enterpriseglue.1'));
     assert.ok(!source.includes('MaxRSAModulusBits'), 'the upstream RSA size bound must not be raised');
   }
 });

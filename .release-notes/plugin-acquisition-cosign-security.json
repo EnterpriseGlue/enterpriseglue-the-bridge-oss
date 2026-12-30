@@ -1,0 +1,66 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "plugin-acquisition-cosign-security",
+  "type": "security",
+  "scope": "security",
+  "breaking": false,
+  "audiences": [
+    "operators",
+    "security"
+  ],
+  "summary": "Update the Cosign verifier bundled with Plugin Installer and Plugin Manager.",
+  "userImpact": [
+    "The plugin images use the updated verifier with the existing signature policies."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": [
+      "Deploy the qualified plugin acquisition image digests."
+    ]
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "Cosign 3.1.7 uses chi 5.5.0 for CVE-2026-114437 and OpenTelemetry trace 1.48.0 for CVE-2026-128085. The build rejects binaries that link the deprecated OpenPGP module identified by GO-2026-5932."
+  ],
+  "documentation": [
+    "packages/plugin-installer/CONTAINER_THIRD_PARTY_NOTICES.md",
+    "packages/plugin-manager/CONTAINER_THIRD_PARTY_NOTICES.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "runtime-maintainers",
+    "pages": [],
+    "reason": "The release uses the usual upgrade and signature verification workflow."
+  },
+  "knownLimitations": [],
+  "rollback": [
+    "Apply the existing image compatibility and vulnerability policy when selecting a previous image."
+  ],
+  "validation": [
+    "Check the module versions embedded in both binaries, run the signed plugin acquisition tests and scan the installer and manager images on AMD64 and ARM64."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/plugin-installer",
+      "previousVersion": "0.2.21",
+      "newVersion": "0.2.22",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/plugin-manager",
+      "previousVersion": "0.1.21",
+      "newVersion": "0.1.22",
+      "impact": "patch"
+    }
+  ]
+}
