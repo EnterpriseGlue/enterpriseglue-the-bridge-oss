@@ -46,6 +46,12 @@ describe('process instance transport contract', () => {
     expect(definition).toMatchObject({ key: 'payments', adapterDiagnostic: { retained: true } });
   });
 
+  it('omits a null engine name and keeps an unnamed definition selectable by key', () => {
+    const row = { id: 'scale:1:id', key: 'scale', version: 1 };
+    expect(JSON.parse(JSON.stringify(ProcessDefinitionSchema.parse({ ...row, name: null })))).toEqual(row);
+    expect(ProcessDefinitionSchema.safeParse({ ...row, name: 7 }).success).toBe(false);
+  });
+
   it('accepts the null version tag returned by Camunda-compatible engines', () => {
     const definition = ProcessDefinitionSchema.parse({
       id: 'payments:3:abc', key: 'payments', name: 'Payments', version: 3, versionTag: null,

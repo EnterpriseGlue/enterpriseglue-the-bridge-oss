@@ -32,6 +32,8 @@ async function openOverview(page: Page, section: string, canReadDates = true) {
   await page.route('**/mission-control-api/**', route => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('-definitions')) return route.fulfill({ json: definitions });
+    if (path.endsWith('/query')) return route.fulfill({ json: { items: [], continuation: 'end' } });
+    if (path.endsWith('/query/count')) return route.fulfill({ json: { kind: 'exact', count: 0, countedAt: new Date().toISOString() } });
     if (path.endsWith('process-instances')) return route.fulfill({ json: { items: [], total: 0 } });
     if (path.endsWith('/xml')) return route.fulfill({ json: { bpmn20Xml: '', dmnXml: '' } });
     return route.fulfill({ json: [] });

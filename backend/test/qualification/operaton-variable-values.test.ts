@@ -266,6 +266,26 @@ describe('real Operaton process instance paging', () => {
         startedAfter: boundary, startedBefore: boundary }, null, undefined, async rows => rows);
       expect(bounded.total).toBe(atBoundary.length);
       expect(bounded.items.map(row => row.id)).toEqual(atBoundary.map(row => row.id));
+
+      // Move one of the newest active rows into the suspended-incident group.
+      // The combined status filter must still return it once in the same position.
+      const incidentId = expected.find(row => states.get(row.id) === 'ACTIVE')!.id;
+      const incident = await fetch(`${baseUrl}/execution/${incidentId}/create-incident`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ incidentType: 'pagingTest', message: 'Paging test' }),
+      });
+      expect(incident.status).toBe(200);
+      const suspended = await fetch(`${baseUrl}/process-instance/${incidentId}/suspended`, {
+        method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ suspended: true }),
+      });
+      expect(suspended.status).toBe(204);
+      const mixed = await pageProcessInstances(key, {
+        processDefinitionKey: key, statusMode: 'instance', active: 'true', withIncidents: 'true', completed: 'true',
+        firstResult: 0, maxResults: 50,
+      }, null, undefined, async rows => rows);
+      expect(mixed.total).toBe(expected.length);
+      expect(mixed.items.map(row => row.id)).toEqual(expected.slice(0, 50).map(row => row.id));
+      expect(mixed.items.filter(row => row.hasIncident)).toMatchObject([{ id: incidentId, state: 'SUSPENDED' }]);
     } finally {
       startConnection.value = null;
       const cleanup = await fetch(`${baseUrl}/deployment/${deploymentId}?cascade=true`, { method: 'DELETE' });

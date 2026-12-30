@@ -66,26 +66,28 @@ async function newestActivePrefix(engineId: string, query: ProcessInstanceCollec
   }
   const filters = { ...definition, active: true }
   const includesIncidents = query.withIncidents === 'true' || query.withIncidents === '1'
-  // A suspended instance may have an open incident. The active-only history
-  // prefix is valid only when it covers every requested live instance.
-  if (includesIncidents && query.statusMode === 'instance') {
-    const suspended = await camundaGet<{ count: number }>(engineId, '/process-instance/count', {
-      ...definition, suspended: true, withIncident: true,
-    })
-    if (suspended.count !== 0) return null
+  // Active already includes active incidents. Only suspended incidents add
+  // rows in instance mode. Both groups share the unfinished history order
+  // and listProcessInstancesDetailed verifies both against the same IDs.
+  async function runtimeCount(params: EngineQuery) {
+    const result = await camundaGet<{ count: number }>(engineId, '/process-instance/count', params)
+    if (!Number.isSafeInteger(result?.count) || result.count < 0) throw new Error('Invalid runtime count')
+    return result.count
   }
-  const [active, incident] = await Promise.all([
-    camundaGet<{ count: number }>(engineId, '/process-instance/count', filters),
-    includesIncidents ? { count: 0 } : camundaGet<{ count: number }>(engineId, '/process-instance/count', { ...filters, withIncident: true }),
+  const [active, excluded, suspendedIncidents] = await Promise.all([
+    runtimeCount(filters),
+    includesIncidents ? 0 : runtimeCount({ ...filters, withIncident: true }),
+    includesIncidents && query.statusMode === 'instance'
+      ? runtimeCount({ ...definition, suspended: true, withIncident: true }) : 0,
   ])
-  if (!Number.isSafeInteger(active?.count) || !Number.isSafeInteger(incident?.count) ||
-      incident.count < 0 || active.count < incident.count) throw new Error('Invalid runtime count')
-  const count = active.count - incident.count
+  const liveCount = active + suspendedIncidents
+  if (!Number.isSafeInteger(liveCount) || active < excluded) throw new Error('Invalid runtime count')
+  const count = liveCount - excluded
   if (!count) return { count, items: [] }
   if (count <= end) return null
 
   const items = new Map<string, ProcessInstance>()
-  const history = orderedHistoryWindow(engineId, { ...definition, unfinished: true }, 'desc', 0, active.count)
+  const history = orderedHistoryWindow(engineId, { ...definition, unfinished: true }, 'desc', 0, liveCount)
   for await (const liveHistory of history) {
     await listProcessInstancesDetailed(engineId, query, async batch => {
       for (const row of batch) {

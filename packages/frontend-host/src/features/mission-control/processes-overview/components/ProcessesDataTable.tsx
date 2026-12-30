@@ -64,6 +64,7 @@ interface ProcessesDataTableProps {
   hoveredRowId: string | null
   setHoveredRowId: (id: string | null) => void
   processNameMap?: Record<string, string>
+  sortBy?: 'startTime' | 'endTime'
   sortOrder?: 'asc' | 'desc'
   onSortChange?: () => void
   searchValue?: string
@@ -173,7 +174,7 @@ export function ProcessesDataTable({
   setHoveredRowId,
   processNameMap = {},
   searchValue,
-  sortOrder,
+  sortBy, sortOrder,
   onSortChange,
   engineId,
 }: ProcessesDataTableProps) {
@@ -227,7 +228,7 @@ export function ProcessesDataTable({
     },
     {
       accessorKey: "startTime",
-      header: () => onSortChange ? (
+      header: () => onSortChange && sortBy !== 'endTime' ? (
         <button type="button" className={styles.sort} onClick={onSortChange}
           aria-label={`Sort by start date, ${sortOrder === 'desc' ? 'oldest' : 'newest'} first`}>
           Start Date {sortOrder === 'desc' ? '↓' : '↑'}
@@ -238,7 +239,12 @@ export function ProcessesDataTable({
     },
     {
       accessorKey: "endTime",
-      header: "End Date",
+      header: () => onSortChange && sortBy === 'endTime' ? (
+        <button type="button" className={styles.sort} onClick={onSortChange}
+          aria-label={`Sort by end date, ${sortOrder === 'desc' ? 'oldest' : 'newest'} first`}>
+          End Date {sortOrder === 'desc' ? '↓' : '↑'}
+        </button>
+      ) : 'End Date',
       cell: ({ row }) => <InstanceDate value={row.original.endTime} />,
       size: 150,
     },

@@ -192,9 +192,12 @@ function createAdaptedSource(bundle) {
     if (bool(searchParams.get('completed'))) items = items.filter(item => item.state === 'COMPLETED')
     if (bool(searchParams.get('externallyTerminated'))) items = items.filter(item => item.state === 'EXTERNALLY_TERMINATED')
     if (bool(searchParams.get('internallyTerminated'))) items = items.filter(item => item.state === 'INTERNALLY_TERMINATED')
-    for (const [param, sign] of [['startedAfter', 1], ['startedBefore', -1]]) {
+    for (const [param, sign, field] of [
+      ['startedAfter', 1, 'startTime'], ['startedBefore', -1, 'startTime'],
+      ['finishedAfter', 1, 'endTime'], ['finishedBefore', -1, 'endTime'],
+    ]) {
       const bound = searchParams.get(param)
-      if (bound) items = items.filter(item => sign * (Date.parse(item.startTime) - Date.parse(bound)) >= 0)
+      if (bound) items = items.filter(item => sign * (Date.parse(item[field]) - Date.parse(bound)) >= 0)
     }
     if (bool(finished)) items = items.filter((item) => !!item.endTime)
     if (bool(unfinished)) items = items.filter((item) => !item.endTime)

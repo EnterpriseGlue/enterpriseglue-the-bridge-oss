@@ -1020,6 +1020,30 @@ export const ENGINE_AUTHZ_ACTIONS = [
         },
         {
           method: 'POST',
+          route: '/mission-control-api/process-instances/query',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['engineId is resolved from request body by action middleware'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/process-instances/query',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['engineId is resolved from request body by action middleware'],
+        },
+        {
+          method: 'POST',
+          route: '/mission-control-api/process-instances/query/count',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['engineId is resolved from request body by action middleware'],
+        },
+        {
+          method: 'POST',
+          route: '/t/{tenantSlug}/mission-control-api/process-instances/query/count',
+          resourceResolver: 'engine.byId',
+          additionalChecks: ['engineId is resolved from request body by action middleware'],
+        },
+        {
+          method: 'POST',
           route: '/mission-control-api/process-instances/preview-count',
           resourceResolver: 'engine.byId',
           additionalChecks: ['engineId is resolved from request body by action middleware'],

@@ -68,14 +68,14 @@ async function install(page: Page, baseURL: string, large = false) {
       expect(searchParams.get('statusMode')).toBe('instance')
       return send(counts)
     }
-    if (pathname.endsWith('/process-instances')) {
-      expect(searchParams.get('statusMode')).toBe('instance')
-      const id = searchParams.get('activityId')
-      if (!searchParams.has('active') && searchParams.has('withIncidents')) {
-        const items = rows.filter(row => row.hasIncident && (!id || id === (reviewParents.has(row.id) ? 'review' : 'archive')))
-        return send({ items, total: items.length })
-      }
-      return send({ items: rows, total: summary.active + 40 })
+    if (pathname.endsWith('/query') || pathname.endsWith('/query/count')) {
+      const { filters } = route.request().postDataJSON()
+      const id = filters.activityId
+      const filtered = !filters.active && filters.withIncidents
+      const items = filtered ? rows.filter(row => row.hasIncident && (!id || id === (reviewParents.has(row.id) ? 'review' : 'archive'))) : rows
+      const count = filtered ? items.length : summary.active + 40
+      return send(pathname.endsWith('/count') ? { kind: 'exact', count, countedAt: new Date().toISOString() }
+        : { items, continuation: 'end' })
     }
     const pid = pathname.match(/process-instances\/([^/]+)/)?.[1]
     if (!pid) return send([])
@@ -436,7 +436,7 @@ test('keeps overview criteria in memory and starts fresh on reload', async ({ pa
   await expect(page.locator('#sidebar-process-filter')).toContainText('Invoice Receipt')
   const search = page.waitForResponse(response => {
     const url = new URL(response.url())
-    return url.pathname.endsWith('/process-instances') && url.searchParams.get('search') === 'pr-35213'
+    return url.pathname.endsWith('/process-instances/query') && response.request().postDataJSON().filters.search === 'pr-35213'
   })
   await page.locator('#sidebar-search').fill('pr-35213')
   await expect(page.locator('#sidebar-search')).toHaveValue('pr-35213')

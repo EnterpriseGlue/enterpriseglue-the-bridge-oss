@@ -1,4 +1,5 @@
 import { bindBinaryReads, variableViewOptions } from '../../shared/api/variableView.js'
+import { InstanceBrowsePageSchema, InstanceCountResultSchema, type InstanceBrowseRequest, type InstanceCountRequest } from '@enterpriseglue/shared/schemas/mission-control/process.js'
 import { ProcessInstancePageSchema, type ProcessInstancePage } from '@enterpriseglue/shared/schemas/mission-control/process.js'
 import { apiClient } from '../../../../shared/api/client'
 import { fetchList } from '../../../../shared/api/fetchList';
@@ -39,11 +40,12 @@ export async function getActiveActivityCounts(definitionId: string, engineId?: s
 
 export async function fetchActivityCountsByState(
   definitionId: string,
-  { engineId, startedAfter, startedBefore, statusMode }: ActivityCountsByStateQueryParams = {},
+  { engineId, startedAfter, startedBefore, statusMode, bounded }: ActivityCountsByStateQueryParams = {},
 ): Promise<ActivityCountsByState> {
   const params = new URLSearchParams()
   if (engineId) params.set('engineId', engineId)
   if (statusMode) params.set('statusMode', statusMode)
+  if (bounded) params.set('bounded', bounded)
   if (startedAfter) params.set('startedAfter', startedAfter)
   if (startedBefore) params.set('startedBefore', startedBefore)
   const query = params.size ? `?${params}` : ''
@@ -105,6 +107,22 @@ export async function listProcessInstancePage(params: GetProcessInstancesParams 
   if (params.search) query.set('search', params.search)
   const response = await apiClient.get<unknown>(`/mission-control-api/process-instances?${query}`, undefined, { credentials: 'include' })
   return ProcessInstancePageSchema.parse(response)
+}
+
+export async function browseProcessInstances(body: InstanceBrowseRequest, signal?: AbortSignal) {
+  // Ignore a superseded subscription before opening the HTTP request.
+  await Promise.resolve()
+  signal?.throwIfAborted()
+  const result = await apiClient.post<unknown>('/mission-control-api/process-instances/query', body, { credentials: 'include', signal })
+  return InstanceBrowsePageSchema.parse(result)
+}
+
+export async function countProcessInstances(body: InstanceCountRequest, signal?: AbortSignal) {
+  // Ignore a superseded subscription before opening the HTTP request.
+  await Promise.resolve()
+  signal?.throwIfAborted()
+  const result = await apiClient.post<unknown>('/mission-control-api/process-instances/query/count', body, { credentials: 'include', signal })
+  return InstanceCountResultSchema.parse(result)
 }
 
 export async function fetchPreviewCount(body: PreviewCountRequest): Promise<PreviewCountResponse> {

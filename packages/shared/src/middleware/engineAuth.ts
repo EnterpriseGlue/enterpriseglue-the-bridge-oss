@@ -137,6 +137,8 @@ export function requireEngineReadOrWrite(options?: EngineAuthOptions) {
     const method = String(req.method || 'GET').toUpperCase();
     const path = String(req.path || '');
     const readLikeNonGet =
+      path === '/mission-control-api/process-instances/query' ||
+      path === '/mission-control-api/process-instances/query/count' ||
       path === '/mission-control-api/process-instances/preview-count' ||
       path === '/mission-control-api/migration/preview' ||
       path === '/mission-control-api/migration/generate' ||

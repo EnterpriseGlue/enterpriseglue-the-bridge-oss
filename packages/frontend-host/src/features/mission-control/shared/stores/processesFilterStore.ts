@@ -18,6 +18,7 @@ interface ProcessFilterState {
   flowNodes: FlowNodeItem[]
   selectedStates: Array<{ id: string; label: string }>
   searchValue: string
+  finish?: { dateFrom: string, dateTo: string, timeFrom: string, timeTo: string }
   dateFrom: string
   dateTo: string
   timeFrom: string
@@ -54,6 +55,7 @@ function initialFilters() {
     dateTo: '',
     timeFrom: '',
     timeTo: '',
+    finish: undefined,
     startWindow: undefined,
   }
 }

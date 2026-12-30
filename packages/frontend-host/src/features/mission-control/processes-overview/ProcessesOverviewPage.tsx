@@ -1,4 +1,5 @@
 import React from 'react'
+import { getBrowserSessionRevision } from '../../../utils/browserSession'
 import { ContextJobs } from '../jobs/ContextJobs'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { useTenantNavigate } from '../../../shared/hooks/useTenantNavigate'
@@ -7,7 +8,7 @@ import { Play, Migrate, Launch, Information } from '@carbon/icons-react'
 import actionStyles from '../shared/components/InstanceActions.module.css'
 import { CancelIcon, ResumeIcon, RetryIcon, SuspendIcon } from '../shared/components/RuntimeActionIcons'
 import {
-  BreadcrumbItem, Button, Pagination, InlineNotification, Modal, TextArea, TextInput,
+  BreadcrumbItem, Button, InlineNotification, Modal, TextArea, TextInput,
   DismissibleTag, SelectableTag, Toggletip, ToggletipButton, ToggletipContent,
 } from '@carbon/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -45,7 +46,7 @@ import { evaluateActionSnapshot, summarizeBulkActionUnavailableReasons, WhyUnava
 import type { UiAuthzDecision } from '@enterpriseglue/shared/authz/permission-actions.js'
 import { AuthContext } from '../../../contexts/AuthContext'
 import { getUiErrorMessage } from '../../../shared/api/apiErrorUtils'
-import { PROCESS_INSTANCE_PAGE_SIZE, type ProcessInstanceIncident } from '@enterpriseglue/shared/schemas/mission-control/process.js'
+import { type ProcessInstanceIncident } from '@enterpriseglue/shared/schemas/mission-control/process.js'
 import type { ProcessEditTarget } from '@enterpriseglue/shared/schemas/mission-control/edit-target.js'
 import { withEngineContext } from '../shared/engineContext'
 import { hasRuntimeDefinitionLink, useRuntimeDefinitionLink } from '../shared/useRuntimeDefinitionLink'
@@ -272,7 +273,7 @@ export default function ProcessesOverviewPage() {
     dateTo,
     timeFrom,
     timeTo,
-    startWindow,
+    startWindow, finish,
   } = useProcessesFilterStore()
 
   // Derived boolean flags from selectedStates
@@ -384,7 +385,9 @@ export default function ProcessesOverviewPage() {
     dateTo,
     timeFrom,
     timeTo,
-    startWindow,
+    startWindow, finish,
+    accessKey: JSON.stringify([authContext?.user?.id, authContext?.user?.session?.tenant.id,
+      permissionSnapshot?.authorizationVersion, getBrowserSessionRevision()]),
     varName,
     varType,
     varOp,
@@ -399,7 +402,13 @@ export default function ProcessesOverviewPage() {
     definitionLinkPending: definitionLinkPending || filterLinkPending,
   })
 
-  const { page, setPage, total } = processesData
+  const { page, setPage, total, countQ, offset, hasNext, continuation, coverage } = processesData
+  const shown = processesData.instQ.data?.length ?? 0
+  const measured = countQ?.data?.kind === 'observed'
+  const incomplete = coverage === 'liveOnly' || (total !== undefined &&
+    (total < offset + shown || (hasNext && total === 0) || (continuation === 'more' && total === offset + shown)))
+  const countKnown = total !== undefined && !incomplete && !processesData.instQ.isError
+  const countText = countKnown ? total.toLocaleString() : undefined
   const pageScope = JSON.stringify([processesData.filterKey, page])
   React.useEffect(() => {
     setSelectedMap({})
@@ -587,7 +596,9 @@ export default function ProcessesOverviewPage() {
     extractFlowNodes()
   }, [extractFlowNodes, viewerApi, flowNode])
 
-  const counts = countsByStateQ.isPlaceholderData || countsByStateQ.isError ? undefined : countsByStateQ.data
+  const finishFiltered = Boolean(finish?.dateFrom || finish?.dateTo)
+  const diagramLimited = countsByStateQ.data?.coverage === 'unavailable'
+  const counts = finishFiltered || diagramLimited || countsByStateQ.isPlaceholderData || countsByStateQ.isError ? undefined : countsByStateQ.data
   const badges = React.useMemo(() => {
     const visible: StatusCounts = {}
     if (counts) {
@@ -606,6 +617,10 @@ export default function ProcessesOverviewPage() {
     return () => useProcessStatusSummary.setState({ summary: undefined, incidents: undefined })
   }, [summary, badges.incidents])
   const selectBadge = (id: string, state: InstanceState) => {
+    if (finish && (finish.dateFrom || finish.dateTo) && state !== 'completed' && state !== 'canceled') {
+      showAlert('Clear Finished time to view live instances.', 'info')
+      return
+    }
     const clear = focusedState === state && flowNode === id
     useProcessesFilterStore.setState({ focusedState: clear ? null : state, flowNode: clear ? '' : id })
   }
@@ -1002,6 +1017,13 @@ export default function ProcessesOverviewPage() {
           )}
           {currentKey && (
             <>
+              {defIdForVersion && xmlQ.data && (finishFiltered || diagramLimited || countsByStateQ.isError) && (
+                <div role="status" style={{ position: 'absolute', top: 8, left: 12, padding: '4px 8px', background: 'var(--cds-layer)', fontSize: '0.875rem' }}>
+                  {finishFiltered ? 'Diagram counts use Start time. Clear Finished time to see them.'
+                    : diagramLimited ? 'Diagram counts unavailable. Narrow the Start time range.'
+                    : 'Could not load diagram counts.'}
+                </div>
+              )}
               {defIdQ.isLoading && (
                 <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-tertiary)', background: 'var(--color-bg-primary)', zIndex: 10 }}>
                   Loading diagram...
@@ -1063,10 +1085,21 @@ export default function ProcessesOverviewPage() {
           }}>
             <div style={{ fontSize: 'var(--cds-body-compact-01-font-size, 0.875rem)', fontWeight: 600, whiteSpace: 'nowrap' }}>
               {hasSelection
-                ? `${selectedCount} of ${total ?? 0} Process Instances selected`
-                : `${(total ?? 0).toLocaleString()} Process Instances`
-              }
+                ? countText && !measured ? `${selectedCount} of ${countText} Process Instances selected` : `${selectedCount} selected`
+                : countText && !measured ? `${countText} Process ${total === 1 ? 'Instance' : 'Instances'}` : 'Process Instances'}
             </div>
+            {!hasSelection && !instQ.isError && countQ && (
+              <span role="status" style={{ fontWeight: 400, fontVariantNumeric: 'tabular-nums' }}>
+                {shown > 0 && (countText && !measured
+                  ? `${offset + 1}–${offset + shown} of ${countText}`
+                  : `${shown} shown · `)}
+                {coverage === 'liveOnly' ? 'Live only · History unavailable' : countQ.isFetching ? 'Counting…'
+                  : !countKnown && countQ.data?.kind === 'unavailable' && ['filter', 'inconsistent', 'budget'].includes(countQ.data.reason)
+                    ? 'Total unavailable · Narrow the filter'
+                  : !countKnown ? <>Total unavailable <Button kind="ghost" size="sm" onClick={() => void countQ.refetch()}>Retry count</Button></>
+                  : measured && countQ.data ? `Last measured ${countText} at ${new Date(countQ.data.countedAt).toLocaleTimeString()}` : null}
+              </span>
+            )}
             {!hasSelection && showIncidentSummary && (
               <div className="eg-status-filter">
                 <SelectableTag
@@ -1251,8 +1284,13 @@ export default function ProcessesOverviewPage() {
 
           {/* Data Table (scrollable) */}
           <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-            {instQ.isError ? <InlineNotification kind="error" title="Could not load process instances" subtitle={getUiErrorMessage(instQ.error, 'Try again.')} hideCloseButton />
-              : instQ.isLoading ? <div role="status">Loading process instances…</div> : <ProcessesDataTable
+            {instQ.isError ? <InlineNotification kind="error" title="Could not load process instances" subtitle={getUiErrorMessage(instQ.error, 'Try again.')} hideCloseButton>
+                <Button size="sm" kind="ghost" onClick={() => page > 1 ? setPage(1) : void instQ.refetch()}>Refresh list</Button>
+              </InlineNotification>
+              : instQ.isLoading ? <div role="status">Loading process instances…</div> : !shown && hasNext
+              ? <div role="status" style={{ padding: 16 }}>No matches in this range. Continue searching to check more records.</div>
+              : <ProcessesDataTable
+              sortBy={processesData.sortBy}
               data={instQ.data || []}
               onTerminate={(id) => {
                 if (selectedEngineId) terminateModal.openModal({
@@ -1288,9 +1326,13 @@ export default function ProcessesOverviewPage() {
               engineId={selectedEngineId}
             />}
           </div>
-          {total !== undefined && total > PROCESS_INSTANCE_PAGE_SIZE && (
-            <Pagination size="sm" page={page} pageSize={PROCESS_INSTANCE_PAGE_SIZE} pageSizes={[PROCESS_INSTANCE_PAGE_SIZE]}
-              totalItems={total} onChange={({ page: next }) => setPage(next)} />
+          {(page > 1 || hasNext) && (
+            <nav aria-label="Process instance pages" style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', borderTop: '1px solid var(--cds-border-subtle-01)' }}>
+              <Button size="sm" kind="ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous page</Button>
+              {hasNext && <Button size="sm" kind="ghost" onClick={() => setPage(page + 1)}>
+                {continuation === 'unknown' ? 'Continue searching' : 'Next page'}
+              </Button>}
+            </nav>
           )}
         </div>
         </Pane>

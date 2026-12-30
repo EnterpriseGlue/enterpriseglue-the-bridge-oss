@@ -956,9 +956,44 @@ async function qualifyServiceBehavior(dataSource) {
   assert.equal(resource.tenantId, 'tenant-default');
   assert.equal(resource.tenantResolutionStatus, 'resolved');
 
+  // Optional development lane. Exercise the real persisted engine lookup
+  // on every adapter without requiring an engine in the base migration gate.
+  const scaleUrls = process.env.EG_HISTORY_SCALE_HOST_URLS?.split(',') ?? [];
+  if (scaleUrls.length) {
+    const { browseInstances, countInstances } = await import(
+      '../../../packages/backend-host/dist/modules/mission-control/shared/instance-browse.js'
+    );
+    for (const baseUrl of scaleUrls) {
+      assert.match(baseUrl, /^http:\/\/127\.0\.0\.1:\d+\/engine-rest$/);
+      await dataSource.getRepository(Engine).update({ id: ids.serviceEngine }, { baseUrl });
+      const ctx = {
+        userId: 'scale-reader', tenantId: resource.tenantId, keys: ['ScaleOrders'],
+        scopes: [{ resourceKey: 'ScaleOrders', runtimeTenantId: '' }], redact: async rows => rows,
+      };
+      const query = { engineId: ids.serviceEngine, filters: { completed: true, canceled: true } };
+      const page = await browseInstances(ctx, query);
+      assert.equal(page.items.length, 50);
+      assert.equal(page.items[0].businessKey, 'scale-real');
+      assert.ok(page.nextCursor);
+      const top = Date.parse(page.items[0].startTime);
+      const filtered = { ...query, filters: {
+        ...query.filters, startedBefore: new Date(top - 30_000).toISOString(),
+        startedAfter: new Date(top - 390_000).toISOString(),
+      } };
+      const total = await countInstances(ctx, filtered);
+      assert.equal(total.kind, 'exact');
+      assert.equal(total.count, 52);
+      const other = { ...ctx, scopes: [{ resourceKey: 'ScaleOrders', runtimeTenantId: 'unrelated' }] };
+      assert.equal((await browseInstances(other, filtered)).items.length, 0);
+      assert.equal((await countInstances(other, filtered)).count, 0);
+      await assert.rejects(browseInstances(other, { ...query, cursor: page.nextCursor }), { code: 'cursor_stale' });
+    }
+  }
+
   observation.stages.service_behavior = {
     status: 'passed',
     assertions: [
+      ...(scaleUrls.length ? [`bounded history, exact range count and grant changes on ${scaleUrls.length} reference engines`] : []),
       'conditional release activation verifies active tenant placement on first use and idempotent replay',
       'shared mapping create is atomic',
       'runtime inventory resolves to the mapped tenant',

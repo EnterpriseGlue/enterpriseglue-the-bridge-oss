@@ -10,10 +10,14 @@ describe('runtime instance lookup source-to-OpenAPI parity', () => {
     filePath: `packages/backend-host/src/modules/mission-control/${path}`,
     content: readFileSync(new URL(`../../../../../packages/backend-host/src/modules/mission-control/${path}`, import.meta.url), 'utf8'),
   }));
-  const reads = sources.flatMap(source => scanBackendAuthzRoutes([source]).routes)
+  const routes = scanBackendAuthzRoutes(sources).routes;
+  const reads = routes
     .filter(route => route.method === 'GET' && (route.route === '/mission-control-api/process-instances' || route.route.startsWith('/mission-control-api/process-instances/:id')));
+  const queryPath = '/mission-control-api/process-instances/query';
+  const queries = routes.filter(({ route }) => route === queryPath || route.startsWith(queryPath + '/'));
   const mounts = readFileSync(new URL('../../../../../packages/backend-host/src/routes/index.ts', import.meta.url), 'utf8');
   const caller = readFileSync(new URL('../../../../../packages/frontend-host/src/features/mission-control/process-instance-detail/api/processInstances.ts', import.meta.url), 'utf8');
+  const overview = readFileSync(new URL('../../../../../packages/frontend-host/src/features/mission-control/processes-overview/api/processDefinitions.ts', import.meta.url), 'utf8');
 
   it('discovers both guarded implementations and their production mounts', () => {
     expect(reads).toHaveLength(13); // Compatibility/modular list reads and eleven detail reads.
@@ -26,6 +30,17 @@ describe('runtime instance lookup source-to-OpenAPI parity', () => {
     expect(mounts).toContain('router.use(processInstancesRoute)');
     expect(mounts).toMatch(/app\.use\('\/t\/:tenantSlug', createTenantScopedRouter\(/);
     expect(mounts).toMatch(/app\.use\(createTenantScopedRouter\(/);
+  });
+
+  it('discovers both authenticated page and count requests used by the overview', () => {
+    expect(queries.map(route => route.normalizedRoute).sort()).toEqual([queryPath, queryPath + '/count']);
+    const posts = Array.from(overview.matchAll(/apiClient\.post(?:<[^>]+>)?\(\s*['"]([^'"]+)['"]/g), match => match[1]);
+    for (const route of queries) {
+      expect(route).toMatchObject({
+        method: 'POST', authenticated: true, registeredActionIds: ['engine.runtime.process-instances.read'],
+      });
+      expect(posts).toContain(route.normalizedRoute);
+    }
   });
 
   it('omits retired saved filters from engine routes, tenant aliases and the action registry', () => {
@@ -56,6 +71,66 @@ describe('runtime instance lookup source-to-OpenAPI parity', () => {
   });
 
   for (const prefix of ['', '/t/{tenantSlug}']) {
+    it(`documents the discovered ${prefix || 'compatibility'} page and count contracts`, async () => {
+      // Load schemas after the OpenAPI fixture has extended Zod.
+      const {
+        InstanceBrowseRequestSchema, InstanceCountRequestSchema, InstanceFiltersSchema, PROCESS_INSTANCE_PAGE_SIZE,
+      } = await import('@enterpriseglue/shared/schemas/mission-control/process.js');
+      const { paths } = generateOpenApi();
+      expect(queries).toHaveLength(2);
+      for (const { normalizedRoute, registeredActionIds } of queries) {
+        const path = prefix + normalizedRoute;
+        const operation = paths[path]?.post;
+        expect(operation, path).toBeDefined();
+        expect(operation['x-enterpriseglue-authz'].actionId).toBe(registeredActionIds[0]);
+        expect(operation.security).toEqual([{ BearerAuth: [] }, { AccessTokenCookie: [] }]);
+        expect(operation.parameters ?? []).toEqual(prefix
+          ? [expect.objectContaining({ name: 'tenantSlug', in: 'path', required: true })] : []);
+        for (const status of [400, 401, 403, 409, 422, 502, 504]) {
+          expect(operation.responses[status], `${path} ${status}`).toBeDefined();
+        }
+
+        const isPage = normalizedRoute === queryPath;
+        const request = isPage ? InstanceBrowseRequestSchema : InstanceCountRequestSchema;
+        expect(operation.requestBody.required).toBe(true);
+        const body = operation.requestBody.content['application/json'].schema;
+        expect(body.required).toEqual(['engineId', 'filters']);
+        expect(body.additionalProperties).toBe(false);
+        expect(body.properties.engineId).toMatchObject({ type: 'string', minLength: 1 });
+        expect(Object.keys(body.properties).sort()).toEqual(Object.keys(request.shape).sort());
+        const filters = body.properties.filters;
+        expect(filters.additionalProperties).toBe(false);
+        expect(Object.keys(filters.properties).sort()).toEqual(Object.keys(InstanceFiltersSchema.shape).sort());
+        for (const bound of ['startedAfter', 'startedBefore', 'finishedAfter', 'finishedBefore']) {
+          expect(filters.properties[bound]).toMatchObject({ type: 'string', format: 'date-time' });
+        }
+
+        const response = operation.responses[200].content['application/json'].schema;
+        if (isPage) {
+          expect(body.properties.limit).toMatchObject({ type: 'integer', minimum: 1, maximum: PROCESS_INSTANCE_PAGE_SIZE });
+          expect(body.properties.sortBy.enum).toEqual(['startTime', 'endTime']);
+          expect(body.properties.cursor.type).toBe('string');
+          expect(response.required).toEqual(['items', 'continuation']);
+          expect(response.properties).toMatchObject({
+            items: { type: 'array', maxItems: PROCESS_INSTANCE_PAGE_SIZE, items: { properties: { id: { type: 'string' } } } },
+            continuation: { enum: ['more', 'unknown', 'end'] },
+            nextCursor: { type: 'string' },
+            coverage: { enum: ['liveOnly'] },
+          });
+        } else {
+          expect(response.anyOf).toMatchObject([
+            { required: ['kind', 'count', 'countedAt'], properties: {
+              kind: { enum: ['exact', 'observed'] }, count: { type: 'integer', minimum: 0 }, countedAt: { format: 'date-time' },
+            } },
+            { required: ['kind', 'reason', 'countedAt'], properties: {
+              kind: { enum: ['unavailable'] }, reason: { enum: ['timeout', 'filter', 'inconsistent', 'budget', 'engine'] },
+              countedAt: { format: 'date-time' },
+            } },
+          ]);
+        }
+      }
+    });
+
     it(`keeps each discovered ${prefix || 'compatibility'} read registered with authorization and a success contract`, () => {
       const document = generateOpenApi();
       for (const { normalizedRoute } of reads) {
@@ -116,9 +191,11 @@ describe('activity badge count API', () => {
         expect(endpoint.parameters).toContainEqual(expect.objectContaining({ name: 'statusMode', in: 'query', required: false }));
       }
       expect(operation.responses['200'].content['application/json'].schema.properties.summary).toBeDefined();
+      expect(operation.responses['200'].content['application/json'].schema.properties.coverage.enum).toEqual(['unavailable']);
       expect(operation?.['x-enterpriseglue-authz'].actionId).toBe('engine.runtime.process-definitions.read');
       expect(operation.parameters).toEqual(expect.arrayContaining([
         expect.objectContaining({ name: 'engineId', in: 'query', required: true }),
+        expect.objectContaining({ name: 'bounded', in: 'query', required: false, schema: expect.objectContaining({ enum: ['true'] }) }),
         expect.objectContaining({ name: 'startedAfter', in: 'query', required: false, schema: expect.objectContaining({ format: 'date-time' }) }),
         expect.objectContaining({ name: 'startedBefore', in: 'query', required: false, schema: expect.objectContaining({ format: 'date-time' }) }),
       ]));
