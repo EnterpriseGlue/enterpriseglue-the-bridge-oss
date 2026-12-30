@@ -106,7 +106,7 @@ test('patched qs handles hostile comma-format array values without throwing', ()
 test('approved mail/Git upgrades and compatible runtime dependencies cannot regress below reviewed security floors', async () => {
   const lockText = await readFile(new URL('pnpm-lock.yaml', root), 'utf8')
   const floors = {
-    '@grpc/grpc-js': [1, 14, 5],
+    '@grpc/grpc-js': [1, 14, 6],
     '@azure/msal-node': [7, 1, 0],
     'body-parser': [2, 4, 0],
     dompurify: [3, 5, 0],
@@ -120,7 +120,7 @@ test('approved mail/Git upgrades and compatible runtime dependencies cannot regr
     '@simple-git/argv-parser': [2, 0, 1],
     glob: [14, 0, 2],
     'ip-address': [10, 7, 4],
-    minimatch: [11, 0, 1],
+    minimatch: [11, 0, 25],
     nodemailer: [10, 1, 4],
     'proxy-addr': [2, 0, 8],
     'simple-git': [4, 0, 2],

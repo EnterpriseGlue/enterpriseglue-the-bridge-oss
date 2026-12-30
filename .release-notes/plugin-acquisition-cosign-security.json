@@ -9,14 +9,14 @@
     "operators",
     "security"
   ],
-  "summary": "Update the Cosign verifier bundled with Plugin Installer and Plugin Manager.",
+  "summary": "Update the Cosign verifier bundled with Plugin Installer and Plugin Manager and patch gRPC and minimatch dependencies.",
   "userImpact": [
     "The plugin images use the updated verifier with the existing signature policies."
   ],
   "upgrade": {
     "required": false,
     "instructions": [
-      "Deploy the qualified plugin acquisition image digests."
+      "Deploy the qualified backend, bootstrap and plugin acquisition images through the normal upgrade process."
     ]
   },
   "configuration": [],
@@ -30,7 +30,8 @@
     "notes": []
   },
   "security": [
-    "Cosign 3.1.7 uses chi 5.5.0 for CVE-2026-114437 and OpenTelemetry trace 1.48.0 for CVE-2026-128085. The build rejects binaries that link the deprecated OpenPGP module identified by GO-2026-5932."
+    "Cosign 3.1.7 uses chi 5.5.0 for CVE-2026-114437 and OpenTelemetry trace 1.48.0 for CVE-2026-128085. The build rejects binaries that link the deprecated OpenPGP module identified by GO-2026-5932.",
+    "The workspace locks @grpc/grpc-js to 1.14.7 for CVE-2026-101915 and minimatch to 11.0.25 for CVE-2026-162207. The dependency checks enforce the patched versions."
   ],
   "documentation": [
     "packages/plugin-installer/CONTAINER_THIRD_PARTY_NOTICES.md",
@@ -47,7 +48,8 @@
     "Apply the existing image compatibility and vulnerability policy when selecting a previous image."
   ],
   "validation": [
-    "Check the module versions embedded in both binaries, run the signed plugin acquisition tests and scan the installer and manager images on AMD64 and ARM64."
+    "Check the module versions embedded in both binaries, run the signed plugin acquisition tests and scan the installer and manager images on AMD64 and ARM64.",
+    "Check the resolved dependency tree, TypeORM file discovery and database adapter tests. Scan the rebuilt backend and managed bootstrap images."
   ],
   "packages": [
     {
