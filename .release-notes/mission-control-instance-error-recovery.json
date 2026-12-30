@@ -1,0 +1,60 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "mission-control-instance-error-recovery",
+  "type": "fix",
+  "scope": "mission-control",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "operators",
+    "developers"
+  ],
+  "summary": "Recover from process list and diagram load failures in Mission Control without losing filters.",
+  "userImpact": [
+    "Refresh an outdated page of process instances from the first page without losing filters. Retry temporary failures in place.",
+    "The Processes view explains access and filter problems without displaying raw server responses."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [],
+  "documentation": [
+    "docs/development/mission-control-engine-selection.md"
+  ],
+  "customerDocumentation": {
+    "owner": "Mission Control",
+    "impact": "none",
+    "pages": [],
+    "reason": "Recovery stays within the existing Processes view and uses the existing filters and permissions. No setup or documented procedure changes."
+  },
+  "knownLimitations": [
+    "Persistent engine or network failures can still prevent a refresh."
+  ],
+  "rollback": [
+    "Restore the previous frontend. No data changes are required."
+  ],
+  "validation": [
+    "Verified retries, stale page refresh and filter retention with simulated gateway errors and timeouts in Chromium, Firefox and WebKit.",
+    "Component tests verified access guidance, filter limits, diagram and definition retries, and suppression of raw server responses."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.34.0",
+      "newVersion": "0.34.1",
+      "impact": "patch"
+    }
+  ]
+}

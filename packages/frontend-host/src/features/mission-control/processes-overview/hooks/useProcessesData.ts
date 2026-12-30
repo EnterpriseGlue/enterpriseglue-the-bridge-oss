@@ -268,13 +268,16 @@ export function useProcessesData({
     xmlQ,
     countsByStateQ,
     previewCountQ,
+    // A transient failure can retry the same cursor. A full refresh restarts
+    // the list and invalidates the independent counts after a stale cursor.
+    retryPage: pageQ.refetch,
     instQ: { ...pageQ, refetch: async () => {
       if (showDiagramCounts && defIdForVersion && selectedEngineId && processDefinitionsEnabled && !definitionLinkPending) void countsByStateQ.refetch()
       void countQ.refetch()
       if (page === 1) return pageQ.refetch()
       setPage(1)
       return queryClient.fetchQuery(pageOptions()).then(() => ({ isError: false }), () => ({ isError: true }))
-    }, data: pageQ.data?.items, isLoading: pageQ.isLoading || pageQ.isPlaceholderData },
+    }, data: pageQ.isError || (selectedVersion && !defIdForVersion) ? undefined : pageQ.data?.items, isLoading: pageQ.isLoading || pageQ.isPlaceholderData },
     total, countQ, offset, sortBy, hasNext: !!next, continuation: pageQ.data?.continuation, coverage: pageQ.data?.coverage,
     page, setPage, filterKey,
     defIdQ,

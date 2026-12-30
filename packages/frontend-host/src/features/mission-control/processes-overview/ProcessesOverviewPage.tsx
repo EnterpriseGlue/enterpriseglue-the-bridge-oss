@@ -8,7 +8,7 @@ import { Play, Migrate, Launch, Information } from '@carbon/icons-react'
 import actionStyles from '../shared/components/InstanceActions.module.css'
 import { CancelIcon, ResumeIcon, RetryIcon, SuspendIcon } from '../shared/components/RuntimeActionIcons'
 import {
-  BreadcrumbItem, Button, InlineNotification, Modal, TextArea, TextInput,
+  ActionableNotification, BreadcrumbItem, Button, InlineNotification, Modal, TextArea, TextInput,
   DismissibleTag, SelectableTag, Toggletip, ToggletipButton, ToggletipContent,
 } from '@carbon/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -22,6 +22,7 @@ import { processStatuses, statusAppearance } from '../../shared/components/viewe
 import type { InstanceState } from '../../shared/components/viewer/viewerConstants'
 import { hasBpmnDiagramLayout } from '../../shared/components/viewer/viewerUtils'
 import { ProcessesDataTable } from './components/ProcessesDataTable'
+import { ProcessLoadError } from './components/ProcessLoadError'
 import { useAlert } from '../../../shared/hooks/useAlert'
 import AlertModal from '../../../shared/components/AlertModal'
 import { useModal } from '../../../shared/hooks/useModal'
@@ -45,7 +46,6 @@ import { LoadingState } from '../../shared/components/LoadingState'
 import { evaluateActionSnapshot, summarizeBulkActionUnavailableReasons, WhyUnavailableLink } from '../../../shared/auth/guards'
 import type { UiAuthzDecision } from '@enterpriseglue/shared/authz/permission-actions.js'
 import { AuthContext } from '../../../contexts/AuthContext'
-import { getUiErrorMessage } from '../../../shared/api/apiErrorUtils'
 import { type ProcessInstanceIncident } from '@enterpriseglue/shared/schemas/mission-control/process.js'
 import type { ProcessEditTarget } from '@enterpriseglue/shared/schemas/mission-control/edit-target.js'
 import { withEngineContext } from '../shared/engineContext'
@@ -407,7 +407,9 @@ export default function ProcessesOverviewPage() {
   const measured = countQ?.data?.kind === 'observed'
   const incomplete = coverage === 'liveOnly' || (total !== undefined &&
     (total < offset + shown || (hasNext && total === 0) || (continuation === 'more' && total === offset + shown)))
-  const countKnown = total !== undefined && !incomplete && !processesData.instQ.isError
+  const missingDefinition = !!selectedVersion && !processesData.defIdForVersion
+  const listUnavailable = missingDefinition || processesData.instQ.isError || processesData.instQ.isLoading
+  const countKnown = total !== undefined && !incomplete && !listUnavailable
   const countText = countKnown ? total.toLocaleString() : undefined
   const pageScope = JSON.stringify([processesData.filterKey, page])
   React.useEffect(() => {
@@ -881,13 +883,16 @@ export default function ProcessesOverviewPage() {
   // Show skeleton while initial data is loading (after all hooks have been called)
   const isInitialLoading = defsQ.isLoading || (!!currentKey && defIdQ.isLoading)
 
-  // Check for engine access errors (403/503)
+  // A temporary 503 for a selected engine does not mean no engine is configured.
   const engineAccessError = isEngineAccessError(defsQ.error)
-  if (engineAccessError || (defsQ.error as { status?: number } | null)?.status === 404) {
+  if (engineAccessError?.status === 403 || (engineAccessError?.status === 503 && !selectedEngineId)
+    || (defsQ.error as { status?: number } | null)?.status === 404) {
     return <EngineAccessError status={engineAccessError?.status ?? 404} />
   }
 
   if (definitionLink.active) return <RuntimeDefinitionLinkNotice error={definitionLink.error} onClear={definitionLink.clear} />
+
+  const diagramFailure = defIdQ.error ? defIdQ : xmlQ.error ? xmlQ : null
 
   return (
     <PageLoader isLoading={isInitialLoading} skeletonType="processes">
@@ -964,12 +969,17 @@ export default function ProcessesOverviewPage() {
         )}
       </BreadcrumbBar>
       <BridgeAccessNotice title="Starbase edit unavailable" decision={starbaseBridge.decision} error={starbaseBridge.error} />
-      {defsQ.error && !engineAccessError && (
-        <InlineNotification
+      {defsQ.error && (
+        <ActionableNotification
+          inline
+          lowContrast
+          role="alert"
           kind="error"
           title="Process definitions could not be loaded"
-          subtitle="Try again to load processes."
+          actionButtonLabel="Retry definitions"
+          onActionButtonClick={() => void defsQ.refetch()}
           hideCloseButton
+          closeOnEscape={false}
           style={{ margin: 'var(--spacing-3) var(--spacing-5) 0' }}
         />
       )}
@@ -993,7 +1003,11 @@ export default function ProcessesOverviewPage() {
             bottom: 0,
           }}
         >
-        <Pane size={splitSize} minSize={200} style={{ overflow: 'hidden', isolation: 'isolate' }}>
+        {/* Reserve room for recovery at high zoom without changing the saved split. */}
+        <Pane size={splitSize} minSize={200} style={{
+          overflow: 'hidden', isolation: 'isolate',
+          maxHeight: instQ.isError ? 'max(0px, calc(100% - 12.5rem - 5px))' : undefined,
+        }}>
         <div style={{ background: 'var(--color-bg-primary)', border: '1px solid var(--color-border-primary)', position: 'relative', overflow: 'hidden', height: '100%', width: '100%' }}>
           {!currentKey && (
             <div style={{ color: 'var(--color-text-tertiary)', position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 'var(--z-base)' }}>To view a diagram, select a process in the Filters panel.</div>
@@ -1001,7 +1015,7 @@ export default function ProcessesOverviewPage() {
           {currentKey && selectedVersion === null && (
             <div style={{ color: 'var(--color-text-tertiary)', position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 'var(--z-base)' }}>To see a Diagram, select a single Version</div>
           )}
-          {currentKey && selectedVersion !== null && xmlQ.data && hasBpmnDiagramLayout(xmlQ.data as string) && (
+          {currentKey && !diagramFailure && selectedVersion !== null && xmlQ.data && hasBpmnDiagramLayout(xmlQ.data as string) && (
             <React.Suspense fallback={<LoadingState message="Loading diagram..." />}>
               <DiagramStatus api={viewerApi} revision={revision} counts={badges} direct={summary?.direct} propagated={summary?.propagated} onSelect={selectBadge} />
               <Viewer
@@ -1015,7 +1029,14 @@ export default function ProcessesOverviewPage() {
               />
             </React.Suspense>
           )}
-          {currentKey && (
+          {currentKey && diagramFailure && (
+            <ProcessLoadError
+              source={defIdQ.error ? 'definition' : 'diagram'}
+              error={diagramFailure.error}
+              onRetry={() => void diagramFailure.refetch()}
+            />
+          )}
+          {currentKey && !diagramFailure && (
             <>
               {defIdForVersion && xmlQ.data && (finishFiltered || diagramLimited || countsByStateQ.isError) && (
                 <div role="status" style={{ position: 'absolute', top: 8, left: 12, padding: '4px 8px', background: 'var(--cds-layer)', fontSize: '0.875rem' }}>
@@ -1029,21 +1050,9 @@ export default function ProcessesOverviewPage() {
                   Loading diagram...
                 </div>
               )}
-              {defIdQ.error && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--color-error)', background: 'var(--color-bg-primary)', zIndex: 10 }}>
-                  <div>Error resolving definition</div>
-                  <div style={{ fontSize: 'var(--text-12)', marginTop: 'var(--spacing-1)' }}>{String(defIdQ.error)}</div>
-                </div>
-              )}
               {xmlQ.isLoading && !defIdQ.isLoading && (
                 <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-tertiary)', background: 'var(--color-bg-primary)', zIndex: 10 }}>
                   Loading BPMN XML...
-                </div>
-              )}
-              {xmlQ.error && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--color-error)', background: 'var(--color-bg-primary)', zIndex: 10 }}>
-                  <div>Error loading XML</div>
-                  <div style={{ fontSize: 'var(--text-12)', marginTop: 'var(--spacing-1)' }}>{String(xmlQ.error)}</div>
                 </div>
               )}
               {defIdForVersion && xmlQ.status === 'success' && !xmlQ.data ? (
@@ -1063,7 +1072,7 @@ export default function ProcessesOverviewPage() {
         </Pane>
 
         {/* DataTable area */}
-        <Pane minSize={200} style={{ overflow: 'auto' }}>
+        <Pane minSize={200} style={{ overflow: 'auto', ...(instQ.isError && { flex: '1 1 0', minHeight: 0 }) }}>
         <div style={{ padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--cds-layer-01)' }}>
           {/* Action bar - Carbon DataTable toolbar style */}
           <div style={{
@@ -1088,7 +1097,7 @@ export default function ProcessesOverviewPage() {
                 ? countText && !measured ? `${selectedCount} of ${countText} Process Instances selected` : `${selectedCount} selected`
                 : countText && !measured ? `${countText} Process ${total === 1 ? 'Instance' : 'Instances'}` : 'Process Instances'}
             </div>
-            {!hasSelection && !instQ.isError && countQ && (
+            {!hasSelection && !listUnavailable && countQ && (
               <span role="status" style={{ fontWeight: 400, fontVariantNumeric: 'tabular-nums' }}>
                 {shown > 0 && (countText && !measured
                   ? `${offset + 1}–${offset + shown} of ${countText}`
@@ -1284,9 +1293,17 @@ export default function ProcessesOverviewPage() {
 
           {/* Data Table (scrollable) */}
           <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-            {instQ.isError ? <InlineNotification kind="error" title="Could not load process instances" subtitle={getUiErrorMessage(instQ.error, 'Try again.')} hideCloseButton>
-                <Button size="sm" kind="ghost" onClick={() => page > 1 ? setPage(1) : void instQ.refetch()}>Refresh list</Button>
-              </InlineNotification>
+            {missingDefinition ? (
+              <div role="status" style={{ padding: 16 }}>Process instances require a valid process version. Check the selection in Filters.</div>
+            ) : instQ.isError ? (
+              <ProcessLoadError
+                source="instances"
+                error={instQ.error}
+                page={page}
+                onRetry={() => void processesData.retryPage()}
+                onRefresh={() => void instQ.refetch()}
+              />
+            )
               : instQ.isLoading ? <div role="status">Loading process instances…</div> : !shown && hasNext
               ? <div role="status" style={{ padding: 16 }}>No matches in this range. Continue searching to check more records.</div>
               : <ProcessesDataTable
@@ -1326,7 +1343,7 @@ export default function ProcessesOverviewPage() {
               engineId={selectedEngineId}
             />}
           </div>
-          {(page > 1 || hasNext) && (
+          {!listUnavailable && (page > 1 || hasNext) && (
             <nav aria-label="Process instance pages" style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', borderTop: '1px solid var(--cds-border-subtle-01)' }}>
               <Button size="sm" kind="ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous page</Button>
               {hasNext && <Button size="sm" kind="ghost" onClick={() => setPage(page + 1)}>

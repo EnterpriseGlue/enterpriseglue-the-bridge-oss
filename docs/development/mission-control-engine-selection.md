@@ -731,6 +731,23 @@ the current grants and return private, non-cacheable responses. Tenantless
 grants stay separate. Keys may share a request only for identical tenant
 sets. The host checks returned lineage and masks values before text search.
 
+The Processes view replaces a failed instance page and its navigation with
+an error state. A transient failure retries the same query. For `cursor_stale`
+or `invalid_cursor`, the full refresh drops the continuation, restarts on
+page one and refreshes the counts without changing filters. A `browse_budget`
+response needs narrower filters. A local 403 and an `ENGINE_OPERATION_REJECTED`
+response with an upstream 403 require different access checks. The UI uses
+the status and known codes to avoid rendering upstream response bodies.
+
+Check `POST /process-instances/query` separately from `/query/count`.
+Count and diagram failures leave successfully loaded rows available.
+Diagram and definition retries target their own queries.
+On split origins, a successful `OPTIONS` preflight only permits the browser
+to send the `POST`. For an HTML 502, correlate the proxy's upstream status
+and timing with the backend `http_request` event for the POST. Check whether
+it completed or aborted. A proxy can replace an upstream error page, and
+the browser may hide the response if it lacks the required CORS headers.
+
 The reader uses portable Operaton or Camunda REST primitives. Each page
 has three seconds, eight engine requests and at most two process history
 batches of 100 candidates each. It starts with a day, narrows dense

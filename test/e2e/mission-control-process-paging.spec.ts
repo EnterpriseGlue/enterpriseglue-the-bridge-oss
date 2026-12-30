@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test';
+import { monitorBrowserDiagnostics } from './utils/browserDiagnostics';
 import { MockBrowserIdentityStack } from './utils/mockIdentityStack';
 
-test('pages and searches across active and completed process instances', async ({ page }) => {
-  const engineId = 'paging-engine';
+const engineId = 'paging-engine';
+
+test.beforeEach(async ({ page }) => {
   const stack = new MockBrowserIdentityStack();
   await stack.install(page, process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:5173');
   await page.route('**/api/authz/me/permissions', route => route.fulfill({ json: {
@@ -11,6 +13,119 @@ test('pages and searches across active and completed process instances', async (
     generatedAt: Date.now(), authorizationVersion: 'paging-test',
   } }));
   await page.route(/\/engines-api\/engines(?:\?.*)?$/, route => route.fulfill({ json: [{ id: engineId, name: 'Paging engine' }] }));
+});
+
+test('recovers from a gateway error, a list timeout and a stale cursor without losing filters', async ({ page }, testInfo) => {
+  // Keep the entire status filter in view while selecting Completed.
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  const diagnostics = monitorBrowserDiagnostics(page);
+  const requests: { cursor?: string, filters: Record<string, unknown> }[] = [];
+  const definition = { id: 'order:1:demo', key: 'order', name: 'Order processing', version: 1 };
+  await page.route(/\/mission-control-api\/process-definitions\?/, route => route.fulfill({ json: [definition] }));
+  await page.route('**/mission-control-api/process-instances/query/count', route => route.fulfill({
+    json: { kind: 'exact', count: 51, countedAt: new Date().toISOString() },
+  }));
+  await page.route('**/mission-control-api/process-instances/query', route => {
+    const query = route.request().postDataJSON();
+    requests.push(query);
+    if (requests.length === 1) return route.fulfill({
+      status: 502, contentType: 'text/html', body: '<html><body>Private gateway details</body></html>',
+    });
+    if (requests.length === 2 || (query.cursor && !requests.at(-2)?.cursor)) return route.fulfill({
+      status: 504, json: { code: 'browse_timeout', error: 'The engine took too long. Try a narrower time range.' },
+    });
+    if (query.cursor) return route.fulfill({
+      status: 409, json: { code: 'cursor_stale', error: 'Results changed. Refresh the list.' },
+    });
+    return route.fulfill({ json: {
+      items: Array.from({ length: 50 }, (_, i) => ({
+        id: `order-${i + 1}`, state: 'ACTIVE', processDefinitionId: definition.id, processDefinitionKey: definition.key,
+        processDefinitionName: definition.name, version: 1, startTime: new Date(Date.UTC(2026, 11, 18, 8, 59 - i)).toISOString(),
+      })),
+      continuation: 'more', nextCursor: 'page-two',
+    } });
+  });
+
+  await page.goto(`/t/default/mission-control/processes?engineId=${engineId}`);
+  const retry = page.getByRole('button', { name: 'Try again', exact: true });
+  const refresh = page.getByRole('button', { name: 'Refresh list' });
+  const pagination = page.getByRole('navigation', { name: 'Process instance pages' });
+  const first = page.getByRole('cell', { name: 'order-1', exact: true });
+  await expect(page.getByRole('alert', { name: 'Could not load process instances' })).toContainText('HTTP 502');
+  await expect(page.locator('body')).not.toContainText('Private gateway details');
+  await retry.click();
+  const timeout = page.getByRole('alert', { name: 'The engine took too long to respond' });
+  await expect(timeout).toContainText('shorter time range');
+  await retry.press('Escape');
+  await expect(retry).toBeVisible();
+  await retry.press('Enter');
+  await expect(first).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  expect(requests[1]).toEqual(requests[0]);
+  expect(requests[2]).toEqual(requests[0]);
+
+  await page.locator('label[for="sidebar-status-completed"]').click();
+  await expect.poll(() => requests.at(-1)?.filters.completed).toBe(true);
+  await page.getByRole('button', { name: /next page/i }).click();
+  await expect(timeout).toBeVisible();
+  await expect(pagination).toHaveCount(0);
+  await retry.click();
+  const outdated = page.getByRole('alert', { name: 'This page of results is out of date' });
+  await expect(outdated).toContainText('first page with your filters unchanged');
+  await expect(pagination).toHaveCount(0);
+  await expect(page.getByRole('columnheader', { name: 'Instance ID' })).toHaveCount(0);
+  await expect(refresh).toBeInViewport();
+  expect(requests.at(-1)).toEqual(requests.at(-2));
+  expect(requests.at(-1)?.cursor).toBe('page-two');
+  const resize = async (width: number, height: number) => {
+    await page.setViewportSize({ width, height });
+    // Let the sidebar finish expanding or collapsing before measuring the panes.
+    await page.evaluate(async () => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await Promise.allSettled(document.getAnimations()
+        .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
+        .map(animation => animation.finished));
+    });
+  };
+  for (const [width, height] of [[1440, 900], [720, 450], [390, 844]]) {
+    await resize(width, height);
+    await expect(refresh).toBeInViewport({ ratio: 1 });
+    await expect(outdated).toBeInViewport({ ratio: 1 });
+    if (testInfo.project.name === 'chromium') {
+      const suffix = width === 1440 ? '' : `-${width}`;
+      await page.screenshot({ path: testInfo.outputPath(`process-instances-stale${suffix}.png`), animations: 'disabled' });
+    }
+  }
+  await resize(1440, 900);
+  await refresh.press('Enter');
+  await expect(first).toBeVisible();
+  await expect(refresh).toHaveCount(0);
+  await expect(pagination).toBeVisible();
+  expect(requests.at(-1)?.cursor).toBeUndefined();
+  expect(requests.at(-1)?.filters).toEqual(requests.at(-2)?.filters);
+  await expect(page.locator('#sidebar-status-completed')).toBeChecked();
+  if (testInfo.project.name === 'chromium') {
+    await page.screenshot({ path: testInfo.outputPath('process-instances-refreshed.png'), animations: 'disabled' });
+  }
+  await expect(page.locator('body')).not.toContainText('Unexpected Application Error');
+  // Only the deliberately failed list requests may generate diagnostics.
+  const entries = diagnostics.current();
+  const queryUrl = new URL('/t/default/mission-control-api/process-instances/query', page.url()).href;
+  expect(entries.filter(entry => entry.kind === 'http')).toEqual([
+    { kind: 'http', url: queryUrl, message: expect.stringMatching(/^POST HTTP 502\b/) },
+    { kind: 'http', url: queryUrl, message: expect.stringMatching(/^POST HTTP 504\b/) },
+    { kind: 'http', url: queryUrl, message: expect.stringMatching(/^POST HTTP 504\b/) },
+    { kind: 'http', url: queryUrl, message: expect.stringMatching(/^POST HTTP 409\b/) },
+  ]);
+  for (const entry of entries.filter(entry => entry.kind !== 'http')) {
+    expect(entry).toMatchObject({
+      kind: 'console', url: queryUrl,
+      message: expect.stringMatching(/^error: Failed to load resource: the server responded with a status of (502|504|409)\b/),
+    });
+  }
+});
+
+test('pages and searches across active and completed process instances', async ({ page }) => {
   await page.route(/\/mission-control-api\/process-definitions\?/, route => route.fulfill({ json: [] }));
   const rows = Array.from({ length: 107 }, (_, i) => ({
     id: `instance-${String(i + 1).padStart(3, '0')}`, state: i % 2 ? 'COMPLETED' : 'ACTIVE',
