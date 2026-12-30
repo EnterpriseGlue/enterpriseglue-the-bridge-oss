@@ -233,6 +233,36 @@ test('release-range plans reject disconnected package histories', () => {
   }
 });
 
+test('apply keeps nested JSON versions aligned with transitive package bumps and detects later drift', () => {
+  const root = createFixture();
+  try {
+    const authorityPath = join(root, 'scripts/package-version-authority.json');
+    const authority = JSON.parse(readFileSync(authorityPath));
+    authority.versionBindings[0].targets.push({
+      path: 'example.json', format: 'json', fields: ['capability.managerVersion'],
+    });
+    writeJson(authorityPath, authority);
+    const example = join(root, 'example.json');
+    const original = { capability: { managerVersion: '2.0.0' }, host: { version: '1.0.0' } };
+    writeJson(example, original);
+    writeFileSync(join(root, 'packages/a/src/index.js'), 'export const value = 2;\n');
+    writeJson(join(root, '.release-notes/example.json'), { packages: [] });
+    const plan = applyRepositoryPackageVersions({
+      root, baseRef: 'origin/main', fragmentPath: '.release-notes/example.json',
+      requestedImpacts: new Map([['@eg/a', 'patch']]),
+    });
+    assert.equal(plan.status, 'passed', plan.violations.join('\n'));
+    assert.deepEqual(JSON.parse(readFileSync(example)), { capability: { managerVersion: '2.0.1' }, host: original.host });
+    writeJson(example, original);
+    const check = () => planRepositoryPackageVersions({ root, baseRef: 'origin/main' });
+    assert.match(check().violations.join('\n'), /capability.managerVersion must match/);
+    writeJson(example, { capability: {} });
+    assert.throws(check, /missing capability.managerVersion/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('apply writes selected and propagated versions, release notes, and chart bindings once', () => {
   const root = createFixture();
   try {

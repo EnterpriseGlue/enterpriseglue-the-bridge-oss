@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import './release-publication-policy.test.mjs'
 import './release-batch-integration.test.mjs'
+import './release-api-inventory.test.mjs'
 import './package-version-plan.test.mjs'
 import './published-package-version-discipline.test.mjs'
 

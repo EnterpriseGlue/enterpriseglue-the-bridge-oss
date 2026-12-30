@@ -1,0 +1,81 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "swagger-version-waf-upgrades",
+  "type": "fix",
+  "scope": "api",
+  "breaking": false,
+  "audiences": [
+    "operators",
+    "developers",
+    "security"
+  ],
+  "summary": "Show the application release in Swagger and list endpoint changes for operators who maintain API gateways and web application firewalls.",
+  "userImpact": [],
+  "upgrade": {
+    "required": false,
+    "instructions": [
+      "If you use a WAF or API gateway, verify the two read-only POST routes introduced in v0.50.0 for the Processes view. Replace `{tenantSlug}` with the deployed slug, such as `default`. For an unprefixed deployment, omit `/t/{tenantSlug}`.",
+      "`POST /t/{tenantSlug}/mission-control-api/process-instances/query` loads a page of process instances.",
+      "`POST /t/{tenantSlug}/mission-control-api/process-instances/query/count` counts matching instances.",
+      "If you restrict query parameters, allow `bounded=true` on the existing diagram route `GET /t/{tenantSlug}/mission-control-api/process-definitions/{id}/activity-counts-by-state`.",
+      "Preserve authentication, authorization and request inspection. Test both JSON POST requests with an authorized account and verify HTTP 200 responses. A successful OPTIONS preflight alone does not verify either POST."
+    ]
+  },
+  "configuration": [
+    "The Compose example now tracks the plugin manager package version automatically. Existing deployments need no configuration change."
+  ],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "Swagger at `/api/docs` now reports the numeric application release in `info.version`. The OpenAPI specification version remains 3.0.3."
+    ]
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "Account and Swagger use the same validated release identifier. The existing access controls and session requirements are unchanged."
+  ],
+  "documentation": [
+    "docs/development/release-notes-process.md"
+  ],
+  "customerDocumentation": {
+    "owner": "Release engineering",
+    "impact": "none",
+    "pages": [],
+    "reason": "The release-specific network checks appear in the operator upgrade instructions. This patch changes no customer configuration or product workflow."
+  },
+  "knownLimitations": [
+    "An unstamped production backend reports an unversioned build."
+  ],
+  "rollback": [
+    "Revert the application image as a unit. Retain the Mission Control POST routes for v0.50.0."
+  ],
+  "validation": [
+    "Verified Swagger version selection and matched the initial method and path inventory to the published v0.50.0 OpenAPI document.",
+    "Tested added, changed and removed routes through release preview, rendering and publication verification."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.36.0",
+      "newVersion": "0.36.1",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.34.1",
+      "newVersion": "0.34.2",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.43.0",
+      "newVersion": "0.43.1",
+      "impact": "patch"
+    }
+  ]
+}

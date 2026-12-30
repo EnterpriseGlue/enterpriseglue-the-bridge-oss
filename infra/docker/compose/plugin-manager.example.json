@@ -5,11 +5,23 @@
     "apiVersion": "manager-capability.plugin.enterpriseglue.io/v1",
     "kind": "EnterpriseGluePluginManagerCapability",
     "managerId": "enterpriseglue-plugin-manager",
-    "managerVersion": "0.1.21",
-    "protocolVersions": ["v1"],
-    "deploymentModes": ["compose_planner"],
-    "architectures": ["amd64", "arm64"],
-    "operations": ["plan", "install", "upgrade", "offline_import"],
+    "managerVersion": "0.1.22",
+    "protocolVersions": [
+      "v1"
+    ],
+    "deploymentModes": [
+      "compose_planner"
+    ],
+    "architectures": [
+      "amd64",
+      "arm64"
+    ],
+    "operations": [
+      "plan",
+      "install",
+      "upgrade",
+      "offline_import"
+    ],
     "state": "planner_only",
     "observedAt": "1970-01-01T00:00:00.000Z"
   },

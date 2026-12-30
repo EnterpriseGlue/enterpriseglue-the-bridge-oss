@@ -61,7 +61,12 @@ feature pull request.
    Run the same guard once more against the committed revision before pushing.
    This prevents a locally green release-note preview from deferring a missing
    manifest bump to hosted CI.
-4. Run:
+4. For HTTP contract changes, update the OpenAPI definition and run
+   `pnpm run release-notes:refresh-api`. Commit the generated
+   `scripts/release-api-inventory.json` with the change. Explain the operational
+   impact in `api.changes` and include any required rollout steps in
+   `upgrade.instructions`.
+5. Run:
 
    ```bash
    pnpm run release-notes:preflight -- --base-ref origin/main
@@ -71,18 +76,50 @@ feature pull request.
    path coverage, recommends the next version, and always writes
    `.artifacts/release-notes-preview.md`, including when validation fails.
 
-5. Review the generated preview as user, administrator, operator, developer,
+6. Review the generated preview as user, administrator, operator, developer,
    and security communication—not only as an implementation summary.
-6. Keep the PR title, `release:*` label, package versions, and fragment
+7. Keep the PR title, `release:*` label, package versions, and fragment
    classification consistent. Breaking fragments require both a conventional
    `!` title and the `release:breaking` label.
+
+## Swagger version and gateway upgrades
+
+The image build strips the leading `v` from the release tag and supplies
+`ENTERPRISEGLUE_RELEASE_VERSION` to the backend. Swagger at `/api/docs`
+and the authenticated Account version endpoint use the same validated
+product version. An unstamped development build displays `development`.
+For an unavailable or invalid production stamp, Swagger uses `unversioned`
+and Account returns `null`. Keep the OpenAPI specification version, npm
+package versions and plugin compatibility versions independent of this value.
+
+The backend tests compare the inventory with the actual generated OpenAPI
+document. A stale snapshot fails CI. The snapshot holds one entry per HTTP
+method and path, including declared tenant and unprefixed mounts. Each entry
+fingerprints the request, access rules and responses, following shared schema
+references. Editing examples, descriptive text or the product version alone
+does not change the inventory.
+
+The preview and release renderer compare the selected Git baseline with the
+candidate. Publication repeats that comparison on the frozen source without
+installing dependencies or contacting an API. Added, changed and removed
+operations appear under **Upgrade and compatibility**. A path or method change
+produces a removal and an addition. The first snapshot matches the v0.50.0
+API. It serves as the baseline for that first batch so the existing routes
+do not appear as additions.
+
+Operators should check each affected method and path against their deployed
+mounts, review the changed contract in Swagger and test authorized requests.
+Preserve normal access controls, request inspection and rollback coverage.
+The list covers the host's documented API. Record additional requirements for
+dynamic plugin routes, proxy rewrites and changes outside OpenAPI explicitly
+in the release fragment.
 
 ## Package version authority
 
 `scripts/package-version-authority.json` is the single maintained inventory of
 published OSS packages. It defines each package manifest and source root, the
 atomic publication sets and dependency-safe publication order, packed workspace
-dependency propagation, and package-to-chart version bindings. Release-note
+dependency propagation, and package version bindings. Release-note
 validation and both package publishers read this inventory; they must not keep
 parallel package lists.
 
@@ -97,7 +134,9 @@ transitive package changes before CI, and reports the exact expected versions
 and reasons. `check` is the fail-closed form used by
 `guard:published-package-versions` and CI. It rejects missing or unexplained
 bumps, stale release-note rows, dependency-order mistakes, and mismatched bound
-chart versions.
+chart or Compose example versions. For example, the planner reads
+`@enterpriseglue/plugin-manager` from its package manifest and updates both
+the Helm chart and `capability.managerVersion` in the Compose example.
 
 The application version, host chart version, and developer-workflow plugin
 version remain independent artifacts. Application versions continue to be

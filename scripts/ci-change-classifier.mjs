@@ -133,6 +133,7 @@ const classifiers = {
     /^(?:eslint|tsconfig|vitest|vite)[^/]*\.(?:js|mjs|cjs|json|ts)$/,
   ],
   backend: [
+    /^scripts\/release-api-inventory\.(?:json|mjs)$/,
     /^backend\/(?!Dockerfile)/,
     /^packages\/(?:backend-host|shared|enterprise-plugin-api|plugin-manager)\//,
     /^test\/(?:database|integration)\//,

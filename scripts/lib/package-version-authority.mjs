@@ -153,9 +153,10 @@ export function validatePackageVersionAuthority(authority) {
     assert.ok(Array.isArray(binding.targets) && binding.targets.length > 0, `${binding.id} must list targets`);
     for (const target of binding.targets) {
       assertRelativePath(target.path, `${binding.id}.target.path`);
-      assert.equal(target.format, 'yaml', `${binding.id} supports YAML targets only`);
+      assert.ok(['yaml', 'json'].includes(target.format), `${binding.id} has unsupported target format`);
       assert.ok(Array.isArray(target.fields) && target.fields.length > 0, `${binding.id} target fields must not be empty`);
       for (const field of target.fields) {
+        assert.match(field, target.format === 'json' ? /^[\w-]+(?:\.[\w-]+)*$/ : /^[\w-]+$/, 'invalid version target field');
         const key = `${target.path}:${field}`;
         assert.ok(!boundTargets.has(key), `version target must have one authority: ${key}`);
         boundTargets.add(key);
@@ -462,6 +463,19 @@ function yamlField(content, field, path) {
   return matches[0][1];
 }
 
+function jsonVersionField(document, field, path) {
+  const keys = field.split('.');
+  const name = keys.pop();
+  let parent = document;
+  for (const key of keys) {
+    assert.ok(parent && typeof parent === 'object' && Object.hasOwn(parent, key), `${path} is missing ${field}`);
+    parent = parent[key];
+  }
+  assert.ok(parent && typeof parent === 'object' && Object.hasOwn(parent, name), `${path} is missing ${field}`);
+  assert.equal(typeof parent[name], 'string', `${path} ${field} must be a version string`);
+  return { parent, name };
+}
+
 function sourceVersion(root, binding, records) {
   if (binding.source.type === 'package') return records.get(binding.source.name).currentVersion;
   const value = readJson(resolve(root, binding.source.path))[binding.source.field];
@@ -483,8 +497,10 @@ export function validateVersionBindings({ root, authority, records }) {
     parseSemanticVersion(expectedVersion, `${binding.id} expected version`);
     for (const target of binding.targets) {
       const content = readFileSync(resolve(root, target.path), 'utf8');
+      const document = target.format === 'json' ? JSON.parse(content) : null;
       for (const field of target.fields) {
-        const actualVersion = yamlField(content, field, target.path);
+        const entry = target.format === 'json' && jsonVersionField(document, field, target.path);
+        const actualVersion = entry ? entry.parent[entry.name] : yamlField(content, field, target.path);
         if (actualVersion !== expectedVersion) {
           violations.push(`${target.path} ${field} must match ${binding.id} at ${expectedVersion}; found ${actualVersion}`);
         }
@@ -564,7 +580,16 @@ function applyVersionBindings({ root, authority, records }) {
     for (const target of binding.targets) {
       const path = resolve(root, target.path);
       let content = readFileSync(path, 'utf8');
-      for (const field of target.fields) content = replaceYamlField(content, field, expectedVersion, target.path);
+      if (target.format === 'json') {
+        const document = JSON.parse(content);
+        for (const field of target.fields) {
+          const { parent, name } = jsonVersionField(document, field, target.path);
+          parent[name] = expectedVersion;
+        }
+        content = JSON.stringify(document, null, 2) + '\n';
+      } else {
+        for (const field of target.fields) content = replaceYamlField(content, field, expectedVersion, target.path);
+      }
       writeFileSync(path, content);
     }
   }

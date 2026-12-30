@@ -131,6 +131,11 @@
           "path": "infra/kubernetes/helm/enterpriseglue-plugin-manager/Chart.yaml",
           "format": "yaml",
           "fields": ["version", "appVersion"]
+        },
+        {
+          "path": "infra/docker/compose/plugin-manager.example.json",
+          "format": "json",
+          "fields": ["capability.managerVersion"]
         }
       ]
     },
