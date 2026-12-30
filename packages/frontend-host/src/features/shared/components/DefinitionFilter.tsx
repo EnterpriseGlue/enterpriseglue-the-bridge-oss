@@ -116,7 +116,7 @@ export function SidebarFilters({ compact, timeModalOpen, onReset, children }: {
 }
 
 export function TimeRangeFilter({ label, dateFrom, dateTo, timeFrom, timeTo, onEdit, onClear }: {
-  label: 'Start time' | 'Evaluation time'
+  label: 'Start time' | 'Evaluation time' | 'Finished time'
   dateFrom: string
   dateTo: string
   timeFrom: string

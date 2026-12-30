@@ -241,8 +241,10 @@ export function createMockCamundaHandler() {
         return
       }
 
-      if (req.method === 'GET' && pathname === '/engine-rest/process-instance') {
-        const instances = instancePage(filterRuntimeInstances(searchParams), searchParams)
+      if (['GET', 'POST'].includes(req.method) && pathname === '/engine-rest/process-instance') {
+        const body = req.method === 'POST' ? await parseBody(req) : null
+        const rows = filterRuntimeInstances(body ? toSearchParams(body) : searchParams)
+        const instances = instancePage(rows, searchParams, body?.sorting)
         sendJson(
           res,
           200,
@@ -336,8 +338,10 @@ export function createMockCamundaHandler() {
         return
       }
 
-      if (req.method === 'GET' && pathname === '/engine-rest/history/activity-instance') {
-        sendJson(res, 200, filterHistoricActivityInstances(searchParams))
+      if (['GET', 'POST'].includes(req.method) && pathname === '/engine-rest/history/activity-instance') {
+        const params = req.method === 'POST' ? toSearchParams(await parseBody(req)) : searchParams
+        for (const [key, value] of searchParams) params.set(key, value)
+        sendJson(res, 200, filterHistoricActivityInstances(params))
         return
       }
 

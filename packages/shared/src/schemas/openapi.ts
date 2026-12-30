@@ -161,6 +161,7 @@ const {
   ProcessInstanceSchema: MissionControlProcessInstanceSchema,
   ProcessInstanceVariablesModifyRequestSchema,
   ProcessInstanceCollectionQueryParamsSchema,
+  InstanceCountRequestSchema, InstanceCountResultSchema, InstanceBrowseRequestSchema, InstanceBrowsePageSchema,
   ProcessInstancePageSchema, IncidentGroupQuerySchema, IncidentGroupPageSchema,
   ProcessOverviewQuerySchema, ProcessOverviewSchema,
   ProcessInstanceRetryRequestSchema,
@@ -1117,6 +1118,33 @@ registry.registerPath({
     },
   },
 });
+
+for (const [route, body, response, description] of [
+  ['/mission-control-api/process-instances/query', InstanceBrowseRequestSchema, InstanceBrowsePageSchema, 'Authorized page. Continue with the opaque cursor even for an empty partial page.'],
+  ['/mission-control-api/process-instances/query/count', InstanceCountRequestSchema, InstanceCountResultSchema, 'Full filter count, independent of navigation. Observed combines separate reads.'],
+] as const) {
+  for (const prefix of ['', '/t/{tenantSlug}']) {
+    const path = prefix + route
+    registry.registerPath({
+      method: 'post', path, ...authzExtension('engine.runtime.process-instances.read', 'POST', path),
+      security: [{ BearerAuth: [] }, { AccessTokenCookie: [] }],
+      request: {
+        params: prefix ? z.object({ tenantSlug: TenantSlugSchema }) : undefined,
+        body: { required: true, content: { 'application/json': { schema: body } } },
+      },
+      responses: {
+        200: { description, content: { 'application/json': { schema: response } } },
+        400: { description: 'Invalid filters or cursor' },
+        401: { description: 'Authentication required' },
+        403: { description: 'Read access denied' },
+        409: { description: 'Cursor expired or history changed. Restart browsing.' },
+        422: { description: 'Narrow the process or date range' },
+        502: { description: 'Invalid engine response' },
+        504: { description: 'Engine request timed out' },
+      },
+    })
+  }
+}
 
 // POST /mission-control-api/process-instances/preview-count (preview count with filters)
 registry.register('PreviewCountRequest', PreviewCountRequest);

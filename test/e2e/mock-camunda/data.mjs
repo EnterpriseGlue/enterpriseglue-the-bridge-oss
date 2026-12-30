@@ -1227,7 +1227,7 @@ function filterProcessDefinitions(searchParams) {
 function filterRuntimeInstances(searchParams) {
   const processDefinitionId = searchParams.get('processDefinitionId')
   const processDefinitionKey = searchParams.get('processDefinitionKey')
-  const processInstanceIdIn = searchParams.get('processInstanceIdIn')
+  const processInstanceIdIn = searchParams.get('processInstanceIds') || searchParams.get('processInstanceIdIn')
   const suspended = searchParams.get('suspended')
   const withIncident = searchParams.get('withIncident')
   const activityIdIn = searchParams.get('activityIdIn')
@@ -1238,6 +1238,7 @@ function filterRuntimeInstances(searchParams) {
     const allowed = new Set(processInstanceIdIn.split(',').map((item) => item.trim()).filter(Boolean))
     items = items.filter((item) => allowed.has(item.id))
   }
+  if (bool(searchParams.get('active'))) items = items.filter(item => !item.suspended)
   if (suspended !== null) items = items.filter((item) => item.suspended === bool(suspended))
   if (bool(withIncident)) items = items.filter((item) => (incidents.get(item.id) || []).length > 0)
   if (activityIdIn) {
@@ -1250,7 +1251,7 @@ function filterRuntimeInstances(searchParams) {
 function filterHistoricProcessInstances(searchParams) {
   const processDefinitionId = searchParams.get('processDefinitionId')
   const processDefinitionKey = searchParams.get('processDefinitionKey')
-  const processInstanceIdIn = searchParams.get('processInstanceIdIn')
+  const processInstanceIdIn = searchParams.get('processInstanceIds') || searchParams.get('processInstanceIdIn')
   const superProcessInstanceId = searchParams.get('superProcessInstanceId')
   const finished = searchParams.get('finished')
   const unfinished = searchParams.get('unfinished')
@@ -1262,6 +1263,16 @@ function filterHistoricProcessInstances(searchParams) {
     items = items.filter((item) => allowed.has(item.id))
   }
   if (superProcessInstanceId) items = items.filter((item) => item.superProcessInstanceId === superProcessInstanceId)
+  if (bool(searchParams.get('completed'))) items = items.filter(item => item.state === 'COMPLETED')
+  if (bool(searchParams.get('externallyTerminated'))) items = items.filter(item => item.state === 'EXTERNALLY_TERMINATED')
+  if (bool(searchParams.get('internallyTerminated'))) items = items.filter(item => item.state === 'INTERNALLY_TERMINATED')
+  for (const [param, sign, field] of [
+    ['startedAfter', 1, 'startTime'], ['startedBefore', -1, 'startTime'],
+    ['finishedAfter', 1, 'endTime'], ['finishedBefore', -1, 'endTime'],
+  ]) {
+    const bound = searchParams.get(param)
+    if (bound) items = items.filter(item => sign * (Date.parse(item[field]) - Date.parse(bound)) >= 0)
+  }
   if (bool(finished)) items = items.filter((item) => !!item.endTime)
   if (bool(unfinished)) items = items.filter((item) => !item.endTime)
   return items

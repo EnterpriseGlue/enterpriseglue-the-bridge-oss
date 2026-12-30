@@ -22,7 +22,8 @@ test('keeps process rows compact and exposes full names and identifiers', async 
   } }));
   await page.route(/\/engines-api\/engines(?:\?.*)?$/, route => route.fulfill({ json: [{ id: engineId, name: 'Operations' }] }));
   await page.route('**/mission-control-api/**', route => route.fulfill({
-    json: new URL(route.request().url()).pathname.endsWith('/process-instances') ? { items, total: items.length } : [],
+    json: new URL(route.request().url()).pathname.endsWith('/process-instances/query') ? { items, continuation: 'end' }
+      : route.request().url().endsWith('/query/count') ? { kind: 'exact', count: items.length, countedAt: new Date().toISOString() } : [],
   }));
   await page.goto(`/mission-control/processes?engineId=${engineId}`);
   const table = page.locator('table').filter({ has: page.getByRole('columnheader', { name: 'Instance ID' }) });

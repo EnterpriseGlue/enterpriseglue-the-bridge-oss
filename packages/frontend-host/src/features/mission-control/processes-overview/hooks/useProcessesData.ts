@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useSelectedEngine } from '../../../../components/EngineSelector'
 import { PROCESS_INSTANCE_PAGE_SIZE, type PreviewCountRequest } from '@enterpriseglue/shared/schemas/mission-control/process.js'
@@ -6,7 +6,7 @@ import {
   listProcessDefinitions,
   fetchProcessDefinitionXml,
   fetchActivityCountsByState,
-  listProcessInstancePage,
+  browseProcessInstances, countProcessInstances,
   fetchPreviewCount,
   type ProcessDefinition,
 } from '../api/processDefinitions'
@@ -48,6 +48,8 @@ interface UseProcessesDataProps {
   dateTo: string
   timeFrom: string
   timeTo: string
+  accessKey?: string
+  finish?: { dateFrom: string, dateTo: string, timeFrom: string, timeTo: string }
   startWindow?: { startedAfter: string; startedBefore: string }
   varName: string
   varType: 'String' | 'Boolean' | 'Long' | 'Double' | 'JSON'
@@ -75,7 +77,7 @@ export function useProcessesData({
   dateTo,
   timeFrom,
   timeTo,
-  startWindow,
+  startWindow, finish, accessKey,
   varName,
   varType,
   varOp,
@@ -89,6 +91,7 @@ export function useProcessesData({
 }: UseProcessesDataProps) {
   // Get selected engine from global store
   const selectedEngineId = useSelectedEngine()
+  const queryClient = useQueryClient()
 
   // Fetch all process definitions (filtered by engine)
   const defsQ = useQuery({
@@ -163,10 +166,12 @@ export function useProcessesData({
   const startedAfter = startWindow?.startedAfter ?? toIso(dateFrom, timeFrom, 'from') ?? undefined
   const startedBefore = startWindow?.startedBefore ?? toIso(dateTo, timeTo, 'to') ?? undefined
 
+  const showDiagramCounts = !finish?.dateFrom && !finish?.dateTo
   const countsByStateQ = useQuery({
-    queryKey: ['mission-control', 'def-counts-by-state', defIdForVersion, selectedEngineId, startedAfter, startedBefore, 'instance'],
-    queryFn: () => fetchActivityCountsByState(defIdForVersion!, { statusMode: 'instance', engineId: selectedEngineId, startedAfter, startedBefore }),
-    enabled: processDefinitionsEnabled && !definitionLinkPending && !!defIdForVersion && !!selectedEngineId,
+    queryKey: ['mission-control', 'def-counts-by-state', defIdForVersion, selectedEngineId, startedAfter, startedBefore, 'instance', 'bounded', accessKey],
+    queryFn: () => fetchActivityCountsByState(defIdForVersion!, { statusMode: 'instance', bounded: 'true', engineId: selectedEngineId, startedAfter, startedBefore }),
+    retry: false,
+    enabled: showDiagramCounts && processDefinitionsEnabled && !definitionLinkPending && !!defIdForVersion && !!selectedEngineId,
   })
 
   // Build preview count body for advanced filters
@@ -207,47 +212,52 @@ export function useProcessesData({
     const timer = setTimeout(() => setSubmittedSearch(search), 250)
     return () => clearTimeout(timer)
   }, [search])
-  const instanceFilters = [selectedEngineId, currentKey, selectedVersion, defIdForVersion, active, suspended, incidents, completed, canceled, flowNode, startedAfter, startedBefore, submittedSearch, sortOrder]
-  const filterKey = JSON.stringify(instanceFilters)
-  const [paging, setPaging] = useState({ filterKey, page: 1 })
-  const page = paging.filterKey === filterKey ? paging.page : 1
-  if (paging.filterKey !== filterKey) setPaging({ filterKey, page: 1 })
-  const setPage = (nextPage: number) => setPaging({ filterKey, page: nextPage })
-  const pageQ = useQuery({
-    queryKey: ['mission-control', 'instances', filterKey, page],
-    placeholderData: (previous, previousQuery) => previous && previousQuery?.queryKey[2] === filterKey
-      ? { items: [], total: previous.total }
-      : undefined,
-    queryFn: () => listProcessInstancePage({
-      firstResult: (page - 1) * PROCESS_INSTANCE_PAGE_SIZE,
-      maxResults: PROCESS_INSTANCE_PAGE_SIZE,
-      search: submittedSearch,
-      sortOrder,
-      statusMode: 'instance',
-      engineId: selectedEngineId || undefined,
-      active: active || undefined,
-      completed: completed || undefined,
-      canceled: canceled || undefined,
-      withIncidents: incidents || undefined,
-      suspended: suspended || undefined,
-      processDefinitionId: selectedVersion && defIdForVersion ? defIdForVersion : undefined,
-      processDefinitionKey: !selectedVersion && currentKey ? currentKey : undefined,
-      activityId: flowNode || undefined,
-      startedAfter,
-      startedBefore,
-      includeActionDecisions: true,
-    }),
-    // Never submit the previous filter's debounced search with a new engine or criteria.
-    enabled: search === submittedSearch && processInstancesEnabled && !definitionLinkPending
-      && !!selectedEngineId && (!selectedVersion || !!defIdForVersion),
+  const historyOnly = !active && !suspended && !incidents
+  const finishedAfter = historyOnly && finish ? toIso(finish.dateFrom, finish.timeFrom, 'from') ?? undefined : undefined
+  const finishedBefore = historyOnly && finish ? toIso(finish.dateTo, finish.timeTo, 'to') ?? undefined : undefined
+  const sortBy: 'endTime' | 'startTime' = finishedAfter || finishedBefore ? 'endTime' : 'startTime'
+  const filters = {
+    active, completed, canceled, withIncidents: incidents, suspended,
+    processDefinitionId: selectedVersion && defIdForVersion ? defIdForVersion : undefined,
+    processDefinitionKey: !selectedVersion && currentKey ? currentKey : undefined,
+    activityId: flowNode || undefined, startedAfter, startedBefore, finishedAfter, finishedBefore,
+    search: submittedSearch || undefined,
+  }
+  const scope = { engineId: selectedEngineId || '', filters }
+  const filterKey = JSON.stringify([accessKey, scope, sortOrder, sortBy])
+  const first = { cursor: undefined as string | undefined, offset: 0 }
+  const [paging, setPaging] = useState({ filterKey, stack: [first] })
+  const stack = paging.filterKey === filterKey ? paging.stack : [first]
+  if (paging.filterKey !== filterKey) setPaging({ filterKey, stack })
+  const page = stack.length
+  const { cursor, offset } = stack[page - 1]!
+  const enabled = search === submittedSearch && processInstancesEnabled && !definitionLinkPending &&
+    !!selectedEngineId && (!selectedVersion || !!defIdForVersion)
+  const pageOptions = (position?: string) => ({
+    queryKey: ['mission-control', 'instances', filterKey, position],
+    queryFn: ({ signal }: { signal: AbortSignal }) => browseProcessInstances({
+      ...scope, sortBy, sortOrder, limit: PROCESS_INSTANCE_PAGE_SIZE, includeActionDecisions: true, cursor: position,
+    }, signal),
+    retry: false, gcTime: 0, refetchOnWindowFocus: false,
   })
-
-  // A mutation or engine refresh can remove the last page.
-  useEffect(() => {
-    if (!pageQ.data || pageQ.isPlaceholderData) return
-    const last = Math.max(1, Math.ceil(pageQ.data.total / PROCESS_INSTANCE_PAGE_SIZE))
-    if (page > last) setPaging({ filterKey, page: last })
-  }, [pageQ.data, pageQ.isPlaceholderData, page, filterKey])
+  const pageQ = useQuery({ ...pageOptions(cursor), enabled })
+  const countQ = useQuery({
+    queryKey: ['mission-control', 'instance-total', accessKey, scope],
+    queryFn: ({ signal }) => countProcessInstances(scope, signal),
+    enabled, retry: false, staleTime: 15_000, gcTime: 0, refetchOnWindowFocus: false,
+  })
+  // A complete first page proves the total even for post-redaction searches
+  // and activity filters that have no equivalent engine count predicate.
+  const complete = page === 1 && pageQ.isSuccess && pageQ.data.continuation === 'end' && !pageQ.data.coverage
+  const total = !countQ.isError && countQ.data && countQ.data.kind !== 'unavailable' ? countQ.data.count
+    : complete && countQ.data?.kind === 'unavailable' ? pageQ.data.items.length : undefined
+  const next = pageQ.data?.nextCursor
+  function setPage(target: number) {
+    if (target < page) setPaging({ filterKey, stack: stack.slice(0, Math.max(1, target)) })
+    else if (target === page + 1 && next) {
+      setPaging({ filterKey, stack: [...stack, { cursor: next, offset: offset + (pageQ.data?.items.length ?? 0) }] })
+    }
+  }
 
   return {
     defsQ,
@@ -259,10 +269,13 @@ export function useProcessesData({
     countsByStateQ,
     previewCountQ,
     instQ: { ...pageQ, refetch: async () => {
-      if (defIdForVersion && selectedEngineId && processDefinitionsEnabled && !definitionLinkPending) void countsByStateQ.refetch()
-      return pageQ.refetch()
+      if (showDiagramCounts && defIdForVersion && selectedEngineId && processDefinitionsEnabled && !definitionLinkPending) void countsByStateQ.refetch()
+      void countQ.refetch()
+      if (page === 1) return pageQ.refetch()
+      setPage(1)
+      return queryClient.fetchQuery(pageOptions()).then(() => ({ isError: false }), () => ({ isError: true }))
     }, data: pageQ.data?.items, isLoading: pageQ.isLoading || pageQ.isPlaceholderData },
-    total: pageQ.data?.total,
+    total, countQ, offset, sortBy, hasNext: !!next, continuation: pageQ.data?.continuation, coverage: pageQ.data?.coverage,
     page, setPage, filterKey,
     defIdQ,
   }

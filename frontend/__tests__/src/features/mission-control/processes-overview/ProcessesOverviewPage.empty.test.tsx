@@ -28,6 +28,7 @@ vi.mock('@src/features/mission-control/processes-overview/hooks', async () => {
       countsQ: { data: null, isLoading: false },
       countsByStateQ: { data: null, isLoading: false },
       previewCountQ: { data: null, isLoading: false },
+      total: 0,
       instQ: { data: [], isLoading: false, isError: false, refetch: vi.fn() },
       defIdQ: { data: null },
     }),

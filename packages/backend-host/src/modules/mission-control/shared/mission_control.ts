@@ -2,6 +2,7 @@ import { Router, Request, Response, type RequestHandler } from 'express'
 import { z } from 'zod'
 import { processOverview } from './process-overview.js'
 import { pageIncidentGroups } from './incident-groups.js'
+import { browseInstances, countInstances } from './instance-browse.js'
 import { pageProcessInstances } from './process-instance-page.js'
 import {
   listProcessDefinitions,
@@ -61,6 +62,7 @@ import {
   type ProcessInstance,
   type ProcessInstanceCollectionQueryParams,
   ProcessInstancePageSchema,
+  InstanceBrowseRequestSchema, InstanceCountRequestSchema, InstanceBrowsePageSchema, InstanceCountResultSchema,
   ProcessInstanceRetryRequestSchema,
   ProcessInstanceSchema,
   ProcessDefXmlSchema,
@@ -205,6 +207,45 @@ r.get('/mission-control-api/process-definitions/:id/activity-counts-by-state', r
 // -----------------------------
 // Process Instances
 // -----------------------------
+function browseContext(req: Request, res: Response) {
+  const controller = new AbortController()
+  res.once('close', () => controller.abort())
+  res.set('Cache-Control', 'private, no-store')
+  return {
+    userId: req.user!.userId,
+    tenantId: req.tenant?.tenantId ?? null,
+    keys: req.authorizedRuntimeResourceKeys ?? null,
+    scopes: req.authorizedRuntimeResourceScopes,
+    signal: controller.signal,
+    redact: (rows: ProcessInstance[]) => piiRedactionService.redactPayload(req, rows, 'processDetails'),
+  }
+}
+
+r.post('/mission-control-api/process-instances/query', requireRuntimeCollectionAction('engine.runtime.process-instances.read', {
+  resourceKind: 'process_definition', engineIdFrom: 'body',
+}), validateBody(InstanceBrowseRequestSchema), asyncHandler(async (req: Request, res: Response) => {
+  const ctx = browseContext(req, res)
+  const query = InstanceBrowseRequestSchema.parse(req.body)
+  const page = await browseInstances(ctx, { ...query, engineId: (req as any).engineId })
+  if (query.includeActionDecisions) {
+    page.items = await addRuntimeProcessInstanceActionDecisions({
+      userId: ctx.userId, tenantId: ctx.tenantId, engineId: (req as any).engineId,
+      runtimeAccessScope: (req as Request & { runtimeAccessScope?: 'engine_wide' | 'resource_aware' }).runtimeAccessScope || 'engine_wide',
+      rows: page.items,
+    })
+  }
+  res.json(InstanceBrowsePageSchema.parse(page))
+}))
+
+r.post('/mission-control-api/process-instances/query/count', requireRuntimeCollectionAction('engine.runtime.process-instances.read', {
+  resourceKind: 'process_definition', engineIdFrom: 'body',
+}), validateBody(InstanceCountRequestSchema), asyncHandler(async (req: Request, res: Response) => {
+  const ctx = browseContext(req, res)
+  const query = InstanceCountRequestSchema.parse(req.body)
+  const result = await countInstances(ctx, { ...query, engineId: (req as any).engineId })
+  res.json(InstanceCountResultSchema.parse(result))
+}))
+
 r.post('/mission-control-api/process-instances/preview-count', requireRuntimeCollectionAction('engine.runtime.process-instances.read', {
   resourceKind: 'process_definition',
   engineIdFrom: 'body',

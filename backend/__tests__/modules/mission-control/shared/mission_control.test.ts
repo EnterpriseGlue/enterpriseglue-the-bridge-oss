@@ -8,6 +8,7 @@ import { Engine } from '@enterpriseglue/shared/infrastructure/persistence/entiti
 import { RuntimeResource } from '@enterpriseglue/shared/infrastructure/persistence/entities/RuntimeResource.js';
 import { permissionService } from '@enterpriseglue/shared/services/platform-admin/permissions.js';
 import { BpmnEngineOperationError, camundaGet } from '@enterpriseglue/shared/services/bpmn-engine-client.js';
+import { browseInstances, countInstances } from '../../../../../packages/backend-host/src/modules/mission-control/shared/instance-browse.js'
 import { pageProcessInstances } from '../../../../../packages/backend-host/src/modules/mission-control/shared/process-instance-page.js'
 import {
   getActiveActivityCounts,
@@ -30,6 +31,11 @@ import {
 
 vi.mock('../../../../../packages/backend-host/src/modules/mission-control/shared/process-instance-page.js', () => ({
   pageProcessInstances: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+}));
+
+vi.mock('../../../../../packages/backend-host/src/modules/mission-control/shared/instance-browse.js', () => ({
+  browseInstances: vi.fn().mockResolvedValue({ items: [], continuation: 'end' }),
+  countInstances: vi.fn().mockResolvedValue({ kind: 'exact', count: 0, countedAt: '2026-10-01T10:00:00.000Z' }),
 }));
 
 vi.mock('@enterpriseglue/shared/db/data-source.js', () => ({
@@ -215,6 +221,38 @@ describe('mission-control shared mission_control routes', () => {
 
     expect(response.status).toBe(400);
     expect(getActivityCountsByState).not.toHaveBeenCalled();
+  });
+
+  describe.each([['query', browseInstances], ['query/count', countInstances]] as const)('bounded POST %s', (suffix, reader) => {
+    const path = '/mission-control-api/process-instances/' + suffix;
+    const body = { engineId: 'engine-77', filters: { completed: true } };
+    it('derives grants from the engine in the body and prevents shared caching', async () => {
+      vi.mocked(getDataSource).mockResolvedValue({
+        getRepository: () => ({ findOne: async () => ({
+          id: 'engine-77', tenantId: 'tenant-default', tenancyMode: 'dedicated', runtimeAccessScope: 'resource_aware',
+        }) }),
+      } as any);
+      vi.mocked(permissionService.hasPermission).mockResolvedValue(false);
+      const scopes = [{ resourceKey: 'orders', runtimeTenantId: 'east' }];
+      vi.mocked(permissionService.getVisibleRuntimeResources).mockResolvedValue(scopes as any);
+      const result = await request(app).post(path).send(body);
+      expect(result.status).toBe(200);
+      expect(result.headers['cache-control']).toBe('private, no-store');
+      expect(reader).toHaveBeenCalledWith(expect.objectContaining({
+        userId: 'user-1', tenantId: 'tenant-default', keys: ['orders'], scopes,
+      }), body);
+      vi.mocked(permissionService.getVisibleRuntimeResources).mockResolvedValue([]);
+      expect((await request(app).post(path).send(body)).status).toBe(403);
+      expect(reader).toHaveBeenCalledTimes(1);
+    });
+    it('rejects injected scopes and invalid range or paging options', async () => {
+      for (const invalid of [{ filters: { tenantIdIn: ['other'] } }, { filters: { finishedAfter: '2026-10-01T00:00:00Z', active: true } },
+        { filters: { startedBefore: '2026-01-01T00:00:00Z', startedAfter: '2026-02-01T00:00:00Z' } },
+        suffix === 'query' ? { limit: 51 } : { cursor: 'x' }]) {
+        expect((await request(app).post(path).send({ ...body, ...invalid })).status).toBe(400);
+      }
+      expect(reader).not.toHaveBeenCalled();
+    });
   });
 
   it('fails closed for resource-aware process-instance preview counts because aggregate responses cannot be post-filtered', async () => {

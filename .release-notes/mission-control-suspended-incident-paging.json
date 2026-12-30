@@ -1,0 +1,79 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "mission-control-suspended-incident-paging",
+  "type": "feature",
+  "scope": "mission-control",
+  "breaking": false,
+  "audiences": [
+    "users",
+    "operators",
+    "developers"
+  ],
+  "summary": "Mission Control now loads process instances in pages of up to 50 while calculating the filtered total separately.",
+  "userImpact": [
+    "Browse active and completed instances together. Use Finished time to narrow historical results and End Date to sort them. If a count times out, the page remains usable and you can retry the count."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": []
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "Add authorized POST /mission-control-api/process-instances/query and POST /mission-control-api/process-instances/query/count. The diagram activity endpoint accepts an optional bounded mode. Existing GET and preview-count contracts remain available."
+    ]
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": [
+      "No application or engine database migration is required."
+    ]
+  },
+  "security": [
+    "Existing runtime authorization, tenant scope and masking rules still apply."
+  ],
+  "documentation": [
+    "docs/development/mission-control-engine-selection.md"
+  ],
+  "customerDocumentation": {
+    "owner": "Mission Control",
+    "impact": "required",
+    "pages": [
+      "mission-control-processes"
+    ],
+    "reason": "Describe time filters, continuation and count states."
+  },
+  "knownLimitations": [
+    "Totals from multiple engine reads include the measurement time. Broad or complex filters and inconsistent historical data can make a total unavailable. Narrow the date range to reduce the scope.",
+    "Diagram counts use start time and are hidden while filtering by finish time. Large diagrams can return unavailable counts."
+  ],
+  "rollback": [
+    "Restore the previous frontend before reverting the backend host. No data changes are required."
+  ],
+  "validation": [
+    "Verified paging, count timeouts, permission checks and both OpenAPI mounts. Tested the authenticated browser against Operaton with two million synthetic history rows on Oracle and ten million on PostgreSQL."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.35.1",
+      "newVersion": "0.36.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.33.9",
+      "newVersion": "0.34.0",
+      "impact": "minor"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.42.1",
+      "newVersion": "0.43.0",
+      "impact": "minor"
+    }
+  ]
+}

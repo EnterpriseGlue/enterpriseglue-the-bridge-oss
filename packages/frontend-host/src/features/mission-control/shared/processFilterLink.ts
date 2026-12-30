@@ -24,7 +24,7 @@ export function applyProcessFilters(state: MetricState, range?: StartWindow) {
     .map(([id, label]) => ({ id, label }))
   useProcessesFilterStore.setState({
     focusedState: null, selectedProcess: null, selectedVersion: null, flowNode: '', flowNodes: [], searchValue: '',
-    selectedStates, dateFrom, timeFrom, dateTo, timeTo,
+    selectedStates, finish: undefined, dateFrom, timeFrom, dateTo, timeTo,
     startWindow: range && { startedAfter: range.startedAfter, startedBefore: range.startedBefore },
   })
 }
@@ -61,7 +61,7 @@ export function useLinkedProcessFilters(engineId?: string | null) {
   React.useEffect(() => {
     if (!link || params.has('process')) return
     return useProcessesFilterStore.subscribe((next, prev) => {
-      if (next.selectedStates === prev.selectedStates && next.startWindow === prev.startWindow &&
+      if (next.finish === prev.finish && next.selectedStates === prev.selectedStates && next.startWindow === prev.startWindow &&
           next.dateFrom === prev.dateFrom && next.dateTo === prev.dateTo && next.timeFrom === prev.timeFrom &&
           next.timeTo === prev.timeTo && next.selectedProcess === prev.selectedProcess &&
           next.flowNode === prev.flowNode && next.searchValue === prev.searchValue) return

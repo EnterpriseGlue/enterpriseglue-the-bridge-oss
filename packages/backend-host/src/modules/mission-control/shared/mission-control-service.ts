@@ -16,6 +16,7 @@ import {
   getHistoricDecisionInstances,
   getUserOperationLog,
 } from '@enterpriseglue/shared/services/bpmn-engine-client.js'
+import { RequestBudget } from './instance-scope.js'
 import { MAX_RUNTIME_RESOURCE_PAGE_SIZE } from './runtime-resource-filter.js'
 import type { ProcessInstance, ActivityCountsByState, ActivityCountsByStateQueryParams } from '@enterpriseglue/shared/schemas/mission-control/process.js'
 import type { HistoricActivityInstance } from '@enterpriseglue/shared/types/bpmn-engine-api.js'
@@ -45,7 +46,7 @@ function startsWithinRange(startTime: string | null | undefined, { after, before
   return timestamp >= after && timestamp <= before
 }
 
-function isCanceledProcessInstance({ deleteReason, state }: { deleteReason?: string | null; state?: string | null }) {
+export function isCanceledProcessInstance({ deleteReason, state }: { deleteReason?: string | null; state?: string | null }) {
   return !!deleteReason || state === 'EXTERNALLY_TERMINATED' || state === 'INTERNALLY_TERMINATED'
 }
 
@@ -113,11 +114,25 @@ export async function getActiveActivityCounts(engineId: string, definitionId: st
   return counts
 }
 
+class DiagramLimit extends Error {}
+
+// In bounded mode each source is read once. A lookahead row detects overflow
+// without asking the engine to globally order or count the definition.
+async function* diagramBatches(budget: RequestBudget | undefined, ...args: Parameters<typeof engineBatches>) {
+  if (!budget) return yield* engineBatches(...args)
+  const [, path, query] = args
+  const limit = 1000
+  const rows = await budget.get<any[]>(path, { ...query, firstResult: 0, maxResults: limit + 1 })
+  if (!Array.isArray(rows) || rows.length > limit) throw new DiagramLimit()
+  if (rows.length) yield rows
+}
+
 async function countInstanceActivities(
   engineId: string,
   definitionId: string,
   range: ProcessStartTimeRange | undefined,
   distinct: boolean,
+  budget?: RequestBudget,
 ): Promise<ActivityCountsByState> {
   type HistoricProcess = {
     id: string
@@ -145,7 +160,7 @@ async function countInstanceActivities(
   if (summary) result.summary = summary
   const startedAfter = range && toEngineDate(range.after)
   const matching = new Map<string, HistoricProcess>()
-  for await (const processes of engineBatches(engineId, '/history/process-instance', {
+  for await (const processes of diagramBatches(budget, engineId, '/history/process-instance', {
     processDefinitionId: definitionId,
     startedAfter,
     startedBefore: range && toEngineDate(range.before),
@@ -160,7 +175,7 @@ async function countInstanceActivities(
   // A runtime instance need not have a history row yet. Only use history as
   // a prerequisite when the user explicitly filters on historic start time.
   if (distinct && !range) {
-    for await (const live of engineBatches(engineId, '/process-instance', { processDefinitionId: definitionId }, true)) {
+    for await (const live of diagramBatches(budget, engineId, '/process-instance', { processDefinitionId: definitionId }, true)) {
       for (const row of live) {
         if (row.definitionId !== definitionId) continue
         if (row.suspended) suspendedIds.add(row.id)
@@ -178,7 +193,7 @@ async function countInstanceActivities(
   async function rows<T>(path: string, query: EngineQuery, sortBy: string) {
     if (!distinct) return camundaGet<T[]>(engineId, path, query)
     const result: T[] = []
-    for await (const batch of engineBatches(engineId, path, query, true, sortBy)) result.push(...batch)
+    for await (const batch of diagramBatches(budget, engineId, path, query, true, sortBy)) result.push(...batch)
     return result
   }
 
@@ -190,7 +205,7 @@ async function countInstanceActivities(
     rows<HistoricActivityInstance>('/history/activity-instance', { ...activityQuery, canceled: true }, 'activityInstanceId'),
   ])
 
-  function increment(state: Exclude<keyof ActivityCountsByState, 'summary'>, activityId: string) {
+  function increment(state: Exclude<keyof ActivityCountsByState, 'summary' | 'coverage'>, activityId: string) {
     const counts = result[state]
     counts[activityId] = (counts[activityId] ?? 0) + 1
   }
@@ -264,7 +279,7 @@ async function countInstanceActivities(
   const seenEnd = new Set<string>()
   // The finished activity history is normally the largest collection by far.
   // Stream it in bounded pages rather than retaining every historic execution.
-  for await (const completed of engineBatches(engineId, '/history/activity-instance',
+  for await (const completed of diagramBatches(budget, engineId, '/history/activity-instance',
     { ...activityQuery, finished: true }, distinct, 'activityInstanceId')) {
     for (const { processInstanceId, activityId, activityType, endTime } of completed) {
       const process = matching.get(processInstanceId)
@@ -286,6 +301,15 @@ async function countInstanceActivities(
 export async function getActivityCountsByState(engineId: string, definitionId: string, filter: ActivityCountsByStateQueryParams = {}) {
   const range = getProcessStartTimeRange(filter)
   const distinct = filter.statusMode === 'instance'
+  if (filter.bounded === 'true') {
+    const budget = new RequestBudget(engineId, 3000)
+    try {
+      return await countInstanceActivities(engineId, definitionId, range, true, budget)
+    } catch (error) {
+      if (!(error instanceof DiagramLimit) && !budget.signal.aborted) throw error
+      return { coverage: 'unavailable' as const, active: {}, suspended: {}, incidents: {}, completed: {}, canceled: {} }
+    }
+  }
   if (range || distinct) return countInstanceActivities(engineId, definitionId, range, distinct)
 
   const [stats, suspendedInstances, canceledItems, completedItems] = await Promise.all([
