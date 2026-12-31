@@ -118,9 +118,9 @@ test('approved mail/Git upgrades and compatible runtime dependencies cannot regr
     '@vitest/mocker': [4, 1, 12],
     zod: [4, 6, 6],
     '@simple-git/argv-parser': [2, 0, 1],
-    glob: [14, 0, 2],
+    glob: [15, 0, 5],
     'ip-address': [10, 7, 4],
-    minimatch: [11, 0, 25],
+    minimatch: [11, 0, 31],
     nodemailer: [10, 1, 4],
     'proxy-addr': [2, 0, 8],
     'simple-git': [4, 0, 2],
@@ -139,19 +139,32 @@ test('approved mail/Git upgrades and compatible runtime dependencies cannot regr
   }
 })
 
+test('TypeORM and Archiver resolve patched glob and its required minimatch in the backend', () => {
+  const backend = createRequire(new URL('backend/package.json', root))
+  const archiver = createRequire(backend.resolve('archiver'))
+  for (const consumer of [backend.resolve('typeorm'), archiver.resolve('archiver-utils')]) {
+    const load = createRequire(consumer)
+    assert.ok(isAtLeast(load('glob/package.json').version, [15, 0, 5]), consumer)
+    const glob = createRequire(load.resolve('glob'))
+    assert.ok(isAtLeast(glob('minimatch/package.json').version, [11, 0, 31]), consumer)
+  }
+})
+
 test('TypeORM discovers only matching entity and migration files through its installed glob dependency', async () => {
   const requireBackend = createRequire(new URL('backend/package.json', root))
   const { importClassesFromDirectories } = requireBackend('typeorm/util/DirectoryExportedClassesLoader.js')
   const directory = await mkdtemp(join(tmpdir(), 'eg-typeorm-discovery-'))
   try {
     await mkdir(join(directory, 'nested'))
+    await mkdir(join(directory, 'nested', 'audit[2026]'))
+    await writeFile(join(directory, 'nested', 'audit[2026]', 'third.entity.cjs'), 'module.exports = class ThirdEntity {}')
     await writeFile(join(directory, 'first.entity.cjs'), 'module.exports = class FirstEntity {}')
     await writeFile(join(directory, 'nested/second.migration.cjs'), 'module.exports = class SecondMigration {}')
     await writeFile(join(directory, 'unmatched.cjs'), 'throw Error("unmatched module must not load")')
     const classes = await importClassesFromDirectories({ log() {} }, [
       join(directory, '**/*.entity.cjs'), join(directory, '**/*.migration.cjs'),
     ])
-    assert.deepEqual(classes.map(value => value.name).sort(), ['FirstEntity', 'SecondMigration'])
+    assert.deepEqual(classes.map(value => value.name).sort(), ['FirstEntity', 'SecondMigration', 'ThirdEntity'])
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

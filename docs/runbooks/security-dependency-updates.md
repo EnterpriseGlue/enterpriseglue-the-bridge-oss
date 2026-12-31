@@ -33,10 +33,12 @@ Application and frozen-bootstrap production stores consume this same patched
 lockfile. Rebuild and scan both exact images; standalone consumers must also
 refresh their own installed qs resolution.
 
-The workspace pins glob 14.0.6 and minimatch 11.0.9 for
-[CVE-2026-118773](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) and
-[CVE-2026-118764](https://github.com/advisories/GHSA-g3hv-75wg-m249).
-Glob 14.0.6 also addresses [CVE-2026-137196](https://github.com/advisories/GHSA-qxr8-q827-836c).
+The workspace pins glob 15.0.20 and minimatch 11.0.31. Glob 15.0.5 is
+the first version that covers all three findings in
+[the worker scan](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/issues/799)
+(CVE-2026-162270, CVE-2026-162274 and CVE-2026-162277).
+Check the packages resolved from TypeORM and archiver-utils with
+`node --test scripts/dependency-security-overrides.test.mjs`.
 TypeORM's actual entity/migration discovery and Archiver's recursive ZIP export
 must remain compatible with these major upgrades, including excluded files and
 Unicode paths. Keep the frozen bootstrap's compiled entities, migration
