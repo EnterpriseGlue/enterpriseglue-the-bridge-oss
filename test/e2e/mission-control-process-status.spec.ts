@@ -75,7 +75,7 @@ async function install(page: Page, baseURL: string, large = false) {
       const items = filtered ? rows.filter(row => row.hasIncident && (!id || id === (reviewParents.has(row.id) ? 'review' : 'archive'))) : rows
       const count = filtered ? items.length : summary.active + 40
       return send(pathname.endsWith('/count') ? { kind: 'exact', count, countedAt: new Date().toISOString() }
-        : { items, continuation: 'end' })
+        : count > items.length ? { items, continuation: 'more', nextCursor: 'page-two' } : { items, continuation: 'end' })
     }
     const pid = pathname.match(/process-instances\/([^/]+)/)?.[1]
     if (!pid) return send([])
@@ -322,6 +322,7 @@ test('explains the counts, filters affected instances and lets operators read bo
   await openOverview(page)
   const filter = page.getByRole('button', { name: '16 with incidents' })
   await expect(filter).toHaveAttribute('aria-pressed', 'false')
+  await page.getByRole('button', { name: 'Calculate total' }).click()
   await expect(page.getByText('71 Process Instances', { exact: true })).toBeVisible()
   await expect(page.locator('[data-node="review"][data-state="incidents"]')).toHaveText('2')
   if (process.env.PROCESS_STATUS_SCREENSHOTS && await page.getByText('Jobs', { exact: true }).isVisible()) {

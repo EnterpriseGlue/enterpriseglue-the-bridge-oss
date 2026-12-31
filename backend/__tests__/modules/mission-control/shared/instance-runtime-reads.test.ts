@@ -72,6 +72,45 @@ describe('engine-specific runtime reads for instance browsing', () => {
     }
   })
 
+  it('bounds ten readers per engine without queuing or sharing totals across grants', async () => {
+    const request = { engineId: 'one', filters: { completed: true, canceled: true } }
+    let finish!: (value: { count: number }) => void
+    post.mockImplementationOnce(() => new Promise(resolve => { finish = resolve })).mockResolvedValue({ count: 3 })
+    const pending = countInstances(ctx, request)
+    const other = { ...ctx, keys: ['orders'], tenantId: 'other' }
+    const declined = await Promise.all(Array.from({ length: 9 }, (_, i) =>
+      countInstances({ ...other, userId: 'other-' + i }, request)))
+    for (const result of declined) {
+      expect(result).toMatchObject({ kind: 'unavailable', reason: 'budget' })
+      expect(result).not.toHaveProperty('count')
+    }
+    expect(await countInstances({ ...other, keys: [] }, request)).toMatchObject({ kind: 'exact', count: 0 })
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(await countInstances(other, { ...request, engineId: 'two' })).toMatchObject({ count: 3 })
+    finish({ count: 100 })
+    expect(await pending).toMatchObject({ count: 100 })
+    expect(await countInstances(other, request)).toMatchObject({ count: 3 })
+    expect(post).toHaveBeenCalledTimes(3)
+    expect(post.mock.calls[2]![2]).toMatchObject({ processDefinitionKeyIn: ['orders'] })
+  })
+
+  it('retains the slot through a sibling error and releases it after rejection and cancellation', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const request = { engineId: 'one', filters: { completed: true } }
+    const denied = new BpmnEngineOperationError({ method: 'POST', path: HISTORY, status: 403 })
+    let reject!: (reason: Error) => void
+    post.mockRejectedValueOnce(new Error('unavailable'))
+      .mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
+      .mockResolvedValue({ count: 7 })
+    const pending = countInstances(ctx, request)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(await countInstances(ctx, request)).toMatchObject({ reason: 'budget' })
+    reject(denied)
+    await expect(pending).rejects.toBe(denied)
+    expect(await countInstances({ ...ctx, signal: AbortSignal.abort() }, request)).toMatchObject({ reason: 'timeout' })
+    expect(await countInstances(ctx, request)).toMatchObject({ count: 7 })
+  })
+
   it('retains a single runtime sort when history is empty', async () => {
     post.mockResolvedValue([])
     get.mockResolvedValueOnce([{ ...incident, tenantId: null, suspended: false }]).mockResolvedValueOnce([])

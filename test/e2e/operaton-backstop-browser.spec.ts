@@ -341,8 +341,9 @@ test.describe('Operaton native authorization backstop browser workflow', () => {
         await expect(incidentFilter).not.toBeChecked();
         await expect(completedFilter).toBeChecked();
         const instances = page.getByRole('tabpanel', { name: 'Process instances', exact: true });
-        // Completed-only totals reconcile multiple history reads, so the UI timestamps the measurement.
-        await expect(instances.getByRole('status')).toHaveText(/^1 shown · Last measured 1 at \S+/, { timeout: 30_000 });
+        // A complete first page proves the total without a history aggregate.
+        await expect(instances.getByRole('status')).toHaveText('1–1 of 1', { timeout: 30_000 });
+        await expect(instances.getByRole('button', { name: 'Calculate total' })).toHaveCount(0);
         const rows = instances.getByRole('row').filter({ has: page.getByRole('cell') });
         await expect(rows).toHaveCount(1);
         await expect(rows.getByRole('img', { name: 'Completed', exact: true })).toBeVisible();

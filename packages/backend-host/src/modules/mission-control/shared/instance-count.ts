@@ -6,12 +6,29 @@ import { HISTORY, RUNTIME, hasRuntime, hasHistory, partitions, predicates, Reque
 type Unavailable = Extract<InstanceCountResult, { kind: 'unavailable' }>['reason']
 const unavailable = (reason: Unavailable): InstanceCountResult => ({ kind: 'unavailable', reason, countedAt: new Date().toISOString() })
 
+// One table total per engine in this backend process. Never queue work or
+// share the result across callers, even if their visible filters match.
+const counting = new Set<string>()
+
+// Keep the slot until BOTH reads settle, including on an early rejection.
+async function pair(first: Promise<number>, second: Promise<number>) {
+  const [a, b] = await Promise.allSettled([first, second])
+  for (const result of [a, b]) {
+    if (result.status === 'rejected' && result.reason instanceof BpmnEngineOperationError &&
+        [401, 403].includes(result.reason.details?.engineStatus)) throw result.reason
+  }
+  if (a.status === 'rejected') throw a.reason
+  if (b.status === 'rejected') throw b.reason
+  return [a.value, b.value] as const
+}
+
 // No offsets or internal time windows here. A timeout, unsupported predicate
 // or state mismatch must never trigger the legacy all-pages fallback.
 export async function countInstances(ctx: BrowseContext, { engineId, filters: f }: InstanceCountRequest): Promise<InstanceCountResult> {
   const groups = partitions(ctx, f)
   if (!groups.length) return { kind: 'exact', count: 0, countedAt: new Date().toISOString() }
   if (f.search || f.activityId || (hasRuntime(f) && (f.startedAfter || f.startedBefore))) return unavailable('filter')
+  if (counting.has(engineId)) return unavailable('budget')
   const budget = new RequestBudget(engineId, 6000, ctx.signal)
   let calls = 0
   function count(path: typeof HISTORY | typeof RUNTIME, query: Query) {
@@ -19,6 +36,7 @@ export async function countInstances(ctx: BrowseContext, { engineId, filters: f 
     return budget.count(path, query)
   }
   let total = 0
+  counting.add(engineId)
   try {
     for (const part of groups) {
       if (hasRuntime(f)) {
@@ -29,7 +47,7 @@ export async function countInstances(ctx: BrowseContext, { engineId, filters: f 
         else {
           const selected = f.active && f.suspended ? {} : f.active ? { active: true } : { suspended: true }
           const additional = f.withIncidents ? (f.active ? { suspended: true } : { active: true }) : selected
-          const [all, incidents] = await Promise.all([live(selected), live({ ...additional, withIncident: true })])
+          const [all, incidents] = await pair(live(selected), live({ ...additional, withIncident: true }))
           if (!f.withIncidents && incidents > all) return unavailable('inconsistent')
           total += f.withIncidents ? all + incidents : all - incidents
         }
@@ -39,9 +57,9 @@ export async function countInstances(ctx: BrowseContext, { engineId, filters: f 
         const history = (filter: Query) => count(HISTORY, { ...base, ...filter })
         if (f.completed && f.canceled) total += await history({})
         else {
-          const [all, completed] = await Promise.all([history({}), history({ completed: true })])
+          const [all, completed] = await pair(history({}), history({ completed: true }))
           if (all !== completed) {
-            const [external, internal] = await Promise.all([history({ externallyTerminated: true }), history({ internallyTerminated: true })])
+            const [external, internal] = await pair(history({ externallyTerminated: true }), history({ internallyTerminated: true }))
             if (completed + external + internal !== all) return unavailable('inconsistent')
           }
           total += f.completed ? completed : all - completed
@@ -54,5 +72,7 @@ export async function countInstances(ctx: BrowseContext, { engineId, filters: f 
     if (error instanceof BpmnEngineOperationError && [401,403].includes(error.details?.engineStatus)) throw error
     if (error instanceof AppError && error.code === 'browse_budget') return unavailable('budget')
     return unavailable(budget.signal.aborted ? 'timeout' : 'engine')
+  } finally {
+    counting.delete(engineId)
   }
 }

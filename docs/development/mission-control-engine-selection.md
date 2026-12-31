@@ -734,7 +734,7 @@ sets. The host checks returned lineage and masks values before text search.
 The Processes view replaces a failed instance page and its navigation with
 an error state. A transient failure retries the same query. For `cursor_stale`
 or `invalid_cursor`, the full refresh drops the continuation, restarts on
-page one and refreshes the counts without changing filters. A `browse_budget`
+page one and clears the table total without changing filters. A `browse_budget`
 response needs narrower filters. A local 403 and an `ENGINE_OPERATION_REJECTED`
 response with an upstream 403 require different access checks. The UI uses
 the status and known codes to avoid rendering upstream response bodies.
@@ -768,14 +768,29 @@ Resuming replays the last consumed ID within its timestamp group. Concurrent
 cleanup or changes in membership can invalidate that anchor. Paging does
 not hold a database snapshot.
 
+The browser opens, filters, refreshes and pages the table without a
+`/query/count` request. On page one, `continuation: end` with full coverage
+proves the exact visible total, including zero. Otherwise **Calculate total**
+requests an aggregate for the current grants, engine and filters. The result
+persists across pages in that scope. A scope change cancels pending work.
+Search after masking, activity filters and runtime start bounds cannot be
+counted by the engine. A live-only fallback cannot prove the history total.
+
+Each backend process admits one table aggregate per engine ID. The limit
+does not span replicas or aliases of the same engine. A concurrent caller
+receives `kind: unavailable` with `reason: budget` immediately. It can retry
+manually. No work is queued and no totals are shared between users. One
+aggregate can issue two parallel engine reads. Both must settle before the
+slot is released. The limit controls host requests. Cancellation at the HTTP
+layer does not guarantee that the engine stops executing SQL.
+
 A count omits internal windows and page positions. A single native count
 is `exact` at measurement time. Combining disjoint reads produces
 `observed`. For example, Active plus Incidents counts active instances
 and suspended instances with incidents. A six-second deadline and an
 eight-call ceiling also apply across grant groups. An unsupported filter,
 unreconciled historic state or timeout returns `unavailable`. Never sum
-diagram activity badges to infer the table total. The client can count
-a complete first page when no aggregate is available.
+diagram activity badges to infer the table total.
 
 The bounded diagram request reads each required source once, with a
 lookahead after 1,000 records. It returns `coverage: unavailable` and
@@ -801,8 +816,13 @@ They are outside application builds and migration paths.
    respectively. History copies share timestamps in groups of four.
 3. From `backend`, run `pnpm exec vitest run test/qualification/instance-browse-scale.test.ts --config vitest.config.ts --maxWorkers=1 --silent=false`.
    Use `EG_HISTORY_SCALE_LOAD=true` for 100 measured pages per filter with
-   ten readers. The harness replaces the engine configuration lookup and
-   uses the actual REST transport, persistence and engine queries.
+   ten readers, followed by ten simultaneous manual totals and next pages.
+   The harness replaces the engine configuration lookup and uses the actual
+   REST transport, persistence and engine queries. For GET compatibility,
+   set `EG_MC_RUNTIME_GET_ENGINE_IDS=fixture` and point the test URL at a
+   loopback proxy that rejects POST on `/process-instance` and
+   `/process-instance/count` while allowing history POSTs. Verify both
+   denials separately before measuring traffic.
 4. To add incidents and legacy records, run `node live.mjs` in the fixture
    directory, execute `legacy.sql` once in the same schema and set
    `EG_HISTORY_SCALE_LEGACY=true`. Repeat the test. The cancellation
@@ -860,7 +880,8 @@ Carbon `Edit` pencil opens the existing modification flow for the running
 instance, even when the summary displays a selected activity.
 
 React Query keys separate engines, definition versions, start bounds and
-instance filters. Refreshing the list also refreshes the counts. The sidebar
+instance filters. Refreshing the list refreshes diagram counts and clears the
+on-demand table total. The sidebar
 summary lives only for the mounted overview. Child navigation uses recorded
 `calledProcessInstanceId` values in the current engine and tenant. Each
 child detail read is independently authorized.

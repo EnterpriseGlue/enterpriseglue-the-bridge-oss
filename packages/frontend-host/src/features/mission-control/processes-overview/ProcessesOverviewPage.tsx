@@ -402,15 +402,28 @@ export default function ProcessesOverviewPage() {
     definitionLinkPending: definitionLinkPending || filterLinkPending,
   })
 
-  const { page, setPage, total, countQ, offset, hasNext, continuation, coverage } = processesData
+  const { page, setPage, total, countQ, canCount, countSupported, offset, hasNext, continuation, coverage } = processesData
   const shown = processesData.instQ.data?.length ?? 0
-  const measured = countQ?.data?.kind === 'observed'
+  const measured = canCount && countQ?.data?.kind === 'observed'
   const incomplete = coverage === 'liveOnly' || (total !== undefined &&
     (total < offset + shown || (hasNext && total === 0) || (continuation === 'more' && total === offset + shown)))
   const missingDefinition = !!selectedVersion && !processesData.defIdForVersion
   const listUnavailable = missingDefinition || processesData.instQ.isError || processesData.instQ.isLoading
   const countKnown = total !== undefined && !incomplete && !listUnavailable
   const countText = countKnown ? total.toLocaleString() : undefined
+  const narrowForCount = !countSupported || (countQ?.data?.kind === 'unavailable' &&
+    ['filter', 'inconsistent'].includes(countQ.data.reason))
+  const showCountAction = canCount && !countKnown && !narrowForCount && !countQ.isFetching
+  function instanceCountStatus() {
+    if (countText && !measured) return shown ? `${offset + 1}–${offset + shown} of ${countText}` : ''
+    const parts = shown ? [`${shown} shown`] : []
+    if (coverage === 'liveOnly') parts.push('Live only · History unavailable')
+    else if (countKnown && countQ.data) parts.push(`Last measured ${countText} at ${new Date(countQ.data.countedAt).toLocaleTimeString()}`)
+    else if (narrowForCount) parts.push('Total unavailable · Narrow the filter')
+    else if (countQ.isFetching) parts.push('Counting…')
+    else if (canCount && !countQ.isPending) parts.push('Total unavailable')
+    return parts.join(' · ')
+  }
   const pageScope = JSON.stringify([processesData.filterKey, page])
   React.useEffect(() => {
     setSelectedMap({})
@@ -1098,16 +1111,16 @@ export default function ProcessesOverviewPage() {
                 : countText && !measured ? `${countText} Process ${total === 1 ? 'Instance' : 'Instances'}` : 'Process Instances'}
             </div>
             {!hasSelection && !listUnavailable && countQ && (
-              <span role="status" style={{ fontWeight: 400, fontVariantNumeric: 'tabular-nums' }}>
-                {shown > 0 && (countText && !measured
-                  ? `${offset + 1}–${offset + shown} of ${countText}`
-                  : `${shown} shown · `)}
-                {coverage === 'liveOnly' ? 'Live only · History unavailable' : countQ.isFetching ? 'Counting…'
-                  : !countKnown && countQ.data?.kind === 'unavailable' && ['filter', 'inconsistent', 'budget'].includes(countQ.data.reason)
-                    ? 'Total unavailable · Narrow the filter'
-                  : !countKnown ? <>Total unavailable <Button kind="ghost" size="sm" onClick={() => void countQ.refetch()}>Retry count</Button></>
-                  : measured && countQ.data ? `Last measured ${countText} at ${new Date(countQ.data.countedAt).toLocaleTimeString()}` : null}
-              </span>
+              <>
+                <span role="status" style={{ fontWeight: 400, fontVariantNumeric: 'tabular-nums' }}>
+                  {instanceCountStatus()}
+                </span>
+                {showCountAction && (
+                  <Button kind="ghost" size="sm" onClick={() => void countQ.refetch()}>
+                    {countQ.isPending ? 'Calculate total' : 'Retry count'}
+                  </Button>
+                )}
+              </>
             )}
             {!hasSelection && showIncidentSummary && (
               <div className="eg-status-filter">
