@@ -1,0 +1,53 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "worker-glob-security",
+  "type": "security",
+  "scope": "backend",
+  "breaking": false,
+  "audiences": [
+    "operators",
+    "security"
+  ],
+  "summary": "Update glob in the backend worker and managed shard bootstrap to fix three file matching vulnerabilities.",
+  "userImpact": [],
+  "upgrade": {
+    "required": false,
+    "instructions": [
+      "Deploy the updated backend image through the usual upgrade process. Use the matching bootstrap image for new installations."
+    ]
+  },
+  "configuration": [],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": [
+      "The dependency update leaves the migration inventory and schema plan unchanged."
+    ]
+  },
+  "security": [
+    "The workspace pins glob 15.0.20 for CVE-2026-162270, CVE-2026-162274 and CVE-2026-162277, with minimatch 11.0.31."
+  ],
+  "documentation": [
+    "docs/runbooks/security-dependency-updates.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "runtime-maintainers",
+    "pages": [],
+    "reason": "Only internal file matching dependencies change. The installation procedure and user controls stay the same."
+  },
+  "knownLimitations": [],
+  "rollback": [
+    "Use a previously qualified image only after checking its security report for the affected glob versions."
+  ],
+  "validation": [
+    "Check the installed TypeORM and archiver-utils dependency trees, entity and migration discovery, and ZIP export exclusions.",
+    "Run the PostgreSQL bootstrap checks and scan the final backend and bootstrap images."
+  ],
+  "packages": []
+}

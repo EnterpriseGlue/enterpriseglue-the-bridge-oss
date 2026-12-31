@@ -25,9 +25,9 @@ overrides:
   'semver@6': 6.3.2
   'semver@7': 7.8.6
   form-data: ^4.0.6
-  glob: 14.0.6
+  glob: 15.0.20
   ip-address: ^10.7.4
-  minimatch: 11.0.25
+  minimatch: 11.0.31
   morgan: ^1.12.1
   nodemailer: 10.1.4
   proxy-addr: ^2.0.8
