@@ -1,0 +1,66 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "mission-control-runtime-read-compatibility",
+  "type": "fix",
+  "scope": "mission-control",
+  "breaking": false,
+  "audiences": [
+    "operators",
+    "developers",
+    "security"
+  ],
+  "summary": "Restore process instance browsing and totals for engines whose gateway accepts runtime queries only over GET.",
+  "userImpact": [
+    "Operators can select compatible runtime reads for individual engine connections.",
+    "Runtime instance totals now honor the parent instance filter in both modes."
+  ],
+  "upgrade": {
+    "required": false,
+    "instructions": [
+      "For selected connections, verify GET /process-instance and GET /process-instance/count with the engine service account. History page and count queries still require POST."
+    ]
+  },
+  "configuration": [
+    "Set EG_MC_RUNTIME_GET_ENGINE_IDS to a comma-separated list of exact engine IDs on the backend. Restart the backend. Other connections continue using POST."
+  ],
+  "api": {
+    "compatibility": "none",
+    "changes": []
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "Disable caching and redact query strings at the engine and gateway before enabling GET. Authorization failures never trigger a retry with a different method.",
+    "Engine read warnings include the method, endpoint and available status without request parameters or response bodies."
+  ],
+  "documentation": [
+    "docs/reference/configuration-matrix.md"
+  ],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "Mission Control",
+    "pages": [],
+    "reason": "The optional engine transport setting is operated through the backend environment. The browser workflow and public API are unchanged."
+  },
+  "knownLimitations": [
+    "History queries still use POST to preserve the cursor order. GET queries over 6,144 encoded bytes or with ambiguous list values require a narrower scope or a POST-capable connection."
+  ],
+  "rollback": [
+    "Remove the engine ID from EG_MC_RUNTIME_GET_ENGINE_IDS and restart the backend to restore POST reads."
+  ],
+  "validation": [
+    "Verified instance IDs, page continuity and totals with Operaton in both modes. Exercised scoped access, gateway denials, request limits and sanitized errors."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.36.1",
+      "newVersion": "0.36.2",
+      "impact": "patch"
+    }
+  ]
+}

@@ -153,6 +153,7 @@ for the Oracle image, deployment mounts, upgrade, and encryption evidence.
 | EMAIL_SMTP_USER | No | SMTP username when `EMAIL_PROVIDER=smtp` |
 | CAMUNDA_BASE_URL | No | External Camunda engine |
 | EG_ENGINE_ALLOWED_HOSTS | Required for production engine traffic | unset | Comma-separated exact host names or narrow organizational patterns such as `*.engines.example.com` for direct engines, sidecars, and OAuth token endpoints; public/effective-suffix patterns are rejected and private hosts require an exact entry |
+| EG_MC_RUNTIME_GET_ENGINE_IDS | No | unset | Comma-separated exact connection IDs for [Mission Control runtime GET queries](#mission-control-runtime-get-queries). All other connections keep POST. |
 | EG_ENFORCE_ENGINE_ENDPOINT_POLICY | No | true in production | Enforce HTTPS and `EG_ENGINE_ALLOWED_HOSTS`; production cannot disable the policy, while `true` exercises it outside production |
 | EG_ENGINE_ALLOW_PRIVATE_HOSTS | No | false | Additional explicit opt-in for a reviewed private/address-literal/single-label/loopback/Docker-local engine or sidecar; also requires an exact allowlist entry |
 | EG_ALLOW_INSECURE_ENGINE_HTTP | No | false | Separate temporary migration override for an allowlisted private HTTP endpoint; it does not bypass the private-host opt-in |
@@ -200,6 +201,35 @@ Provider-neutral SSO callbacks are global:
 
 Tenant-scoped login pages pass tenant context through OAuth `state` or SAML
 `RelayState`; do not register `/api/t/:tenantSlug/...` callback URLs with Entra.
+
+### Mission Control runtime GET queries
+
+Use this setting only for registered connections where the service account is
+authorized to read runtime instances over GET. Verify that the gateway forwards
+all filters, disables caching for these reads and redacts query strings from
+access logs. Query strings can contain instance, definition and tenant IDs.
+
+Set `EG_MC_RUNTIME_GET_ENGINE_IDS` on each backend replica and restart the
+backend. Use the engine connection IDs, separated by commas. Remove the IDs
+and restart to restore the default. The browser continues to POST to
+`/mission-control-api/process-instances/query` and its `/count` subresource.
+
+| From Mission Control to the engine REST base | Default | Selected connection |
+|---|---|---|
+| `/process-instance` and `/process-instance/count` | POST | GET |
+| `/history/process-instance` and `/history/process-instance/count` | POST | POST |
+
+This setting applies to the instance browser and its total. History paging
+needs the second sort key to resume reliably at equal timestamps. A denied
+request is never retried with another method. An encoded runtime query over
+6,144 bytes or an ambiguous list value such as a tenant ID containing a comma
+cannot be sent safely. The affected page reports a filter error or the total
+is unavailable. Narrow the filter or use a connection that accepts POST.
+
+In the backend logs, look for `event.action=process_instance_read` on engine
+read failures. Check `engine.method`, `engine.endpoint`, `event.code` and
+`engine.status` when available. With [JSON logging](observability-logs.md#json-records)
+use `request.id` to match the browser-facing request to the engine call.
 
 ### Transactional message templates
 

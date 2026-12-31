@@ -14,11 +14,9 @@ export async function countInstances(ctx: BrowseContext, { engineId, filters: f 
   if (f.search || f.activityId || (hasRuntime(f) && (f.startedAfter || f.startedBefore))) return unavailable('filter')
   const budget = new RequestBudget(engineId, 6000, ctx.signal)
   let calls = 0
-  async function count(path: string, query: Query): Promise<number> {
+  function count(path: typeof HISTORY | typeof RUNTIME, query: Query) {
     calls++
-    const result = await budget.post<{count: number}>(path + '/count', query)
-    if (!Number.isSafeInteger(result?.count) || result.count < 0) throw new Error('Invalid engine count')
-    return result.count
+    return budget.count(path, query)
   }
   let total = 0
   try {
