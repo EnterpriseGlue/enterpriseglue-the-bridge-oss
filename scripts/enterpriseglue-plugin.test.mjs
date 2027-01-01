@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 
@@ -8,6 +8,7 @@ import { pngDimensions } from '../plugins/enterpriseglue-dev-workflows/skills/en
 import { selectAuthzLanes } from '../plugins/enterpriseglue-dev-workflows/skills/enterpriseglue-access-governance-verify/scripts/select-authz-lanes.mjs'
 import { analyzeParity } from '../plugins/enterpriseglue-dev-workflows/skills/enterpriseglue-contract-parity/scripts/check-contract-parity.mjs'
 import { evaluateRepositoryLifecycle, loadRepositoryLifecycle } from '../plugins/enterpriseglue-dev-workflows/scripts/check-repository-lifecycle.mjs'
+import { checkReleaseSecurity } from '../plugins/enterpriseglue-dev-workflows/skills/enterpriseglue-release/scripts/check-release-security.mjs'
 
 const root = new URL('..', import.meta.url).pathname
 const pluginRoot = join(root, 'plugins/enterpriseglue-dev-workflows')
@@ -175,6 +176,58 @@ test('lifecycle-sensitive skills consult the shared repository registry', () => 
     const instructions = readFileSync(join(pluginRoot, 'skills', skill, 'SKILL.md'), 'utf8')
     assert.match(instructions, /repository-lifecycle\.json/, `${skill} lifecycle registry`)
   }
+})
+
+function securityFixture({ alerts = [], issues = [], findings = [], version = 'v1.0.0', missing, conclusion = 'success' } = {}) {
+  return (...args) => {
+    if (args[0] === 'api') {
+      assert.deepEqual(args.slice(1, 3), ['--paginate', '--slurp'])
+      assert.match(args[3], /state=open/)
+      return JSON.stringify([[], args[3].includes('dependabot/alerts') ? alerts : issues])
+    }
+    if (args[0] === 'release') return JSON.stringify({ tagName: 'v1.0.0' })
+    if (args[1] === 'list') return JSON.stringify([{ databaseId: 99, conclusion }])
+    assert.deepEqual(args.slice(0, 3), ['run', 'download', '99'])
+    assert.equal(args.at(-1), 'security-nightly-99')
+    for (const image of ['backend', 'frontend']) {
+      if (missing === image) continue
+      const name = 'ghcr.io/enterpriseglue/enterpriseglue-the-bridge-oss-' + image
+      writeFileSync(join(args[args.indexOf('--dir') + 1], image + '-trivy.json'), JSON.stringify({
+        ArtifactName: name + ':latest', CreatedAt: '2026-01-01T02:00:00Z',
+        Metadata: {
+          RepoDigests: [name + '@sha256:' + 'a'.repeat(64)],
+          ImageConfig: { config: { Labels: { 'org.opencontainers.image.version': version } } },
+        },
+        Results: [{ Target: 'Node.js', Vulnerabilities: image === 'backend' ? findings : undefined }],
+      }))
+    }
+  }
+}
+
+test('release skill checks published Trivy reports even on a green nightly and reads every Dependabot page', () => {
+  const skill = readFileSync(join(pluginRoot, 'skills/enterpriseglue-release/SKILL.md'), 'utf8')
+  assert.match(skill, /Before preparing or merging a release PR[\s\S]*check-release-security\.mjs/)
+  assert.equal(checkReleaseSecurity(securityFixture()).review, false)
+  const nightly = checkReleaseSecurity(securityFixture({ findings: [
+    { VulnerabilityID: 'CVE-example', PkgName: 'example', Severity: 'LOW', FixedVersion: '1.2.3' },
+  ] }))
+  assert.equal(nightly.review, true)
+  assert.equal(nightly.trivy[0].findings[0].fixed, '1.2.3')
+  const alerts = checkReleaseSecurity(securityFixture({ alerts: [{
+    number: 7, security_advisory: { ghsa_id: 'GHSA-example' }, dependency: { package: { name: 'example' } },
+    security_vulnerability: { severity: 'high', first_patched_version: null },
+  }] }))
+  assert.equal(alerts.review, true)
+  assert.equal(alerts.dependabot[0].number, 7)
+  assert.equal(checkReleaseSecurity(securityFixture({ issues: [{ title: 'Nightly Security Drift', number: 9 }] })).review, true)
+})
+
+test('release security cannot report clean on inaccessible, missing or mismatched evidence', () => {
+  assert.throws(() => checkReleaseSecurity(() => { throw new Error('HTTP 403') }), /403/)
+  assert.throws(() => checkReleaseSecurity(() => '[]'), /Incomplete GitHub/)
+  assert.throws(() => checkReleaseSecurity(securityFixture({ missing: 'frontend' })), /frontend-trivy/)
+  assert.throws(() => checkReleaseSecurity(securityFixture({ version: 'v0.9.9' })), /mismatched/)
+  assert.throws(() => checkReleaseSecurity(securityFixture({ conclusion: 'failure' })), /failed Security Nightly/)
 })
 
 test('delivery skills distinguish package publication from staging and production state', () => {

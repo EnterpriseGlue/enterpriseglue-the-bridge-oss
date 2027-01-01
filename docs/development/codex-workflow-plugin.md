@@ -63,6 +63,28 @@ Release Please PRs cannot be merged by the shipping default or PR autopilot.
 See [Release-note and versioning process](release-notes-process.md) for the
 non-publishing preparation and explicit batch publication dispatch.
 
+### Release security inventory
+
+Run the following read-only check before release preparation and again
+before publication. The GitHub CLI needs access to Dependabot alerts,
+issues, releases, Actions runs and their artifacts in the OSS repository.
+
+```bash
+node plugins/enterpriseglue-dev-workflows/skills/enterpriseglue-release/scripts/check-release-security.mjs
+```
+
+Exit 0 means no open alerts, drift issue or nightly image findings. Exit 1
+means the check could not establish complete evidence. Exit 2 lists items
+for review, including lower severities in a successful nightly run. Keep
+the output private. Compare the published image digests, scan dates and
+affected dependency paths with the proposed release. A fix on main can
+already cover a finding in the published image. Verify it in the candidate
+scans and check the new published images before closing the issue.
+See [Security dependency updates](../runbooks/security-dependency-updates.md)
+for runtime verification.
+
+### Workflow coverage
+
 The plugin contains the existing EnterpriseGlue lifecycle skills plus focused
 documentation-governance, PR-readiness, UI-evidence, access-governance
 verification, contract-parity, and plugin-development skills. The OSS

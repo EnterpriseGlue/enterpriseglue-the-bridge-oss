@@ -1,0 +1,32 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "release-security-preflight",
+  "type": "security",
+  "scope": "release",
+  "breaking": false,
+  "audiences": ["developers", "security"],
+  "summary": "Check open Dependabot alerts and published-image Trivy findings before releasing. Guard against reintroducing vulnerable glob versions.",
+  "userImpact": [],
+  "upgrade": {
+    "required": false,
+    "instructions": ["Release maintainers can reinstall enterpriseglue-dev-workflows 0.1.20 and start a new Codex session to load the updated release skill."]
+  },
+  "configuration": [],
+  "api": { "compatibility": "none", "changes": [] },
+  "database": { "migrations": [], "rollbackSupported": true, "notes": [] },
+  "security": [
+    "The glob 15.0.20 pin also covers CVE-2026-162268. Regression checks now require at least 15.0.14 in the lockfile and the backend consumers."
+  ],
+  "documentation": ["docs/development/codex-workflow-plugin.md", "docs/runbooks/security-dependency-updates.md"],
+  "customerDocumentation": {
+    "impact": "none",
+    "owner": "release-maintainers",
+    "pages": [],
+    "reason": "The release inventory and regression checks run in maintainer tooling only."
+  },
+  "knownLimitations": ["Nightly reports describe the published backend and frontend. Candidate qualification still scans the exact release images."],
+  "rollback": ["If reverting the workflow plugin, inspect open Dependabot alerts and both nightly Trivy reports manually. Keep the patched glob pin."],
+  "validation": ["Check the release inventory against published scan artifacts and exercise missing evidence, open alerts and clean reports in the workflow plugin tests."],
+  "packages": []
+}
