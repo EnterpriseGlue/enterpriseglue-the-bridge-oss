@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.50.2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.50.1...v0.50.2) (2027-01-01)
+
+### Changes
+
+- **mission-control:** Load process instance pages independently of totals and support engines that require GET for runtime reads.
+- **release:** Check open Dependabot alerts and published-image Trivy findings before releasing. Guard against reintroducing vulnerable glob versions.
+- **backend:** Update glob in the backend worker and managed shard bootstrap to fix three file matching vulnerabilities.
+
+Full upgrade, compatibility and verification details: [v0.50.2 release notes](docs/releases/v0.50.2.md).
+
 ## [0.50.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.50.0...v0.50.1) (2026-12-30)
 
 ### Changes
