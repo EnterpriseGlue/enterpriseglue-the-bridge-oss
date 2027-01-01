@@ -139,6 +139,11 @@ independent and is unnecessary for these diagnostics.
 | `process_instance_page` | `page.position` is `first` or `next`. Successful pages include `page.continuation` (`more`, `unknown`, `end`) and `page.live_only` for the runtime fallback. |
 | `process_instance_count` | `count.phase` distinguishes `sync`, `start`, `poll` and `worker`. `count.state` distinguishes waiting, pending, exact, observed, unavailable, expired, denied and failed outcomes. |
 
+A successful method switch emits a warning with `engine.fallback_from`,
+`engine.method` and `event.outcome=success`. Match its request ID to the
+preceding 405 or 501 to see which runtime endpoint rejected the first method.
+Subsequent reads using the remembered method need only debug logging.
+
 Divide `event.duration` by 1,000,000 for milliseconds. The worker duration
 includes result storage. Start and poll durations measure their own requests.
 For example, an HTTP 502 paired with `ENGINE_OPERATION_REJECTED` and

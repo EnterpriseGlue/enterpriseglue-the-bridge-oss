@@ -1,4 +1,5 @@
-import { camundaPost, camundaGet } from '@enterpriseglue/shared/services/bpmn-engine-client.js'
+import { config } from '@enterpriseglue/shared/config/index.js'
+import { BpmnEngineOperationError, camundaPost, camundaGet } from '@enterpriseglue/shared/services/bpmn-engine-client.js'
 import { AppError } from '@enterpriseglue/shared/middleware/errorHandler.js'
 import { traceInstanceRead } from './instance-diagnostics.js'
 import type { InstanceFilters, ProcessInstance } from '@enterpriseglue/shared/schemas/mission-control/process.js'
@@ -100,37 +101,40 @@ function runtimeParams(body: Query, page?: PageBounds) {
   return params
 }
 
+type ReadMethod = 'POST' | 'GET'
+
+// Per replica, cache only a successful method choice. No results or permissions.
+const preferGetUntil = new Map<string, number>()
+const METHOD_TTL_MS = 5 * 60_000
+const MAX_METHOD_HINTS = 512
+
 export class RequestBudget {
   private calls = 0
-  private readonly runtimeGet: boolean
   readonly signal: AbortSignal
-  constructor(private engine: string, private ms: number, private caller?: AbortSignal) {
-    const ids = process.env.EG_MC_RUNTIME_GET_ENGINE_IDS?.split(',')
-    this.runtimeGet = engine.length > 0 && ids?.some(id => id.trim() === engine) === true
+  constructor(private engine: string, private ms: number, private caller?: AbortSignal, private tenantId?: string | null) {
     const timeout = AbortSignal.timeout(ms)
     this.signal = caller ? AbortSignal.any([caller, timeout]) : timeout
   }
   get remaining() { return 8 - this.calls }
-  private attempt<T>(method: 'GET' | 'POST', endpoint: string, read: () => Promise<T>) {
+  private attempt<T>(method: ReadMethod, endpoint: string, read: () => Promise<T>, fallbackFrom?: ReadMethod) {
     return traceInstanceRead(method, endpoint, this.signal, this.caller, () => {
       this.signal.throwIfAborted()
       if (!this.remaining) throw new AppError('browse_budget', 'Narrow your process or time filters', 422)
       this.calls++
       return read()
-    })
+    }, fallbackFrom)
   }
   get<T>(path: string, query: Query): Promise<T> {
     return this.attempt('GET', path, () => camundaGet<T>(this.engine, path, query, this.signal))
   }
-  private read(path: Collection, body: Query, page?: PageBounds) {
+  private async read(path: Collection, body: Query, page?: PageBounds) {
     const endpoint = page ? path : path + '/count'
-    const useGet = path === RUNTIME && this.runtimeGet
-    return this.attempt(useGet ? 'GET' : 'POST', endpoint, async () => {
+    const send = (method: ReadMethod, fallbackFrom?: ReadMethod) => this.attempt(method, endpoint, async () => {
       const suffix = page ? '?firstResult=' + page.firstResult + '&maxResults=' + page.maxResults : ''
       // Only a background count needs a longer transport timeout. The
       // combined signal still bounds the whole job across every partition.
       const timeout: [number] | [] = !page && this.ms > 6000 ? [this.ms] : []
-      const result = useGet
+      const result = method === 'GET'
         ? await camundaGet(this.engine, endpoint, runtimeParams(body, page), this.signal, ...timeout)
         : await camundaPost(this.engine, endpoint + suffix, body, this.signal, ...timeout)
       if (page && (!Array.isArray(result) || result.length > page.maxResults)) {
@@ -144,7 +148,29 @@ export class RequestBudget {
         return count
       }
       return result
-    })
+    }, fallbackFrom)
+
+    if (path !== RUNTIME) return send('POST')
+    if (config.mcRuntimeQueryMethod !== 'AUTO') return send(config.mcRuntimeQueryMethod)
+
+    const key = JSON.stringify([this.tenantId, this.engine, endpoint])
+    const preferred = (preferGetUntil.get(key) ?? 0) > Date.now() ? 'GET' : 'POST'
+    try {
+      return await send(preferred)
+    } catch (error) {
+      const alternative = preferred === 'POST' ? 'GET' : 'POST'
+      if (!(error instanceof BpmnEngineOperationError) || !error.rejectedMethodAllows(alternative)) throw error
+      if (preferred === 'GET') preferGetUntil.delete(key)
+      if (this.signal.aborted || !this.remaining) throw error
+      const result = await send(alternative, preferred)
+      if (alternative === 'GET') {
+        if (preferGetUntil.size >= MAX_METHOD_HINTS && !preferGetUntil.has(key)) {
+          preferGetUntil.delete(preferGetUntil.keys().next().value!)
+        }
+        preferGetUntil.set(key, Date.now() + METHOD_TTL_MS)
+      }
+      return result
+    }
   }
   async count(path: typeof HISTORY | typeof RUNTIME, body: Query): Promise<number> {
     return await this.read(path, body) as number

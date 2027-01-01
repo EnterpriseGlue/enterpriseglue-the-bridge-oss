@@ -30,7 +30,7 @@ export async function countInstances(ctx: BrowseContext, { engineId, filters: f,
   if (!groups.length) return { kind: 'exact', count: 0, countedAt: new Date().toISOString() }
   if (f.search || f.activityId || (hasRuntime(f) && (f.startedAfter || f.startedBefore))) return unavailable('filter')
   if (counting.has(engineId)) return unavailable('budget')
-  const budget = new RequestBudget(engineId, background ? BACKGROUND_COUNT_MS : 6000, ctx.signal)
+  const budget = new RequestBudget(engineId, background ? BACKGROUND_COUNT_MS : 6000, ctx.signal, ctx.tenantId)
   let calls = 0
   function count(path: typeof HISTORY | typeof RUNTIME, query: Query) {
     calls++

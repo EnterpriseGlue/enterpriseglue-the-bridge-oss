@@ -486,7 +486,9 @@ function inferOperationClass(method: string, path: string): string {
  * denial and avoid exposing engine URLs or response bodies to callers.
  */
 export class BpmnEngineOperationError extends AppError {
-  constructor(input: { method: string; path: string; status: number; connectionMode?: 'direct' | 'customer_sidecar' }) {
+  readonly #allowedReads?: string[]
+
+  constructor(input: { method: string; path: string; status: number; connectionMode?: 'direct' | 'customer_sidecar'; allow?: string | null }) {
     super(
       'ENGINE_OPERATION_REJECTED',
       'The engine rejected the requested operation',
@@ -497,6 +499,12 @@ export class BpmnEngineOperationError extends AppError {
         ...(input.connectionMode === 'customer_sidecar' ? { connectionMode: input.connectionMode } : {}),
       },
     )
+    // Keep only known verbs. Never expose the raw Allow header in error details.
+    this.#allowedReads = input.allow?.split(',').map(value => value.trim()).filter(value => value === 'GET' || value === 'POST')
+  }
+
+  rejectedMethodAllows(method: 'GET' | 'POST') {
+    return [405, 501].includes(this.details?.engineStatus) && (this.#allowedReads?.includes(method) ?? true)
   }
 }
 
@@ -826,7 +834,7 @@ async function camundaGetUsingConnection<T = unknown>(engineId: string, cfg: Eng
     const { response: res, diagnostics } = await fetchBpmnEngineEndpoint(cfg, { engineId, method: 'GET', path: requestPath, ...(signal && { retry: 'never' as const }), ...(timeoutMs && { timeoutMs }) }, signal ? { signal } : undefined)
     if (!res.ok) {
       await res.text().catch(() => '')
-      throw new BpmnEngineOperationError({ method: 'GET', path, status: res.status, connectionMode: diagnostics.connectionMode })
+      throw new BpmnEngineOperationError({ method: 'GET', path, status: res.status, connectionMode: diagnostics.connectionMode, allow: res.headers?.get?.('allow') })
     }
     const decoded = await decodeBpmnEngineResponse<T>(res, { method: 'GET', path, connectionMode: diagnostics.connectionMode })
     let result: unknown = decoded
@@ -870,7 +878,7 @@ async function camundaSendWithConnection<T = unknown>(engineId: string, cfg: Eng
     })
     if (!res.ok) {
       await res.text().catch(() => '')
-      throw new BpmnEngineOperationError({ method, path, status: res.status, connectionMode: diagnostics.connectionMode })
+      throw new BpmnEngineOperationError({ method, path, status: res.status, connectionMode: diagnostics.connectionMode, allow: res.headers?.get?.('allow') })
     }
     if (expectNoContent && res.status !== 204) {
       await res.text().catch(() => '')

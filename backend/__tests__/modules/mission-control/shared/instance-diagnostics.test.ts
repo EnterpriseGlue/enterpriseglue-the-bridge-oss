@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { config } from '@enterpriseglue/shared/config/index.js'
 import * as logging from '@enterpriseglue/shared/config/logging.js'
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js'
 import { AppError } from '@enterpriseglue/shared/middleware/errorHandler.js'
@@ -30,12 +31,13 @@ function configure(format = 'json', level = 'debug') {
 }
 
 describe('instance diagnostics', () => {
+  const originalMethod = config.mcRuntimeQueryMethod
   beforeEach(() => {
     lines.length = 0
     for (const method of ['debug', 'log', 'info', 'warn', 'error'] as const) {
       vi.spyOn(console, method).mockImplementation((...args) => { lines.push(args.join(' ')) })
     }
-    vi.stubEnv('EG_MC_RUNTIME_GET_ENGINE_IDS', engineId)
+    config.mcRuntimeQueryMethod = 'GET'
     configure()
     get.mockReset()
     post.mockReset()
@@ -47,7 +49,7 @@ describe('instance diagnostics', () => {
     }) } as any)
   })
   afterEach(() => {
-    vi.unstubAllEnvs()
+    config.mcRuntimeQueryMethod = originalMethod
     vi.restoreAllMocks()
     expect(lines.join('\n')).not.toMatch(/private-|firstResult|maxResults|Authorization|Bearer |password|https?:|9876543210|v2:/)
   })
@@ -146,6 +148,23 @@ describe('instance diagnostics', () => {
     expect(lines[0]).toContain('"endpoint":"other"')
     expect(lines[1]).toContain('"code":"unexpected"')
     expect(lines[1]).not.toContain('123456')
+  })
+
+  it('warns when automatic fallback succeeds without logging headers, IDs or filter values', async () => {
+    configure('json', 'info')
+    config.mcRuntimeQueryMethod = 'AUTO'
+    const budget = new RequestBudget(engineId, 3000, undefined, ctx.tenantId)
+    post.mockRejectedValueOnce(new BpmnEngineOperationError({
+      method: 'POST', path: RUNTIME + '?private-query', status: 405, allow: 'GET, private-header',
+    }))
+    get.mockResolvedValue([])
+    await budget.rows(RUNTIME, { processInstanceIds: ['private-instance'] }, 1)
+    await budget.rows(RUNTIME, {}, 1)
+    expect(json()).toMatchObject([
+      { log: { level: 'warn' }, engine: { method: 'POST', endpoint: RUNTIME, status: 405 } },
+      { log: { level: 'warn' }, engine: { method: 'GET', endpoint: RUNTIME, fallback_from: 'POST' },
+        event: { action: 'process_instance_read', outcome: 'success' } },
+    ])
   })
 
   it('suppresses debugging at info while preserving upstream rejection warnings', async () => {

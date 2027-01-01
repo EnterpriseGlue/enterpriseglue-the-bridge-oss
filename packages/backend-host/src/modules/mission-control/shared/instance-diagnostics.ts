@@ -33,13 +33,17 @@ function event(action: string, start: bigint, code?: string) {
 export async function traceInstanceRead<T>(
   method: 'GET' | 'POST', path: string, signal: AbortSignal, caller: AbortSignal | undefined,
   read: () => Promise<T>,
+  fallbackFrom?: 'GET' | 'POST',
 ): Promise<T> {
   const start = process.hrtime.bigint()
   const endpoint = endpoints.has(path) ? path : 'other'
   try {
     const value = await read()
-    logger.event('debug', 'Process instance engine read completed', {
-      event: event('process_instance_read', start), engine: { method, endpoint },
+    logger.event(fallbackFrom ? 'warn' : 'debug', fallbackFrom
+      ? 'Process instance engine read succeeded with the fallback method'
+      : 'Process instance engine read completed', {
+      event: event('process_instance_read', start),
+      engine: { method, endpoint, ...(fallbackFrom && { fallback_from: fallbackFrom }) },
     })
     return value
   } catch (error) {

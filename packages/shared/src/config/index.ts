@@ -156,6 +156,9 @@ const schemaName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
   
   // Camunda configuration (optional - can use persisted engines instead)
   camundaBaseUrl: z.string().url().optional(),
+  mcRuntimeQueryMethod: z.enum(['AUTO', 'GET', 'POST'], {
+    error: 'EG_MC_RUNTIME_QUERY_METHOD must be AUTO, GET or POST.',
+  }).default('AUTO'),
   camundaUsername: z.string().optional(),
   camundaPassword: z.string().optional(),
   
@@ -272,6 +275,7 @@ function loadConfig(): Config {
     frontendUrl: process.env.FRONTEND_URL,
     publicApiOrigin: process.env.EG_PUBLIC_API_ORIGIN,
     camundaBaseUrl: process.env.CAMUNDA_BASE_URL,
+    mcRuntimeQueryMethod: envOrUndefined(process.env.EG_MC_RUNTIME_QUERY_METHOD)?.toUpperCase(),
     camundaUsername: process.env.CAMUNDA_USERNAME,
     camundaPassword: process.env.CAMUNDA_PASSWORD,
     encryptionKey: process.env.ENCRYPTION_KEY,

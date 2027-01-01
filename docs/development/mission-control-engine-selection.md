@@ -848,10 +848,13 @@ They are outside application builds and migration paths.
    next pages. This tests the engine reads separately from job admission.
    The harness replaces the engine configuration lookup and uses the actual
    REST transport, persistence and engine queries. For GET compatibility,
-   set `EG_MC_RUNTIME_GET_ENGINE_IDS=fixture` and point the test URL at a
+   set `EG_MC_RUNTIME_QUERY_METHOD=GET` and point the test URL at a
    loopback proxy that rejects POST on `/process-instance` and
    `/process-instance/count` while allowing history POSTs. Verify both
-   denials separately before measuring traffic.
+   denials separately before measuring traffic. Also test automatic selection
+   with the setting unset. Return 405 with `Allow: GET` for runtime POSTs.
+   Verify the first request logs the switch, subsequent requests use GET,
+   and a new connection starts with POST. A 403 must never switch methods.
 4. To add incidents and legacy records, run `node live.mjs` in the fixture
    directory, execute `legacy.sql` once in the same schema and set
    `EG_HISTORY_SCALE_LEGACY=true`. Repeat the test. The cancellation

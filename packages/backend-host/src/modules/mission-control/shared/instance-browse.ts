@@ -68,7 +68,7 @@ async function readPage(ctx: BrowseContext, request: InstanceBrowseRequest): Pro
     stream.width = Math.min(365 * DAY, stream.width * 4)
     stream.seek = true
   }
-  const budget = new RequestBudget(engineId, 3000, ctx.signal)
+  const budget = new RequestBudget(engineId, 3000, ctx.signal, ctx.tenantId)
   if (state.liveOffset !== undefined) return liveOnly(ctx, request, parts, budget, state)
   const compare = (a: Key, b: Key) => (ascending ? a.t - b.t : b.t - a.t) || compareInstanceIds(a.id, b.id)
   const key = (row: HistoryRow, stream: Stream): Key => {

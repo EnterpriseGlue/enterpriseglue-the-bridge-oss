@@ -11,6 +11,7 @@ const originalTenantSecretBrokerRequired = process.env.EG_TENANT_SECRET_BROKER_R
 const runtimeEnvironmentNames = [
   'TENANCY_MODE',
   'EG_RUNTIME_ROLE',
+  'EG_MC_RUNTIME_QUERY_METHOD',
   'EG_DATABASE_STARTUP_MODE',
   'EG_TENANT_PLACEMENT_RELEASE_ID',
   'EG_TENANT_RELEASE_EFFECT_COHORT_EPOCH',
@@ -166,7 +167,21 @@ describe('hermetic test configuration', () => {
   it('preserves combined runtime and migration apply defaults', async () => {
     const { config } = await import('@enterpriseglue/shared/config/index.js');
     expect(config.runtimeRole).toBe('all');
+    expect(config.mcRuntimeQueryMethod).toBe('AUTO');
     expect(config.databaseStartupMode).toBe('apply');
+  });
+
+  it.each([[' get ', 'GET'], ['POST', 'POST'], ['auto', 'AUTO'], ['  ', 'AUTO']])(
+    'normalizes the deployment runtime query method %j to %s', async (value, expected) => {
+      process.env.EG_MC_RUNTIME_QUERY_METHOD = value;
+      const { config } = await import('@enterpriseglue/shared/config/index.js');
+      expect(config.mcRuntimeQueryMethod).toBe(expected);
+    },
+  );
+
+  it('rejects unknown runtime query methods at startup', async () => {
+    process.env.EG_MC_RUNTIME_QUERY_METHOD = 'invalid';
+    await expect(import('@enterpriseglue/shared/config/index.js')).rejects.toThrow();
   });
 
   it('accepts split worker runtime with read-only migration verification', async () => {
