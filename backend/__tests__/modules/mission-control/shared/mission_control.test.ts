@@ -228,7 +228,7 @@ describe('mission-control shared mission_control routes', () => {
     const body = { engineId: 'engine-77', filters: { completed: true } };
     it('derives grants from the engine in the body and prevents shared caching', async () => {
       vi.mocked(getDataSource).mockResolvedValue({
-        getRepository: () => ({ findOne: async () => ({
+        getRepository: () => ({ findOneBy: async () => null, insert: vi.fn(), delete: vi.fn(), findOne: async () => ({
           id: 'engine-77', tenantId: 'tenant-default', tenancyMode: 'dedicated', runtimeAccessScope: 'resource_aware',
         }) }),
       } as any);
@@ -253,6 +253,37 @@ describe('mission-control shared mission_control routes', () => {
       }
       expect(reader).not.toHaveBeenCalled();
     });
+  });
+
+  it('returns a private background ticket and checks current grants on every status request', async () => {
+    const path = '/mission-control-api/process-instances/query/count';
+    const body = { engineId: 'engine-77', filters: { completed: true }, background: true };
+    const rows = new Map<string, { id: string }>();
+    vi.mocked(getDataSource).mockResolvedValue({
+      getRepository: () => ({
+        findOne: async () => ({
+          id: 'engine-77', tenantId: 'tenant-default', tenancyMode: 'dedicated', runtimeAccessScope: 'resource_aware',
+        }),
+        findOneBy: async ({ id }: { id: string }) => rows.get(id),
+        insert: async (row: { id: string }) => rows.set(row.id, row),
+        delete: async ({ id }: { id: string }) => rows.delete(id),
+      }),
+    } as any);
+    vi.mocked(permissionService.hasPermission).mockResolvedValue(false);
+    vi.mocked(permissionService.getVisibleRuntimeResources).mockResolvedValue([{ resourceKey: 'orders', runtimeTenantId: 'east' }] as any);
+    const start = await request(app).post(path).send(body);
+    expect(start.status).toBe(202);
+    expect(start.headers['retry-after']).toBe('1');
+    expect(start.headers['cache-control']).toBe('private, no-store');
+    expect(start.body).toEqual({ kind: 'pending', jobId: expect.any(String) });
+    const poll = { ...body, jobId: start.body.jobId };
+    const result = await request(app).post(path).send(poll);
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({ kind: 'exact', count: 0 });
+    expect((await request(app).post(path).send({ ...poll, background: false })).status).toBe(400);
+    vi.mocked(permissionService.getVisibleRuntimeResources).mockResolvedValue([]);
+    expect((await request(app).post(path).send(poll)).status).toBe(403);
+    expect(countInstances).toHaveBeenCalledTimes(1);
   });
 
   it('fails closed for resource-aware process-instance preview counts because aggregate responses cannot be post-filtered', async () => {

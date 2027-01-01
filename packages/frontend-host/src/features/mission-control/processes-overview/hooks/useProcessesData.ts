@@ -241,16 +241,21 @@ export function useProcessesData({
     retry: false, gcTime: 0, refetchOnWindowFocus: false,
   })
   const pageQ = useQuery({ ...pageOptions(cursor), enabled })
+  // Totals can scan the entire engine history. Only a user action starts
+  // one, never page navigation, invalidation, focus or a list refresh.
+  const countKey = ['mission-control', 'instance-total', accessKey, scope]
   const countQ = useQuery({
-    queryKey: ['mission-control', 'instance-total', accessKey, scope],
+    queryKey: countKey,
     queryFn: ({ signal }) => countProcessInstances(scope, signal),
-    enabled, retry: false, staleTime: 15_000, gcTime: 0, refetchOnWindowFocus: false,
+    enabled: false, retry: false, gcTime: 0,
   })
   // A complete first page proves the total even for post-redaction searches
   // and activity filters that have no equivalent engine count predicate.
   const complete = page === 1 && pageQ.isSuccess && pageQ.data.continuation === 'end' && !pageQ.data.coverage
-  const total = !countQ.isError && countQ.data && countQ.data.kind !== 'unavailable' ? countQ.data.count
-    : complete && countQ.data?.kind === 'unavailable' ? pageQ.data.items.length : undefined
+  const countSupported = !filters.search && !filters.activityId && (historyOnly || (!startedAfter && !startedBefore))
+  const canCount = enabled && pageQ.isSuccess && !complete && !pageQ.data.coverage && countSupported
+  const total = complete ? pageQ.data.items.length
+    : canCount && countQ.isSuccess && countQ.data.kind !== 'unavailable' ? countQ.data.count : undefined
   const next = pageQ.data?.nextCursor
   function setPage(target: number) {
     if (target < page) setPaging({ filterKey, stack: stack.slice(0, Math.max(1, target)) })
@@ -273,12 +278,12 @@ export function useProcessesData({
     retryPage: pageQ.refetch,
     instQ: { ...pageQ, refetch: async () => {
       if (showDiagramCounts && defIdForVersion && selectedEngineId && processDefinitionsEnabled && !definitionLinkPending) void countsByStateQ.refetch()
-      void countQ.refetch()
+      void queryClient.resetQueries({ queryKey: countKey, exact: true })
       if (page === 1) return pageQ.refetch()
       setPage(1)
       return queryClient.fetchQuery(pageOptions()).then(() => ({ isError: false }), () => ({ isError: true }))
     }, data: pageQ.isError || (selectedVersion && !defIdForVersion) ? undefined : pageQ.data?.items, isLoading: pageQ.isLoading || pageQ.isPlaceholderData },
-    total, countQ, offset, sortBy, hasNext: !!next, continuation: pageQ.data?.continuation, coverage: pageQ.data?.coverage,
+    total, countQ, canCount, countSupported, offset, sortBy, hasNext: !!next, continuation: pageQ.data?.continuation, coverage: pageQ.data?.coverage,
     page, setPage, filterKey,
     defIdQ,
   }

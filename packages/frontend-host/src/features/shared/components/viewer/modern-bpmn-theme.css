@@ -135,7 +135,18 @@ marker path {
 }
 
 /* ===== CANVAS ===== */
-/* Grid background */
+/* Keep diagram overlays below the native link and local to this viewer. */
+.eg-bpmn-viewer,
+.eg-bpmn-viewer .djs-container {
+  isolation: isolate;
+}
+
+/* Give the logo a white edge without shrinking the drawing or moving the link. */
+.eg-bpmn-viewer .bjs-powered-by {
+  background-color: #ffffff;
+  box-shadow: 0 0 0 4px #ffffff;
+}
+
 .djs-container {
   background-color: #ffffff;
 }

@@ -121,4 +121,51 @@ describe.skipIf(!fixture.url)('large process history through Operaton REST', () 
       expect(calls).toBeLessThanOrEqual(300)
     }
   }, 120_000)
+
+  it.runIf(process.env.EG_HISTORY_SCALE_LOAD === 'true')('keeps paging independent when ten readers request the same total', async () => {
+    const readers = Array.from({ length: 10 }, (_, i) => ({ ...context, userId: 'reader-' + i }))
+    const filters = { active: true, withIncidents: true, completed: true }
+    const request = { ...base, filters }
+    const before = fixture.requests
+    const first = await Promise.all(readers.map(reader => browseInstances(reader, request)))
+    for (const page of first) {
+      expect(page.items).toHaveLength(50)
+      expect(page.nextCursor).toBeTruthy()
+    }
+    const initialCalls = fixture.requests - before
+    const started = performance.now()
+    const totals = readers.map(reader => countInstances(reader, request))
+    // The engine is still counting for the admitted reader. Rejected requests
+    // must finish immediately without contacting it or waiting for the result.
+    const declined = await Promise.all(totals.slice(1))
+    for (const total of declined) {
+      expect(total).toMatchObject({ kind: 'unavailable', reason: 'budget' })
+      expect(total).not.toHaveProperty('count')
+    }
+    const declinedMs = Math.round(performance.now() - started)
+    const times: number[] = []
+    const second = await Promise.all(readers.map(async (reader, i) => {
+      const start = performance.now()
+      const page = await browseInstances(reader, { ...request, cursor: first[i]!.nextCursor })
+      times.push(performance.now() - start)
+      expect(page.items).toHaveLength(50)
+      const ids = [...first[i]!.items, ...page.items].map(r => r.id)
+      expect(new Set(ids).size).toBe(100)
+      return ids
+    }))
+    for (const ids of second) expect(ids).toEqual(second[0])
+    const total = await totals[0]!
+    if (total.kind === 'unavailable') {
+      expect(legacy ? ['inconsistent', 'timeout'] : ['timeout']).toContain(total.reason)
+    } else {
+      expect(legacy).toBe(false)
+      expect(total.count).toBe(size)
+    }
+    times.sort((a, b) => a - b)
+    process.stdout.write(JSON.stringify({ name: 'manual-total-burst', size, initialCalls, calls: fixture.requests - before,
+      readers: times.length, declined: declined.length, declinedMs, total, p50: Math.round(times[4]!), max: Math.round(times[9]!) }) + '\n')
+    // A previous timeout or unsupported historic state must not strand the slot.
+    const retry = await countInstances(readers[1]!, { ...base, filters: { processDefinitionKey: 'ScaleOrders', active: true, suspended: true, withIncidents: true } })
+    expect(retry).toMatchObject({ kind: 'exact', count: 0 })
+  }, 30_000)
 })

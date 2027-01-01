@@ -4,6 +4,7 @@ import {
   getActiveActivityCounts,
   fetchActivityCountsByState,
   listProcessInstances,
+  countProcessInstances,
   fetchPreviewCount,
   fetchInstanceVariables,
   listInstanceActivityHistory,
@@ -24,6 +25,47 @@ vi.mock('@src/shared/api/client', () => ({
 describe('processDefinitions api', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe('background process totals', () => {
+    const body = { engineId: 'one', filters: { completed: true } };
+    const jobId = 'c330f832-386b-4b7f-b683-94fb988385cf';
+    const pending = { kind: 'pending', jobId };
+    const result = { kind: 'exact', count: 10_000_000, countedAt: new Date().toISOString() };
+
+    it('waits for admission, then polls only its job with the authorized filters', async () => {
+      const { apiClient } = await import('@src/shared/api/client');
+      const post = vi.mocked(apiClient.post);
+      post.mockResolvedValueOnce({ kind: 'waiting' }).mockResolvedValueOnce(pending)
+        .mockResolvedValueOnce(pending).mockResolvedValueOnce(result);
+      vi.useFakeTimers();
+      try {
+        const total = countProcessInstances(body);
+        await vi.advanceTimersByTimeAsync(2999);
+        expect(post).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(await total).toEqual(result);
+        expect(post.mock.calls.map(([, query]) => query)).toEqual([
+          { ...body, background: true }, { ...body, background: true },
+          { ...body, background: true, jobId }, { ...body, background: true, jobId },
+        ]);
+      } finally { vi.useRealTimers(); }
+    });
+
+    it('aborts pending timers immediately on a scope change', async () => {
+      const { apiClient } = await import('@src/shared/api/client');
+      const caller = new AbortController();
+      vi.mocked(apiClient.post).mockResolvedValueOnce(pending);
+      vi.useFakeTimers();
+      try {
+        const total = countProcessInstances(body, caller.signal);
+        await vi.advanceTimersByTimeAsync(300);
+        caller.abort();
+        await expect(total).rejects.toMatchObject({ name: 'AbortError' });
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(apiClient.post).toHaveBeenCalledTimes(1);
+      } finally { vi.useRealTimers(); }
+    });
   });
 
   describe('listProcessDefinitions', () => {

@@ -148,6 +148,27 @@ describe('mission-control batches routes', () => {
     );
   });
 
+  it('keeps internal count leases and results out of batch reads and mutations', async () => {
+    const internal = { id: 'mccr-test', engineId: 'engine-1', type: 'MC_INSTANCE_COUNT', payload: 'private' };
+    batchRepo.find.mockResolvedValue([internal]);
+    batchRepo.findOne.mockResolvedValue(internal);
+    const path = '/mission-control-api/batches';
+    const list = await request(app).get(path).query({ engineId: 'engine-1' });
+    expect(list.status).toBe(200);
+    expect(list.body).toEqual([]);
+    for (const response of [
+      await request(app).get(path + '/mccr-test').query({ engineId: 'engine-1' }),
+      await request(app).delete(path + '/mccr-test').query({ engineId: 'engine-1' }),
+      await request(app).delete(path + '/mccr-test/record').query({ engineId: 'engine-1' }),
+      await request(app).put(path + '/mccr-test/suspended').send({ engineId: 'engine-1', suspended: true }),
+    ]) {
+      expect(response.status).toBe(404);
+      expect(response.text).not.toContain('private');
+    }
+    expect(batchRepo.update).not.toHaveBeenCalled();
+    expect(batchRepo.delete).not.toHaveBeenCalled();
+  });
+
   it('creates delete batch and returns batch id', async () => {
     const response = await request(app)
       .post('/mission-control-api/batches/process-instances/delete')

@@ -1,0 +1,92 @@
+{
+  "$schema": "./schema.json",
+  "schemaVersion": 1,
+  "id": "mission-control-runtime-read-compatibility",
+  "type": "fix",
+  "scope": "mission-control",
+  "breaking": false,
+  "audiences": [
+    "operators",
+    "developers",
+    "security"
+  ],
+  "summary": "Load process instance pages independently of totals and support engines that require GET for runtime reads.",
+  "userImpact": [
+    "Mission Control shows the total immediately when all matches fit on the first page. Calculate total runs in the background for larger supported filters. You can keep paging while it runs.",
+    "Mission Control tries POST first and can switch to GET automatically for runtime instance reads. New engines need no extra configuration.",
+    "Runtime instance totals now honor the parent instance filter in both modes.",
+    "Mission Control keeps the full diagram area available when panning and gives only the bpmn.io logo a white background."
+  ],
+  "upgrade": {
+    "required": true,
+    "instructions": [
+      "Upgrade all backend replicas before enabling the new frontend. Allow repeated POST requests to the existing process instance query/count route, its optional background and jobId fields, and HTTP 202 responses. Replicas must share the host database and encryption key.",
+      "Automatic runtime queries can use GET /process-instance and GET /process-instance/count if POST returns 405 or 501. Verify gateway and engine access logging before upgrade or pin POST. History queries still require POST."
+    ]
+  },
+  "configuration": [
+    "Leave EG_MC_RUNTIME_QUERY_METHOD unset for automatic selection. To require a single method, set it to GET or POST on every backend replica and restart. Use GET only where runtime GET requests are authorized.",
+    "For detailed instance diagnostics set EG_LOGGER_LEVELS=mission-control:debug and EG_LOG_FORMAT=json on the backend and restart. Use mission-control:info to suppress debug events."
+  ],
+  "api": {
+    "compatibility": "additive",
+    "changes": [
+      "POST /mission-control-api/process-instances/query/count and its tenant mount accept background requests and authorized status checks on the same path. Synchronous requests retain their original contract."
+    ]
+  },
+  "database": {
+    "migrations": [],
+    "rollbackSupported": true,
+    "notes": []
+  },
+  "security": [
+    "Disable response caching and redact query strings at the engine and gateway for GET and AUTO. Authorization failures never trigger a retry with a different method.",
+    "Instance diagnostics use fixed operation labels, timings and outcomes. They exclude credentials, filter values, rows, totals, cursors, job IDs and raw errors. Supply only opaque correlation IDs."
+  ],
+  "documentation": [
+    "docs/development/mission-control-engine-selection.md",
+    "docs/reference/configuration-matrix.md",
+    "docs/reference/observability-logs.md"
+  ],
+  "customerDocumentation": {
+    "impact": "required",
+    "owner": "Mission Control",
+    "pages": [
+      "mission-control-processes"
+    ],
+    "reason": "Explain on-demand totals, when totals are unavailable, and how to retry or narrow the filter."
+  },
+  "knownLimitations": [
+    "Only one table aggregate runs per engine connection across replicas. Waiting and execution are time-limited. Narrow the filter if a total remains unavailable.",
+    "History queries still use POST to preserve the cursor order. GET queries over 6,144 encoded bytes or with ambiguous list values require a narrower scope or a deployment using POST."
+  ],
+  "rollback": [
+    "Roll back the frontend first and allow admitted counts to finish before rolling back the backend. No schema rollback is needed.",
+    "Set EG_MC_RUNTIME_QUERY_METHOD=POST and restart all backend replicas to restore POST-only runtime queries."
+  ],
+  "validation": [
+    "Verified debug and warning output in JSON and text with synthetic sensitive inputs and checked count lifecycle events, deadlines and caller cancellation.",
+    "With runtime POSTs denied, ten concurrent readers loaded mixed and completed pages against Operaton on Oracle and PostgreSQL. Overlapping manual counts left cursor paging available.",
+    "Verified instance IDs, page continuity and totals with Operaton in both modes. Exercised scoped access, gateway denials, request limits and sanitized errors."
+  ],
+  "packages": [
+    {
+      "name": "@enterpriseglue/backend-host",
+      "previousVersion": "0.36.1",
+      "newVersion": "0.36.2",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/frontend-host",
+      "previousVersion": "0.34.2",
+      "newVersion": "0.34.3",
+      "impact": "patch"
+    },
+    {
+      "name": "@enterpriseglue/shared",
+      "previousVersion": "0.43.1",
+      "newVersion": "0.43.2",
+      "impact": "patch"
+    }
+  ]
+}

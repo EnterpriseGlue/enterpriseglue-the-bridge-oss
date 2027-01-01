@@ -5,6 +5,7 @@ import { PROCESS_INSTANCE_PAGE_SIZE, type InstanceBrowsePage, type InstanceBrows
 import { compareInstanceIds, isHistoryReadForbidden } from './mission-control-service.js'
 import { engineDate, hasRuntime, HISTORY, partitions, predicates, RequestBudget, RUNTIME, owns, type Partition, type BrowseContext } from './instance-scope.js'
 import { endedAtNode, visibleMatch, visibleCandidates, type HistoryRow } from './instance-candidates.js'
+import { traceInstancePage } from './instance-diagnostics.js'
 export { countInstances } from './instance-count.js'
 
 type Key = { t: number, id: string }
@@ -27,7 +28,11 @@ function resume(token: string, binding: string): Cursor {
   return cursor
 }
 
-export async function browseInstances(ctx: BrowseContext, request: InstanceBrowseRequest): Promise<InstanceBrowsePage> {
+export function browseInstances(ctx: BrowseContext, request: InstanceBrowseRequest): Promise<InstanceBrowsePage> {
+  return traceInstancePage(!!request.cursor, ctx.signal, () => readPage(ctx, request))
+}
+
+async function readPage(ctx: BrowseContext, request: InstanceBrowseRequest): Promise<InstanceBrowsePage> {
   const { engineId, filters: f, limit = PROCESS_INSTANCE_PAGE_SIZE, sortOrder = 'desc' } = request
   const field = request.sortBy ?? (f.finishedAfter || f.finishedBefore ? 'endTime' : 'startTime')
   const after = field === 'startTime' ? 'startedAfter' : 'finishedAfter'
@@ -63,7 +68,7 @@ export async function browseInstances(ctx: BrowseContext, request: InstanceBrows
     stream.width = Math.min(365 * DAY, stream.width * 4)
     stream.seek = true
   }
-  const budget = new RequestBudget(engineId, 3000, ctx.signal)
+  const budget = new RequestBudget(engineId, 3000, ctx.signal, ctx.tenantId)
   if (state.liveOffset !== undefined) return liveOnly(ctx, request, parts, budget, state)
   const compare = (a: Key, b: Key) => (ascending ? a.t - b.t : b.t - a.t) || compareInstanceIds(a.id, b.id)
   const key = (row: HistoryRow, stream: Stream): Key => {

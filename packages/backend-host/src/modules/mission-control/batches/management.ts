@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { In } from 'typeorm'
+import { In, Not } from 'typeorm'
 import { Errors } from '@enterpriseglue/shared/middleware/errorHandler.js'
 import { getDataSource } from '@enterpriseglue/shared/db/data-source.js'
 import type { Engine } from '@enterpriseglue/shared/infrastructure/persistence/entities/Engine.js'
@@ -115,7 +115,7 @@ export async function inspect(engine: Engine, q: InventoryQuery) {
   if (view === 'tracking') {
     await markBatchPollerViewer()
     const [list,total] = await (await local()).findAndCount({
-      where: { engineId: engine.id, ...(batchId ? { id: batchId } : {}) },
+      where: { engineId: engine.id, type: Not('MC_INSTANCE_COUNT'), ...(batchId ? { id: batchId } : {}) },
       order: { createdAt: 'DESC', id: 'ASC' }, skip: offset,take: limit,
     })
     const rows = list.map(b => tracking(b,revision(engine,[b.id,b.camundaBatchId,b.createdAt],receipt)))
@@ -175,7 +175,7 @@ export async function change(engine: Engine, user: string, action: string, input
   if (['remove','skip','cancel','delete-history'].includes(action) && !acknowledge) throw Errors.validation('Confirm the permanent impact')
   if (action === 'remove') {
     const repo = await local()
-    const where = { id:batchId,engineId:engine.id }
+    const where = { id:batchId,engineId:engine.id, type: Not('MC_INSTANCE_COUNT') }
     const record = await repo.findOneBy(where)
     if (!record || hash([record.id,record.camundaBatchId,record.createdAt]) !== input.revision) throw changed()
     return submit({ recordId:batchId },async () => ({ status:(await repo.delete(where)).affected === 1 ? 'verified' : 'failed' }))

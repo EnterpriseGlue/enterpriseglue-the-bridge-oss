@@ -1,5 +1,5 @@
 import { bindBinaryReads, variableViewOptions } from '../../shared/api/variableView.js'
-import { InstanceBrowsePageSchema, InstanceCountResultSchema, type InstanceBrowseRequest, type InstanceCountRequest } from '@enterpriseglue/shared/schemas/mission-control/process.js'
+import { InstanceBrowsePageSchema, InstanceCountPendingSchema, InstanceCountResultSchema, type InstanceBrowseRequest, type InstanceCountRequest } from '@enterpriseglue/shared/schemas/mission-control/process.js'
 import { ProcessInstancePageSchema, type ProcessInstancePage } from '@enterpriseglue/shared/schemas/mission-control/process.js'
 import { apiClient } from '../../../../shared/api/client'
 import { fetchList } from '../../../../shared/api/fetchList';
@@ -117,12 +117,45 @@ export async function browseProcessInstances(body: InstanceBrowseRequest, signal
   return InstanceBrowsePageSchema.parse(result)
 }
 
-export async function countProcessInstances(body: InstanceCountRequest, signal?: AbortSignal) {
-  // Ignore a superseded subscription before opening the HTTP request.
+function waitForCount(ms: number, signal: AbortSignal) {
+  signal.throwIfAborted()
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', abort)
+      resolve()
+    }, ms)
+    function abort() {
+      clearTimeout(timer)
+      reject(signal.reason)
+    }
+    signal.addEventListener('abort', abort, { once: true })
+  })
+}
+
+export async function countProcessInstances(body: Pick<InstanceCountRequest, 'engineId' | 'filters'>, caller?: AbortSignal) {
+  // A waiting tab has no queued server work. Stop admission attempts after
+  // two minutes and give an admitted job its own bounded polling window.
+  const waitingUntil = Date.now() + 120_000
+  const deadline = AbortSignal.timeout(180_000)
+  const signal = caller ? AbortSignal.any([caller, deadline]) : deadline
+  let jobId: string | undefined
   await Promise.resolve()
-  signal?.throwIfAborted()
-  const result = await apiClient.post<unknown>('/mission-control-api/process-instances/query/count', body, { credentials: 'include', signal })
-  return InstanceCountResultSchema.parse(result)
+  for (;;) {
+    signal.throwIfAborted()
+    const result = await apiClient.post<unknown>('/mission-control-api/process-instances/query/count',
+      { ...body, background: true, jobId }, { credentials: 'include', signal })
+    const status = InstanceCountPendingSchema.safeParse(result)
+    if (!status.success) return InstanceCountResultSchema.parse(result)
+    if (status.data.kind === 'waiting') {
+      if (jobId || Date.now() >= waitingUntil) throw new Error('Count unavailable')
+      await waitForCount(3000 + Math.floor(Math.random() * 1000), signal)
+      if (Date.now() >= waitingUntil) throw new Error('Count unavailable')
+    } else {
+      if (jobId && jobId !== status.data.jobId) throw new Error('Count changed')
+      jobId = status.data.jobId
+      await waitForCount(1000, signal)
+    }
+  }
 }
 
 export async function fetchPreviewCount(body: PreviewCountRequest): Promise<PreviewCountResponse> {

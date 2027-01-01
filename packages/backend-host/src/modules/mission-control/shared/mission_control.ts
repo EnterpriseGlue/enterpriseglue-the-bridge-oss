@@ -2,7 +2,8 @@ import { Router, Request, Response, type RequestHandler } from 'express'
 import { z } from 'zod'
 import { processOverview } from './process-overview.js'
 import { pageIncidentGroups } from './incident-groups.js'
-import { browseInstances, countInstances } from './instance-browse.js'
+import { browseInstances } from './instance-browse.js'
+import { dispatchInstanceCount } from './instance-count-job.js'
 import { pageProcessInstances } from './process-instance-page.js'
 import {
   listProcessDefinitions,
@@ -62,7 +63,7 @@ import {
   type ProcessInstance,
   type ProcessInstanceCollectionQueryParams,
   ProcessInstancePageSchema,
-  InstanceBrowseRequestSchema, InstanceCountRequestSchema, InstanceBrowsePageSchema, InstanceCountResultSchema,
+  InstanceBrowseRequestSchema, InstanceCountRequestSchema, InstanceBrowsePageSchema, InstanceCountResultSchema, InstanceCountPendingSchema,
   ProcessInstanceRetryRequestSchema,
   ProcessInstanceSchema,
   ProcessDefXmlSchema,
@@ -242,7 +243,12 @@ r.post('/mission-control-api/process-instances/query/count', requireRuntimeColle
 }), validateBody(InstanceCountRequestSchema), asyncHandler(async (req: Request, res: Response) => {
   const ctx = browseContext(req, res)
   const query = InstanceCountRequestSchema.parse(req.body)
-  const result = await countInstances(ctx, { ...query, engineId: (req as any).engineId })
+  const result = await dispatchInstanceCount(ctx, { ...query, engineId: (req as any).engineId })
+  if (result.kind === 'pending' || result.kind === 'waiting') {
+    res.set('Retry-After', result.kind === 'waiting' ? '3' : '1')
+    res.status(202).json(InstanceCountPendingSchema.parse(result))
+    return
+  }
   res.json(InstanceCountResultSchema.parse(result))
 }))
 

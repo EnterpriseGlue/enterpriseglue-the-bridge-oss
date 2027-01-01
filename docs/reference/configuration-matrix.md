@@ -153,6 +153,7 @@ for the Oracle image, deployment mounts, upgrade, and encryption evidence.
 | EMAIL_SMTP_USER | No | SMTP username when `EMAIL_PROVIDER=smtp` |
 | CAMUNDA_BASE_URL | No | External Camunda engine |
 | EG_ENGINE_ALLOWED_HOSTS | Required for production engine traffic | unset | Comma-separated exact host names or narrow organizational patterns such as `*.engines.example.com` for direct engines, sidecars, and OAuth token endpoints; public/effective-suffix patterns are rejected and private hosts require an exact entry |
+| EG_MC_RUNTIME_QUERY_METHOD | No | AUTO | [Mission Control runtime instance queries](#mission-control-runtime-get-queries) prefer POST. Set `GET` or `POST` to require one method for all engines. |
 | EG_ENFORCE_ENGINE_ENDPOINT_POLICY | No | true in production | Enforce HTTPS and `EG_ENGINE_ALLOWED_HOSTS`; production cannot disable the policy, while `true` exercises it outside production |
 | EG_ENGINE_ALLOW_PRIVATE_HOSTS | No | false | Additional explicit opt-in for a reviewed private/address-literal/single-label/loopback/Docker-local engine or sidecar; also requires an exact allowlist entry |
 | EG_ALLOW_INSECURE_ENGINE_HTTP | No | false | Separate temporary migration override for an allowlisted private HTTP endpoint; it does not bypass the private-host opt-in |
@@ -200,6 +201,44 @@ Provider-neutral SSO callbacks are global:
 
 Tenant-scoped login pages pass tenant context through OAuth `state` or SAML
 `RelayState`; do not register `/api/t/:tenantSlug/...` callback URLs with Entra.
+
+### Mission Control runtime GET queries
+
+Leave the setting unset for automatic selection. New engines need no
+configuration. Mission Control tries POST first. If the engine or gateway
+returns 405 or 501, it tries GET once within the same request deadline and
+call limit. An `Allow` header must include the alternative method if present.
+Each replica remembers a successful GET for five minutes per tenant, engine
+and endpoint. If GET becomes unsupported during that time, the same rule
+allows one retry with POST. Authentication or permission failures, 502s
+and timeouts never trigger a method change.
+
+If a gateway requires GET but responds with 403 to POST, first confirm GET
+is authorized for every engine. Set `EG_MC_RUNTIME_QUERY_METHOD=GET` on all
+backend replicas and restart them once. Use `POST` to prevent any switch to
+GET. Either explicit method disables automatic switching. Invalid values
+fail startup validation.
+
+For AUTO or GET, forward all filters, disable response caching and redact
+query strings in gateway and engine access logs. Query strings can contain
+instance, definition and tenant IDs. The browser continues to POST to
+`/mission-control-api/process-instances/query` and its `/count` subresource.
+
+| From Mission Control to the engine REST base | AUTO (default) | GET | POST |
+|---|---|---|---|
+| `/process-instance` and `/process-instance/count` | POST first, GET if unsupported | GET | POST |
+| `/history/process-instance` and `/history/process-instance/count` | POST | POST | POST |
+
+This setting applies to the instance browser and its total. History paging
+needs the second sort key to resume reliably at equal timestamps. An encoded runtime query over
+6,144 bytes or an ambiguous list value such as a tenant ID containing a comma
+cannot be sent safely. The affected page reports a filter error or the total
+is unavailable. Narrow the filter or use POST if all engines support it.
+
+In the backend logs, look for `event.action=process_instance_read` on engine
+read failures. Check `engine.method`, `engine.endpoint`, `event.code` and
+`engine.status` when available. With [JSON logging](observability-logs.md#json-records)
+use `request.id` to match the browser-facing request to the engine call.
 
 ### Transactional message templates
 

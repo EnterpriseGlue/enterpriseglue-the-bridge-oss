@@ -22,9 +22,11 @@ test('recovers from a gateway error, a list timeout and a stale cursor without l
   const requests: { cursor?: string, filters: Record<string, unknown> }[] = [];
   const definition = { id: 'order:1:demo', key: 'order', name: 'Order processing', version: 1 };
   await page.route(/\/mission-control-api\/process-definitions\?/, route => route.fulfill({ json: [definition] }));
-  await page.route('**/mission-control-api/process-instances/query/count', route => route.fulfill({
-    json: { kind: 'exact', count: 51, countedAt: new Date().toISOString() },
-  }));
+  let countReads = 0;
+  await page.route('**/mission-control-api/process-instances/query/count', route => {
+    countReads++;
+    return route.fulfill({ json: { kind: 'exact', count: 51, countedAt: new Date().toISOString() } });
+  });
   await page.route('**/mission-control-api/process-instances/query', route => {
     const query = route.request().postDataJSON();
     requests.push(query);
@@ -104,6 +106,8 @@ test('recovers from a gateway error, a list timeout and a stale cursor without l
   expect(requests.at(-1)?.cursor).toBeUndefined();
   expect(requests.at(-1)?.filters).toEqual(requests.at(-2)?.filters);
   await expect(page.locator('#sidebar-status-completed')).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Calculate total' })).toBeVisible();
+  expect(countReads).toBe(0);
   if (testInfo.project.name === 'chromium') {
     await page.screenshot({ path: testInfo.outputPath('process-instances-refreshed.png'), animations: 'disabled' });
   }
@@ -125,30 +129,44 @@ test('recovers from a gateway error, a list timeout and a stale cursor without l
   }
 });
 
-test('pages and searches across active and completed process instances', async ({ page }) => {
-  await page.route(/\/mission-control-api\/process-definitions\?/, route => route.fulfill({ json: [] }));
+test('pages and searches across active and completed process instances', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const diagnostics = monitorBrowserDiagnostics(page);
+  const definition = { id: 'order:1:demo', key: 'order', name: 'Order processing', version: 1 };
+  await page.route(/\/mission-control-api\/process-definitions\?/, route => route.fulfill({ json: [definition] }));
   const rows = Array.from({ length: 107 }, (_, i) => ({
     id: `instance-${String(i + 1).padStart(3, '0')}`, state: i % 2 ? 'COMPLETED' : 'ACTIVE',
+    processDefinitionId: definition.id, processDefinitionKey: definition.key, processDefinitionName: definition.name,
+    version: 1, startTime: new Date(Date.UTC(2026, 11, 18, 8, 59 - i)).toISOString(),
+    endTime: i % 2 ? new Date(Date.UTC(2026, 11, 18, 9, 9 - i)).toISOString() : undefined,
   }));
-  let unavailable = false;
+  let unavailable: 'budget' | 'timeout' | undefined;
   const requests: { cursor?: string, limit: number, filters: Record<string, unknown> }[] = [];
   let countReads = 0;
+  let polls = 0;
+  const job = '1c6724c6-571b-4b1f-950a-693a89bfd090';
   let releaseCount!: () => void;
   const gate = new Promise<void>(resolve => { releaseCount = resolve; });
   await page.route('**/mission-control-api/process-instances/query/count', async route => {
-    const { filters } = route.request().postDataJSON();
+    const { filters, background, jobId } = route.request().postDataJSON();
+    expect(background).toBe(true);
+    if (jobId) {
+      expect(jobId).toBe(job);
+      polls++;
+    } else countReads++;
     if (unavailable) {
-      return route.fulfill({ json: { kind: 'unavailable', reason: 'timeout', countedAt: new Date().toISOString() } });
+      return route.fulfill({ json: { kind: 'unavailable', reason: unavailable, countedAt: new Date().toISOString() } });
     }
     if (filters.search) {
       return route.fulfill({ json: { kind: 'unavailable', reason: 'filter', countedAt: new Date().toISOString() } });
     }
     if (filters.completed && !filters.withIncidents) {
-      countReads++;
+      if (!jobId) return route.fulfill({ status: 202, json: { kind: 'pending', jobId: job } });
       await gate;
     }
     const count = rows.filter(row => row.id.includes(filters.search || '')).length;
-    return route.fulfill({ json: { kind: 'exact', count, countedAt: new Date().toISOString() } });
+    const kind = filters.withIncidents ? 'observed' : 'exact';
+    return route.fulfill({ json: { kind, count, countedAt: new Date().toISOString() } });
   });
   await page.route('**/mission-control-api/process-instances/query', route => {
     const query = route.request().postDataJSON();
@@ -162,10 +180,22 @@ test('pages and searches across active and completed process instances', async (
   await page.goto(`/mission-control/processes?engineId=${engineId}`);
   await page.locator('label[for="sidebar-status-incidents"]').click();
   await page.locator('label[for="sidebar-status-completed"]').click();
-  await expect(page.getByText(/Counting…/)).toBeVisible();
   const table = page.locator('table').filter({ has: page.getByRole('columnheader', { name: 'Instance ID' }) });
   const ids = table.locator('tbody tr td:nth-child(3)');
   await expect(ids).toHaveText(rows.slice(0, 50).map(row => row.id));
+  const calculate = page.getByRole('button', { name: 'Calculate total' });
+  await expect(calculate).toBeInViewport();
+  expect(countReads).toBe(0);
+  await page.getByRole('button', { name: /next page/i }).click();
+  await expect(ids).toHaveText(rows.slice(50, 100).map(row => row.id));
+  await page.getByRole('button', { name: /previous page/i }).click();
+  await expect(ids).toHaveText(rows.slice(0, 50).map(row => row.id));
+  expect(countReads).toBe(0);
+  await calculate.press('Enter');
+  await expect(page.getByText(/Counting…/)).toBeVisible();
+  if (testInfo.project.name === 'chromium') {
+    await page.screenshot({ path: testInfo.outputPath('process-instances-counting.png'), animations: 'disabled' });
+  }
   await page.getByRole('button', { name: /next page/i }).click();
   await expect(ids).toHaveText(rows.slice(50, 100).map(row => row.id));
   await expect(page.getByText(/Counting…/)).toBeVisible();
@@ -174,6 +204,11 @@ test('pages and searches across active and completed process instances', async (
   await expect(ids).toHaveText(rows.slice(0, 50).map(row => row.id));
   releaseCount();
   await expect(page.getByText('107 Process Instances', { exact: true })).toBeVisible();
+  await expect(page.getByText(/1–50 of 107 · Counted at/)).toBeVisible();
+  expect(polls).toBe(1);
+  if (testInfo.project.name === 'chromium') {
+    await page.screenshot({ path: testInfo.outputPath('process-instances-total.png'), animations: 'disabled' });
+  }
   await table.locator('label[for="select-instance-001"]').click();
   await expect(page.getByText('1 of 107 Process Instances selected')).toBeVisible();
   await page.getByRole('button', { name: /next page/i }).click();
@@ -181,17 +216,34 @@ test('pages and searches across active and completed process instances', async (
   expect(requests.at(-1)).toMatchObject({ cursor: '50', limit: 50, filters: { active: true, completed: true } });
   expect(countReads).toBe(1);
   await expect(table.getByRole('checkbox', { checked: true })).toHaveCount(0);
-  unavailable = true;
-  await page.locator('#sidebar-search').fill('instance-');
+  unavailable = 'budget';
+  await page.locator('label[for="sidebar-status-incidents"]').click();
+  await expect(calculate).toBeVisible();
+  expect(countReads).toBe(1);
+  await calculate.click();
   await expect(page.getByText(/Total unavailable/)).toBeVisible();
   await expect(ids).toHaveCount(50);
-  unavailable = false;
-  await page.getByRole('button', { name: 'Retry count' }).click();
+  const retry = page.getByRole('button', { name: 'Retry count' });
+  await expect(retry).toBeInViewport();
+  if (testInfo.project.name === 'chromium') {
+    await page.screenshot({ path: testInfo.outputPath('process-instances-retry.png'), animations: 'disabled' });
+  }
+  unavailable = 'timeout';
+  await retry.click();
+  await expect.poll(() => countReads).toBe(3);
+  await expect(retry).toBeVisible();
+  unavailable = undefined;
+  await retry.click();
+  await expect(page.getByText(/Last measured 107 at/)).toBeVisible();
+  await page.locator('label[for="sidebar-status-incidents"]').click();
+  await page.locator('#sidebar-search').fill('instance-');
   await expect(page.getByText(/Narrow the filter/)).toBeVisible();
+  await expect(calculate).toHaveCount(0);
   await page.locator('#sidebar-search').fill('instance-107');
   await expect(ids).toHaveText(['instance-107']);
   expect(requests.at(-1)!.cursor).toBeUndefined();
   await expect(page.getByText('1 Process Instance', { exact: true })).toBeVisible();
+  expect(countReads).toBe(4);
   await page.locator('label[for="sidebar-status-active"]').click();
   await page.getByRole('button', { name: 'Set finished time' }).click();
   const dialog = page.getByRole('dialog', { name: 'Filter by Finished Time' });
@@ -208,4 +260,7 @@ test('pages and searches across active and completed process instances', async (
   await page.getByRole('button', { name: 'Clear finished time' }).click();
   await expect(page.locator('#sidebar-status-active')).toBeEnabled();
   await expect(page.getByRole('button', { name: /next page/i })).toHaveCount(0);
+  expect(countReads).toBe(4);
+  await diagnostics.expectClean('Mission Control paging and totals');
+  diagnostics.dispose();
 });

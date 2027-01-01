@@ -221,6 +221,18 @@ async function verifyScopedVariableLifecycle(
   }
 }
 
+// A new scope cancels the previous list query. Read the full response before
+// changing filters so the strict diagnostics gate observes each request.
+async function loadInstancePage(page: Page, action: () => Promise<unknown>) {
+  const [response] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === 'POST'
+      && new URL(response.url()).pathname.endsWith('/mission-control-api/process-instances/query')),
+    action(),
+  ]);
+  expect(response.status()).toBe(200);
+  expect(Array.isArray((await response.json()).items)).toBe(true);
+}
+
 async function openPanel(page: Page, engineName: string) {
   await page.goto('/t/default/engines');
   const row = page.getByRole('row').filter({ hasText: engineName });
@@ -320,29 +332,31 @@ test.describe('Operaton native authorization backstop browser workflow', () => {
           'start Operaton qualification process',
         );
 
-        await page.goto(`/t/default/mission-control/processes?engineId=${encodeURIComponent(engine.id)}`);
+        const overview = `/t/default/mission-control/processes?engineId=${encodeURIComponent(engine.id)}`;
+        await loadInstancePage(page, () => page.goto(overview));
         const processPicker = page.getByRole('button', { name: 'Select process', exact: true });
         await expect(processPicker).toBeVisible({ timeout: 30_000 });
         await processPicker.click();
         const processOption = page.getByRole('option', { name: /EnterpriseGlue authorization fixture/ })
           .filter({ has: page.getByText('egprocess', { exact: true }) });
         await expect(processOption).toBeVisible({ timeout: 30_000 });
-        await processOption.click();
+        await loadInstancePage(page, () => processOption.click());
         const selectedProcess = page.locator('#sidebar-process-filter');
         await expect(selectedProcess.getByText('EnterpriseGlue authorization fixture', { exact: true })).toBeVisible();
         await expect(selectedProcess.getByText('egprocess', { exact: true })).toBeVisible();
         const activeFilter = page.getByRole('checkbox', { name: 'Active 0', exact: true });
         const incidentFilter = page.getByRole('checkbox', { name: 'Incidents 0', exact: true });
         const completedFilter = page.getByRole('checkbox', { name: 'Completed 1', exact: true });
-        await page.locator('label[for="sidebar-status-active"]').click();
-        await page.locator('label[for="sidebar-status-incidents"]').click();
-        await page.locator('label[for="sidebar-status-completed"]').click();
+        await loadInstancePage(page, () => page.locator('label[for="sidebar-status-active"]').click());
+        await loadInstancePage(page, () => page.locator('label[for="sidebar-status-incidents"]').click());
+        await loadInstancePage(page, () => page.locator('label[for="sidebar-status-completed"]').click());
         await expect(activeFilter).not.toBeChecked();
         await expect(incidentFilter).not.toBeChecked();
         await expect(completedFilter).toBeChecked();
         const instances = page.getByRole('tabpanel', { name: 'Process instances', exact: true });
-        // Completed-only totals reconcile multiple history reads, so the UI timestamps the measurement.
-        await expect(instances.getByRole('status')).toHaveText(/^1 shown · Last measured 1 at \S+/, { timeout: 30_000 });
+        // A complete first page proves the total without a history aggregate.
+        await expect(instances.getByRole('status')).toHaveText('1–1 of 1', { timeout: 30_000 });
+        await expect(instances.getByRole('button', { name: 'Calculate total' })).toHaveCount(0);
         const rows = instances.getByRole('row').filter({ has: page.getByRole('cell') });
         await expect(rows).toHaveCount(1);
         await expect(rows.getByRole('img', { name: 'Completed', exact: true })).toBeVisible();

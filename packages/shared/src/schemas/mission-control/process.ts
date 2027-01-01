@@ -395,10 +395,17 @@ export const InstanceFiltersSchema = z.object({
   .refine(f => !(f.finishedAfter || f.finishedBefore) || !(f.active || f.suspended || f.withIncidents), 'Finish dates require history only')
   .refine(f => (!f.startedBefore || !f.startedAfter || Date.parse(f.startedBefore) >= Date.parse(f.startedAfter)) &&
     (!f.finishedBefore || !f.finishedAfter || Date.parse(f.finishedBefore) >= Date.parse(f.finishedAfter)), 'Invalid date range')
-export const InstanceCountRequestSchema = z.object({
+const InstanceScopeSchema = z.object({
   engineId: z.string().min(1), filters: InstanceFiltersSchema,
 }).strict()
-export const InstanceBrowseRequestSchema = InstanceCountRequestSchema.extend({
+export const InstanceCountRequestSchema = InstanceScopeSchema.extend({
+  background: z.boolean().optional(), jobId: z.uuid().optional(),
+}).refine(q => !q.jobId || q.background === true, 'Status requests require background mode')
+export const InstanceCountPendingSchema = z.union([
+  z.object({ kind: z.literal('pending'), jobId: z.uuid() }),
+  z.object({ kind: z.literal('waiting') }),
+])
+export const InstanceBrowseRequestSchema = InstanceScopeSchema.extend({
   sortBy: z.enum(['startTime','endTime']).optional(),
   sortOrder: z.enum(['asc','desc']).optional(),
   cursor: z.string().min(1).max(16384).optional(),

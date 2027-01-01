@@ -236,7 +236,7 @@ export default function Viewer({ xml, onReady, initialViewport, onViewportChange
   useDragToPan(containerRef, viewerRef, onViewportChange)
 
   return (
-    <div ref={wrapperRef} style={{ height: '100%', width: '100%', position: 'relative', background: 'var(--color-bg-primary)' }}>
+    <div ref={wrapperRef} className="eg-bpmn-viewer" style={{ height: '100%', width: '100%', position: 'relative', background: 'var(--color-bg-primary)' }}>
       <div ref={containerRef} style={{ height: '100%', width: '100%' }} />
       <DiagramZoomControls viewerApi={api} position="center-right" />
     </div>

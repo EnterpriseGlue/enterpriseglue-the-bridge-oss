@@ -486,7 +486,9 @@ function inferOperationClass(method: string, path: string): string {
  * denial and avoid exposing engine URLs or response bodies to callers.
  */
 export class BpmnEngineOperationError extends AppError {
-  constructor(input: { method: string; path: string; status: number; connectionMode?: 'direct' | 'customer_sidecar' }) {
+  readonly #allowedReads?: string[]
+
+  constructor(input: { method: string; path: string; status: number; connectionMode?: 'direct' | 'customer_sidecar'; allow?: string | null }) {
     super(
       'ENGINE_OPERATION_REJECTED',
       'The engine rejected the requested operation',
@@ -497,6 +499,12 @@ export class BpmnEngineOperationError extends AppError {
         ...(input.connectionMode === 'customer_sidecar' ? { connectionMode: input.connectionMode } : {}),
       },
     )
+    // Keep only known verbs. Never expose the raw Allow header in error details.
+    this.#allowedReads = input.allow?.split(',').map(value => value.trim()).filter(value => value === 'GET' || value === 'POST')
+  }
+
+  rejectedMethodAllows(method: 'GET' | 'POST') {
+    return [405, 501].includes(this.details?.engineStatus) && (this.#allowedReads?.includes(method) ?? true)
   }
 }
 
@@ -805,7 +813,7 @@ function decodeJsonVariable(value: unknown): unknown {
   return value
 }
 
-async function camundaGetUsingConnection<T = unknown>(engineId: string, cfg: EngineConnectionInput, path: string, params?: Record<string, any>, signal?: AbortSignal): Promise<T> {
+async function camundaGetUsingConnection<T = unknown>(engineId: string, cfg: EngineConnectionInput, path: string, params?: Record<string, any>, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
   const url = new URL(resolveBpmnEngineRequestUrl(cfg.baseUrl, path))
   if (params) {
     for (const [k, v] of Object.entries(params)) {
@@ -823,10 +831,10 @@ async function camundaGetUsingConnection<T = unknown>(engineId: string, cfg: Eng
   const requestPath = `${queryIndex >= 0 ? path.slice(0, queryIndex) : path}${url.search}`
   const connectionMode = cfg.connectionMode === 'customer_sidecar' ? 'customer_sidecar' : 'direct'
   try {
-    const { response: res, diagnostics } = await fetchBpmnEngineEndpoint(cfg, { engineId, method: 'GET', path: requestPath, ...(signal && { retry: 'never' as const }) }, signal ? { signal } : undefined)
+    const { response: res, diagnostics } = await fetchBpmnEngineEndpoint(cfg, { engineId, method: 'GET', path: requestPath, ...(signal && { retry: 'never' as const }), ...(timeoutMs && { timeoutMs }) }, signal ? { signal } : undefined)
     if (!res.ok) {
       await res.text().catch(() => '')
-      throw new BpmnEngineOperationError({ method: 'GET', path, status: res.status, connectionMode: diagnostics.connectionMode })
+      throw new BpmnEngineOperationError({ method: 'GET', path, status: res.status, connectionMode: diagnostics.connectionMode, allow: res.headers?.get?.('allow') })
     }
     const decoded = await decodeBpmnEngineResponse<T>(res, { method: 'GET', path, connectionMode: diagnostics.connectionMode })
     let result: unknown = decoded
@@ -857,20 +865,20 @@ export async function camundaGetWithConnection<T = unknown>(engine: EngineConnec
   return camundaGetUsingConnection<T>(engine.id, engine, path, params)
 }
 
-export async function camundaGet<T = unknown>(engineId: string, path: string, params?: Record<string, any>, signal?: AbortSignal): Promise<T> {
-  return camundaGetUsingConnection<T>(engineId, await getEngine(engineId), path, params, signal)
+export async function camundaGet<T = unknown>(engineId: string, path: string, params?: Record<string, any>, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
+  return camundaGetUsingConnection<T>(engineId, await getEngine(engineId), path, params, signal, timeoutMs)
 }
 
-async function camundaSendWithConnection<T = unknown>(engineId: string, cfg: EngineConnectionInput, method: 'POST' | 'PUT' | 'DELETE', path: string, body?: any, expectNoContent = false, signal?: AbortSignal): Promise<T> {
+async function camundaSendWithConnection<T = unknown>(engineId: string, cfg: EngineConnectionInput, method: 'POST' | 'PUT' | 'DELETE', path: string, body?: any, expectNoContent = false, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
   const connectionMode = cfg.connectionMode === 'customer_sidecar' ? 'customer_sidecar' : 'direct'
   try {
-    const { response: res, diagnostics } = await fetchBpmnEngineEndpoint(cfg, { engineId, method, path, ...(signal && { retry: 'never' as const }) }, {
+    const { response: res, diagnostics } = await fetchBpmnEngineEndpoint(cfg, { engineId, method, path, ...(signal && { retry: 'never' as const }), ...(timeoutMs && { timeoutMs }) }, {
       ...(signal && { signal }),
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
     if (!res.ok) {
       await res.text().catch(() => '')
-      throw new BpmnEngineOperationError({ method, path, status: res.status, connectionMode: diagnostics.connectionMode })
+      throw new BpmnEngineOperationError({ method, path, status: res.status, connectionMode: diagnostics.connectionMode, allow: res.headers?.get?.('allow') })
     }
     if (expectNoContent && res.status !== 204) {
       await res.text().catch(() => '')
@@ -898,8 +906,8 @@ async function camundaSend<T = unknown>(engineId: string, method: 'POST' | 'PUT'
   return camundaSendWithConnection<T>(engineId, await getEngine(engineId), method, path, body)
 }
 
-export async function camundaPost<T = unknown>(engineId: string, path: string, body?: any, signal?: AbortSignal): Promise<T> {
-  return camundaSendWithConnection<T>(engineId, await getEngine(engineId), 'POST', path, body, false, signal)
+export async function camundaPost<T = unknown>(engineId: string, path: string, body?: any, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
+  return camundaSendWithConnection<T>(engineId, await getEngine(engineId), 'POST', path, body, false, signal, timeoutMs)
 }
 export const camundaPut =  <T = unknown>(engineId: string, path: string, body?: any) => camundaSend<T>(engineId, 'PUT', path, body)
 export const camundaDelete =  <T = unknown>(engineId: string, path: string, body?: any) => camundaSend<T>(engineId, 'DELETE', path, body)

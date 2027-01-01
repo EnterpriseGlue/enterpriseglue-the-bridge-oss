@@ -75,7 +75,7 @@ async function install(page: Page, baseURL: string, large = false) {
       const items = filtered ? rows.filter(row => row.hasIncident && (!id || id === (reviewParents.has(row.id) ? 'review' : 'archive'))) : rows
       const count = filtered ? items.length : summary.active + 40
       return send(pathname.endsWith('/count') ? { kind: 'exact', count, countedAt: new Date().toISOString() }
-        : { items, continuation: 'end' })
+        : count > items.length ? { items, continuation: 'more', nextCursor: 'page-two' } : { items, continuation: 'end' })
     }
     const pid = pathname.match(/process-instances\/([^/]+)/)?.[1]
     if (!pid) return send([])
@@ -167,6 +167,19 @@ async function expectConsistentBadges(page: Page) {
   }
 }
 
+async function expectClearWatermark(page: Page) {
+  const logo = page.locator('.bjs-powered-by')
+  await expect(logo).toBeInViewport({ ratio: 1 })
+  // Measure both boxes in the same frame while the instance sidebar animates.
+  const { viewer, canvas } = await page.locator('.eg-bpmn-viewer .bjs-container').evaluate(el => ({
+    viewer: el.getBoundingClientRect().toJSON(),
+    canvas: el.querySelector(':scope > .djs-container')!.getBoundingClientRect().toJSON(),
+  }))
+  expect(canvas).toEqual(viewer)
+  await expect(logo).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  await logo.click({ trial: true })
+}
+
 async function expectIncidentCall(page: Page) {
   const visual = page.locator('g.djs-shape[data-element-id="review"] > .djs-visual')
   const border = visual.locator(':scope > rect:first-child')
@@ -175,6 +188,42 @@ async function expectIncidentCall(page: Page) {
   // Only the activity outline is rounded. The BPMN plus marker has a square frame.
   await expect(visual.locator(':scope > rect[rx]:not([rx="0"])')).toHaveCount(1)
 }
+
+test('keeps the full canvas usable around the linked watermark during zoom and pan', async ({ page, baseURL }) => {
+  const issues = await install(page, baseURL!)
+  await openOverview(page)
+  const model = page.locator('.djs-container svg .viewport').first()
+  await expect(page.locator('[data-node="paid"]')).toBeVisible()
+  await expectClearWatermark(page)
+
+  // Drag the pool's bottom-right corner directly behind the linked logo.
+  const logo = await page.locator('.bjs-powered-by').boundingBox()
+  const pool = page.locator('g.djs-shape[data-element-id="pool"] > .djs-visual > rect').first()
+  const bounds = await pool.boundingBox()
+  const x = logo!.x + logo!.width / 2
+  const y = logo!.y + logo!.height / 2
+  const canvas = await page.locator('.bjs-container > .djs-container').boundingBox()
+  const startX = canvas!.x + 16
+  const startY = canvas!.y + 16
+  await page.mouse.move(startX, startY)
+  await page.mouse.down()
+  await page.mouse.move(startX + x - bounds!.x - bounds!.width, startY + y - bounds!.y - bounds!.height, { steps: 6 })
+  await page.mouse.up()
+  const moved = await pool.boundingBox()
+  expect(Math.abs(moved!.x + moved!.width - x)).toBeLessThan(2)
+  expect(Math.abs(moved!.y + moved!.height - y)).toBeLessThan(2)
+  await expectClearWatermark(page)
+
+  const before = await model.getAttribute('transform')
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  await expect.poll(() => model.getAttribute('transform')).not.toBe(before)
+  await expectClearWatermark(page)
+  await page.getByRole('button', { name: 'Fit to screen' }).click()
+  await expectClearWatermark(page)
+  await page.locator('.bjs-powered-by').click()
+  await expect(page.locator('.bjs-powered-by-lightbox .link')).toHaveAttribute('href', 'https://bpmn.io')
+  expect(issues).toEqual([])
+})
 
 test('drills down to distinct parents and follows a recorded call', async ({ page, baseURL }) => {
   const issues = await install(page, baseURL!)
@@ -201,6 +250,7 @@ test('drills down to distinct parents and follows a recorded call', async ({ pag
   await page.getByTitle('pr-35213', { exact: true }).first().click()
   await expect(page).toHaveURL(/instances\/pr-35213/)
   await expectIncidentCall(page)
+  await expectClearWatermark(page)
   await expect(call).toHaveText('1')
   await expect(page.locator('g.djs-connection.highlight-completed-flow')).toHaveCount(4)
   await call.click()
@@ -322,6 +372,7 @@ test('explains the counts, filters affected instances and lets operators read bo
   await openOverview(page)
   const filter = page.getByRole('button', { name: '16 with incidents' })
   await expect(filter).toHaveAttribute('aria-pressed', 'false')
+  await page.getByRole('button', { name: 'Calculate total' }).click()
   await expect(page.getByText('71 Process Instances', { exact: true })).toBeVisible()
   await expect(page.locator('[data-node="review"][data-state="incidents"]')).toHaveText('2')
   if (process.env.PROCESS_STATUS_SCREENSHOTS && await page.getByText('Jobs', { exact: true }).isVisible()) {
@@ -413,6 +464,7 @@ test('keeps the selected overview and keyboard badge controls when resizing to 2
     await page.keyboard.press('Escape')
     await expect(compact).toBeFocused()
     await page.getByRole('button', { name: 'Fit to screen' }).click()
+    await expectClearWatermark(page)
     const entry = page.locator('[data-node="archive"][aria-haspopup="dialog"]')
     await expect(entry).toHaveAttribute('data-state', 'incidents')
     await entry.focus()

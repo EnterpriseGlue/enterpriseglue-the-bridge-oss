@@ -1,6 +1,6 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useProcessesData } from '@src/features/mission-control/processes-overview/hooks/useProcessesData';
 import {
@@ -83,6 +83,53 @@ describe('useProcessesData', () => {
     vi.mocked(browseProcessInstances).mockResolvedValue({ items: [], continuation: 'end' });
     vi.mocked(countProcessInstances).mockResolvedValue({ kind: 'exact', count: 0, countedAt: new Date().toISOString() });
     vi.mocked(fetchPreviewCount).mockResolvedValue({ count: 0 });
+  });
+
+  it('uses the complete first page even for filtered or empty lists, but never for partial coverage', async () => {
+    const { result } = renderProcessesData({ search: 'masked' });
+    await waitFor(() => expect(result.current.total).toBe(0));
+    expect(result.current.canCount).toBe(false);
+    vi.mocked(browseProcessInstances).mockResolvedValue({ items: [], continuation: 'end', coverage: 'liveOnly' });
+    await act(async () => { await result.current.instQ.refetch(); });
+    await waitFor(() => expect(result.current.coverage).toBe('liveOnly'));
+    expect(result.current.total).toBeUndefined();
+    expect(result.current.canCount).toBe(false);
+    expect(countProcessInstances).not.toHaveBeenCalled();
+  });
+
+  it('requests a total only on demand and clears it on a list refresh', async () => {
+    vi.mocked(browseProcessInstances).mockResolvedValue({ items: [], continuation: 'unknown', nextCursor: 'next' });
+    vi.mocked(countProcessInstances).mockResolvedValue({ kind: 'observed', count: 128, countedAt: new Date().toISOString() });
+    const { result } = renderProcessesData();
+    await waitFor(() => expect(result.current.canCount).toBe(true));
+    expect(countProcessInstances).not.toHaveBeenCalled();
+    expect(result.current.total).toBeUndefined();
+    await act(async () => { await result.current.countQ.refetch(); });
+    await waitFor(() => expect(result.current.total).toBe(128));
+    await act(async () => { await result.current.instQ.refetch(); });
+    await waitFor(() => expect(result.current.total).toBeUndefined());
+    expect(countProcessInstances).toHaveBeenCalledTimes(1);
+    expect(result.current.countQ.isPending).toBe(true);
+  });
+
+  it('cancels a manual total on engine change and never displays the old result', async () => {
+    vi.mocked(browseProcessInstances).mockResolvedValue({ items: [], continuation: 'unknown', nextCursor: 'next' });
+    let finish!: () => void;
+    vi.mocked(countProcessInstances).mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ kind: 'exact', count: 88, countedAt: new Date().toISOString() });
+    }));
+    const { result, rerender } = renderProcessesData();
+    await waitFor(() => expect(result.current.canCount).toBe(true));
+    act(() => { void result.current.countQ.refetch(); });
+    await waitFor(() => expect(result.current.countQ.isFetching).toBe(true));
+    const signal = vi.mocked(countProcessInstances).mock.calls[0]![1]!;
+    selectedEngineId = 'engine-2';
+    rerender();
+    await waitFor(() => expect(signal.aborted).toBe(true));
+    await act(async () => { finish(); });
+    await waitFor(() => expect(result.current.canCount).toBe(true));
+    expect(result.current.total).toBeUndefined();
+    expect(countProcessInstances).toHaveBeenCalledTimes(1);
   });
 
   it('does not fetch definitions or instances when read actions are denied', () => {

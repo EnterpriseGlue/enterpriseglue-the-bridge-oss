@@ -5,6 +5,7 @@ import { Engine } from '@enterpriseglue/shared/db/entities/Engine.js';
 import { fetch } from 'undici';
 import { logAudit } from '@enterpriseglue/shared/services/audit.js';
 import {
+  BpmnEngineOperationError,
   getBatchStatistics, postJobRetriesAsync,
   camundaGet,
   camundaGetWithConnection,
@@ -182,6 +183,20 @@ describe('bpmn-engine-client', () => {
     expect(fetch).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       method: 'POST', headers: expect.objectContaining({ 'X-EnterpriseGlue-Operation-Class': 'engine.read' }),
     }));
+  });
+
+  it.each(['GET', 'POST'])('keeps only the allowed read methods on %s method rejections', async method => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('private-body', {
+      status: 405, headers: { Allow: 'HEAD, GET, private-header' },
+    }) as any);
+    const read = method === 'POST' ? camundaPost : camundaGet;
+    const error = await read('engine-1', '/process-instance', {}).catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(BpmnEngineOperationError);
+    if (!(error instanceof BpmnEngineOperationError)) throw new Error('Expected upstream rejection');
+    expect(error.rejectedMethodAllows('GET')).toBe(true);
+    expect(error.rejectedMethodAllows('POST')).toBe(false);
+    expect(JSON.stringify(error)).not.toContain('private-');
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('normalizes a connection-aware GET query without appending it twice', async () => {
