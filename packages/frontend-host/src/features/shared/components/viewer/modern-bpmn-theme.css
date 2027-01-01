@@ -135,22 +135,16 @@ marker path {
 }
 
 /* ===== CANVAS ===== */
-/* bpmn-js positions its 21px watermark 15px from the bottom. Keep the
-   drawing viewport and its overlays above that area, even when panning. */
-.eg-bpmn-viewer {
-  --eg-bpmn-watermark-space: 40px;
-}
-
-.eg-bpmn-viewer .bjs-container {
+/* Keep diagram overlays below the native link and local to this viewer. */
+.eg-bpmn-viewer,
+.eg-bpmn-viewer .djs-container {
   isolation: isolate;
-  box-sizing: border-box;
-  padding-bottom: var(--eg-bpmn-watermark-space);
-  background-color: #ffffff;
 }
 
-.eg-bpmn-viewer .bjs-container > .djs-container {
-  /* The native watermark has z-index 100 inside this viewer. */
-  z-index: 101;
+/* Give the logo a white edge without shrinking the drawing or moving the link. */
+.eg-bpmn-viewer .bjs-powered-by {
+  background-color: #ffffff;
+  box-shadow: 0 0 0 4px #ffffff;
 }
 
 .djs-container {

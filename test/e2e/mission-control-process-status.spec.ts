@@ -170,9 +170,13 @@ async function expectConsistentBadges(page: Page) {
 async function expectClearWatermark(page: Page) {
   const logo = page.locator('.bjs-powered-by')
   await expect(logo).toBeInViewport({ ratio: 1 })
-  const canvas = await page.locator('.bjs-container > .djs-container').boundingBox()
-  const mark = await logo.boundingBox()
-  expect(canvas!.y + canvas!.height).toBeLessThanOrEqual(mark!.y)
+  // Measure both boxes in the same frame while the instance sidebar animates.
+  const { viewer, canvas } = await page.locator('.eg-bpmn-viewer .bjs-container').evaluate(el => ({
+    viewer: el.getBoundingClientRect().toJSON(),
+    canvas: el.querySelector(':scope > .djs-container')!.getBoundingClientRect().toJSON(),
+  }))
+  expect(canvas).toEqual(viewer)
+  await expect(logo).toHaveCSS('background-color', 'rgb(255, 255, 255)')
   await logo.click({ trial: true })
 }
 
@@ -185,20 +189,34 @@ async function expectIncidentCall(page: Page) {
   await expect(visual.locator(':scope > rect[rx]:not([rx="0"])')).toHaveCount(1)
 }
 
-test('keeps the BPMN model clear of the linked watermark during zoom and pan', async ({ page, baseURL }) => {
+test('keeps the full canvas usable around the linked watermark during zoom and pan', async ({ page, baseURL }) => {
   const issues = await install(page, baseURL!)
   await openOverview(page)
   const model = page.locator('.djs-container svg .viewport').first()
   await expect(page.locator('[data-node="paid"]')).toBeVisible()
   await expectClearWatermark(page)
+
+  // Drag the pool's bottom-right corner directly behind the linked logo.
+  const logo = await page.locator('.bjs-powered-by').boundingBox()
+  const pool = page.locator('g.djs-shape[data-element-id="pool"] > .djs-visual > rect').first()
+  const bounds = await pool.boundingBox()
+  const x = logo!.x + logo!.width / 2
+  const y = logo!.y + logo!.height / 2
+  const canvas = await page.locator('.bjs-container > .djs-container').boundingBox()
+  const startX = canvas!.x + 16
+  const startY = canvas!.y + 16
+  await page.mouse.move(startX, startY)
+  await page.mouse.down()
+  await page.mouse.move(startX + x - bounds!.x - bounds!.width, startY + y - bounds!.y - bounds!.height, { steps: 6 })
+  await page.mouse.up()
+  const moved = await pool.boundingBox()
+  expect(Math.abs(moved!.x + moved!.width - x)).toBeLessThan(2)
+  expect(Math.abs(moved!.y + moved!.height - y)).toBeLessThan(2)
+  await expectClearWatermark(page)
+
   const before = await model.getAttribute('transform')
   await page.getByRole('button', { name: 'Zoom in' }).click()
   await expect.poll(() => model.getAttribute('transform')).not.toBe(before)
-  const canvas = await page.locator('.bjs-container > .djs-container').boundingBox()
-  await page.mouse.move(canvas!.x + 8, canvas!.y + 8)
-  await page.mouse.down()
-  await page.mouse.move(canvas!.x + 80, canvas!.y + 80, { steps: 6 })
-  await page.mouse.up()
   await expectClearWatermark(page)
   await page.getByRole('button', { name: 'Fit to screen' }).click()
   await expectClearWatermark(page)

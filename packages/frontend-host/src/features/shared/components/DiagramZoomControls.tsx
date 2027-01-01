@@ -12,7 +12,7 @@ export default function DiagramZoomControls({ viewerApi, position = 'center-righ
   
   const positionStyles = position === 'top-right' 
     ? { right: 'var(--spacing-3)', top: 'var(--spacing-3)' }
-    : { right: 'var(--spacing-2)', top: 'calc((100% - var(--eg-bpmn-watermark-space, 0px)) / 2)', transform: 'translateY(-50%)' }
+    : { right: 'var(--spacing-2)', top: '50%', transform: 'translateY(-50%)' }
 
   // Listen for fullscreen changes
   React.useEffect(() => {
