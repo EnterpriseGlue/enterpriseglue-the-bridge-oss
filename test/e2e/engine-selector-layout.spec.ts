@@ -450,7 +450,10 @@ test.describe('Engine selector layout', () => {
           startTime: new Date(oldest - (i + 60) * 60000).toISOString(),
           endTime: completed ? new Date(oldest - (i + 48) * 60000).toISOString() : null,
         }));
-        if (isCount) return route.fulfill({ json: { kind: 'exact', count: total, countedAt: new Date().toISOString() } });
+        if (isCount) {
+          expect(body.background).toBe(true);
+          return route.fulfill({ json: { kind: 'exact', count: total, countedAt: new Date().toISOString() } });
+        }
         const more = first + limit < total;
         return route.fulfill({ json: { items: items.slice(first, first + limit), continuation: more ? 'more' : 'end',
           nextCursor: more ? String(first + limit) : undefined } });
@@ -487,6 +490,10 @@ test.describe('Engine selector layout', () => {
         const model = page.locator('[data-element-id="payment"].highlight-selected');
         const instance = (id: string) => page.getByRole('button', { name: id, exact: true });
         const overview = async (count: number, filter: 'incident activity' | 'incidents' | 'running' | 'completed' | 'all') => {
+          if (filter === 'completed') {
+            await expect(page.getByText('50 shown', { exact: true })).toBeVisible();
+            await page.getByRole('button', { name: 'Calculate total', exact: true }).click();
+          }
           await expect(page.getByText(count + ' Process Instances', { exact: true })).toBeVisible();
           await expect(page).toHaveURL(url => ['/mission-control/processes', '/t/default/mission-control/processes'].includes(url.pathname)
             && url.searchParams.get('engineId') === 'orders' && !url.searchParams.has('process')
@@ -580,9 +587,11 @@ test.describe('Engine selector layout', () => {
           await home.click();
           await page.getByRole('button', { name: 'View completed instances' }).click();
           await overview(54, 'completed');
+          await expect(page.getByText(/^1–50 of 54 · Counted at /)).toBeVisible();
           await capture(page, '27-history');
           await page.getByRole('button', { name: /next page/i }).click();
           await expect(instance('instance-50')).toBeVisible();
+          await expect(page.getByText(/^51–54 of 54 · Counted at /)).toBeVisible();
           await openInstance('instance-50');
           await processes.click();
           await overview(54, 'completed');
