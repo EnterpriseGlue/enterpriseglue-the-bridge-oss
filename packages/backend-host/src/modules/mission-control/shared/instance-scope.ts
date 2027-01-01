@@ -105,7 +105,7 @@ export class RequestBudget {
   private calls = 0
   private readonly runtimeGet: boolean
   readonly signal: AbortSignal
-  constructor(private engine: string, ms: number, caller?: AbortSignal) {
+  constructor(private engine: string, private ms: number, caller?: AbortSignal) {
     const ids = process.env.EG_MC_RUNTIME_GET_ENGINE_IDS?.split(',')
     this.runtimeGet = engine.length > 0 && ids?.some(id => id.trim() === engine) === true
     const timeout = AbortSignal.timeout(ms)
@@ -127,9 +127,12 @@ export class RequestBudget {
     this.reserveCall()
     try {
       const suffix = page ? '?firstResult=' + page.firstResult + '&maxResults=' + page.maxResults : ''
+      // Only a background count needs a longer transport timeout. The
+      // combined signal still bounds the whole job across every partition.
+      const timeout: [number] | [] = !page && this.ms > 6000 ? [this.ms] : []
       const result = useGet
-        ? await camundaGet(this.engine, endpoint, runtimeParams(body, page), this.signal)
-        : await camundaPost(this.engine, endpoint + suffix, body, this.signal)
+        ? await camundaGet(this.engine, endpoint, runtimeParams(body, page), this.signal, ...timeout)
+        : await camundaPost(this.engine, endpoint + suffix, body, this.signal, ...timeout)
       if (page && (!Array.isArray(result) || result.length > page.maxResults)) {
         throw new AppError('invalid_page', 'Invalid engine page', 502)
       }

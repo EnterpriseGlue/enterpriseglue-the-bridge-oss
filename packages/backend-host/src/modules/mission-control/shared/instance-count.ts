@@ -4,7 +4,8 @@ import { BpmnEngineOperationError } from '@enterpriseglue/shared/services/bpmn-e
 import { HISTORY, RUNTIME, hasRuntime, hasHistory, partitions, predicates, RequestBudget, type BrowseContext, type Query } from './instance-scope.js'
 
 type Unavailable = Extract<InstanceCountResult, { kind: 'unavailable' }>['reason']
-const unavailable = (reason: Unavailable): InstanceCountResult => ({ kind: 'unavailable', reason, countedAt: new Date().toISOString() })
+export const unavailable = (reason: Unavailable): InstanceCountResult => ({ kind: 'unavailable', reason, countedAt: new Date().toISOString() })
+export const BACKGROUND_COUNT_MS = 45_000
 
 // One table total per engine in this backend process. Never queue work or
 // share the result across callers, even if their visible filters match.
@@ -24,12 +25,12 @@ async function pair(first: Promise<number>, second: Promise<number>) {
 
 // No offsets or internal time windows here. A timeout, unsupported predicate
 // or state mismatch must never trigger the legacy all-pages fallback.
-export async function countInstances(ctx: BrowseContext, { engineId, filters: f }: InstanceCountRequest): Promise<InstanceCountResult> {
+export async function countInstances(ctx: BrowseContext, { engineId, filters: f, background }: InstanceCountRequest): Promise<InstanceCountResult> {
   const groups = partitions(ctx, f)
   if (!groups.length) return { kind: 'exact', count: 0, countedAt: new Date().toISOString() }
   if (f.search || f.activityId || (hasRuntime(f) && (f.startedAfter || f.startedBefore))) return unavailable('filter')
   if (counting.has(engineId)) return unavailable('budget')
-  const budget = new RequestBudget(engineId, 6000, ctx.signal)
+  const budget = new RequestBudget(engineId, background ? BACKGROUND_COUNT_MS : 6000, ctx.signal)
   let calls = 0
   function count(path: typeof HISTORY | typeof RUNTIME, query: Query) {
     calls++

@@ -89,6 +89,7 @@ function batchRuntimeResourceKeys(row: Batch): string[] {
 }
 
 function requireVisibleBatch(row: Batch, authorizedKeys?: string[]) {
+  if (row.type === 'MC_INSTANCE_COUNT') throw Errors.notFound('Batch', row.id)
   if (!authorizedKeys) return
   const batchKeys = batchRuntimeResourceKeys(row)
   if (!batchKeys.length || !batchKeys.every((key) => authorizedKeys.includes(key))) {
@@ -187,6 +188,7 @@ r.get('/mission-control-api/batches', requireAuth, requireRuntimeCollectionActio
   }
   const { maxResults } = getBoundedRuntimeResourceQuery({ maxResults: req.query.maxResults })
   const sorted = rows
+    .filter((row: Batch) => row.type !== 'MC_INSTANCE_COUNT')
     .filter((row: Batch) => !req.authorizedRuntimeResourceKeys || batchRuntimeResourceKeys(row).some((key) => req.authorizedRuntimeResourceKeys!.includes(key)))
     .sort((a: any, b: any) => b.createdAt - a.createdAt)
     .slice(firstResult || 0, (firstResult || 0) + maxResults)

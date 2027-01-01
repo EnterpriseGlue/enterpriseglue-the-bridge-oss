@@ -162,7 +162,7 @@ const {
   ProcessInstanceSchema: MissionControlProcessInstanceSchema,
   ProcessInstanceVariablesModifyRequestSchema,
   ProcessInstanceCollectionQueryParamsSchema,
-  InstanceCountRequestSchema, InstanceCountResultSchema, InstanceBrowseRequestSchema, InstanceBrowsePageSchema,
+  InstanceCountRequestSchema, InstanceCountResultSchema, InstanceCountPendingSchema, InstanceBrowseRequestSchema, InstanceBrowsePageSchema,
   ProcessInstancePageSchema, IncidentGroupQuerySchema, IncidentGroupPageSchema,
   ProcessOverviewQuerySchema, ProcessOverviewSchema,
   ProcessInstanceRetryRequestSchema,
@@ -1122,7 +1122,7 @@ registry.registerPath({
 
 for (const [route, body, response, description] of [
   ['/mission-control-api/process-instances/query', InstanceBrowseRequestSchema, InstanceBrowsePageSchema, 'Authorized page. Continue with the opaque cursor even for an empty partial page.'],
-  ['/mission-control-api/process-instances/query/count', InstanceCountRequestSchema, InstanceCountResultSchema, 'Full filter count, independent of navigation. Observed combines separate reads.'],
+  ['/mission-control-api/process-instances/query/count', InstanceCountRequestSchema, InstanceCountResultSchema, 'Full filter count. Observed combines separate reads. Omit background for synchronous reads. Send background=true to start, then repeat the same scope with jobId for status. Responses are private and non-cacheable.'],
 ] as const) {
   for (const prefix of ['', '/t/{tenantSlug}']) {
     const path = prefix + route
@@ -1135,6 +1135,12 @@ for (const [route, body, response, description] of [
       },
       responses: {
         200: { description, content: { 'application/json': { schema: response } } },
+        ...(route.endsWith('/count') ? {
+          202: { description: 'Pending returns a jobId. Waiting means the engine is busy and no job has started. Retry after the indicated delay.',
+            headers: { 'Retry-After': { schema: { type: 'integer', minimum: 1 } } },
+            content: { 'application/json': { schema: InstanceCountPendingSchema } } },
+          404: { description: 'Unknown, expired or out-of-scope count job' },
+        } : {}),
         400: { description: 'Invalid filters or cursor' },
         401: { description: 'Authentication required' },
         403: { description: 'Read access denied' },

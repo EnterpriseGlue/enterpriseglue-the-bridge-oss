@@ -415,7 +415,11 @@ export default function ProcessesOverviewPage() {
     ['filter', 'inconsistent'].includes(countQ.data.reason))
   const showCountAction = canCount && !countKnown && !narrowForCount && !countQ.isFetching
   function instanceCountStatus() {
-    if (countText && !measured) return shown ? `${offset + 1}–${offset + shown} of ${countText}` : ''
+    if (countText && !measured) {
+      const range = shown ? `${offset + 1}–${offset + shown} of ${countText}` : ''
+      if (!canCount || !countQ.data) return range
+      return [range, `Counted at ${new Date(countQ.data.countedAt).toLocaleTimeString()}`].filter(Boolean).join(' · ')
+    }
     const parts = shown ? [`${shown} shown`] : []
     if (coverage === 'liveOnly') parts.push('Live only · History unavailable')
     else if (countKnown && countQ.data) parts.push(`Last measured ${countText} at ${new Date(countQ.data.countedAt).toLocaleTimeString()}`)

@@ -143,11 +143,17 @@ test('pages and searches across active and completed process instances', async (
   let unavailable: 'budget' | 'timeout' | undefined;
   const requests: { cursor?: string, limit: number, filters: Record<string, unknown> }[] = [];
   let countReads = 0;
+  let polls = 0;
+  const job = '1c6724c6-571b-4b1f-950a-693a89bfd090';
   let releaseCount!: () => void;
   const gate = new Promise<void>(resolve => { releaseCount = resolve; });
   await page.route('**/mission-control-api/process-instances/query/count', async route => {
-    countReads++;
-    const { filters } = route.request().postDataJSON();
+    const { filters, background, jobId } = route.request().postDataJSON();
+    expect(background).toBe(true);
+    if (jobId) {
+      expect(jobId).toBe(job);
+      polls++;
+    } else countReads++;
     if (unavailable) {
       return route.fulfill({ json: { kind: 'unavailable', reason: unavailable, countedAt: new Date().toISOString() } });
     }
@@ -155,6 +161,7 @@ test('pages and searches across active and completed process instances', async (
       return route.fulfill({ json: { kind: 'unavailable', reason: 'filter', countedAt: new Date().toISOString() } });
     }
     if (filters.completed && !filters.withIncidents) {
+      if (!jobId) return route.fulfill({ status: 202, json: { kind: 'pending', jobId: job } });
       await gate;
     }
     const count = rows.filter(row => row.id.includes(filters.search || '')).length;
@@ -197,6 +204,8 @@ test('pages and searches across active and completed process instances', async (
   await expect(ids).toHaveText(rows.slice(0, 50).map(row => row.id));
   releaseCount();
   await expect(page.getByText('107 Process Instances', { exact: true })).toBeVisible();
+  await expect(page.getByText(/1–50 of 107 · Counted at/)).toBeVisible();
+  expect(polls).toBe(1);
   if (testInfo.project.name === 'chromium') {
     await page.screenshot({ path: testInfo.outputPath('process-instances-total.png'), animations: 'disabled' });
   }

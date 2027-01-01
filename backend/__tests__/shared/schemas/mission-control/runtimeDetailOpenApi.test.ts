@@ -107,6 +107,8 @@ describe('runtime instance lookup source-to-OpenAPI parity', () => {
 
         const response = operation.responses[200].content['application/json'].schema;
         if (isPage) {
+          expect(operation.responses[202]).toBeUndefined();
+          expect(body.properties).not.toHaveProperty('jobId');
           expect(body.properties.limit).toMatchObject({ type: 'integer', minimum: 1, maximum: PROCESS_INSTANCE_PAGE_SIZE });
           expect(body.properties.sortBy.enum).toEqual(['startTime', 'endTime']);
           expect(body.properties.cursor.type).toBe('string');
@@ -118,6 +120,13 @@ describe('runtime instance lookup source-to-OpenAPI parity', () => {
             coverage: { enum: ['liveOnly'] },
           });
         } else {
+          expect(body.properties.background.type).toBe('boolean');
+          expect(body.properties.jobId.format).toBe('uuid');
+          expect(operation.responses[404]).toBeDefined();
+          expect(operation.responses[202].content['application/json'].schema.anyOf).toMatchObject([
+            { required: ['kind', 'jobId'], properties: { kind: { enum: ['pending'] } } },
+            { required: ['kind'], properties: { kind: { enum: ['waiting'] } } },
+          ]);
           expect(response.anyOf).toMatchObject([
             { required: ['kind', 'count', 'countedAt'], properties: {
               kind: { enum: ['exact', 'observed'] }, count: { type: 'integer', minimum: 0 }, countedAt: { format: 'date-time' },

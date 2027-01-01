@@ -64,12 +64,13 @@ test.describe('Smoke: Mission Control processes', () => {
       } else if (instances.continuation === 'end') {
         await expect(page.getByText(`1–${instances.items.length} of ${instances.items.length}`, { exact: true })).toBeVisible();
       } else {
-        const countPromise = waitForJsonResponse(page, '/mission-control-api/process-instances/query/count', 'POST');
+        const countPromise = page.waitForResponse(response => response.status() === 200 &&
+          response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/process-instances/query/count'));
         await page.getByRole('button', { name: 'Calculate total' }).click();
-        const total = await countPromise;
+        const total = await (await countPromise).json();
         expect(['exact', 'observed']).toContain(total.kind);
         expect(total.count).toBeGreaterThanOrEqual(instances.items.length);
-        expect(countReads).toBe(1);
+        expect(countReads).toBeGreaterThanOrEqual(2);
       }
       expect(definitions.some((definition: any) => {
         return definition?.key === fixture?.listProcessDefinitionKey && definition?.name === fixture?.listProcessDefinitionName;
