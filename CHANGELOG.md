@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/) and uses [Release Please](https://github.com/googleapis/release-please) to manage release notes.
 
+## [0.50.2](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.50.1...v0.50.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **backend:** patch glob in the worker and managed shard bootstrap ([46ea931](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/46ea9315f1267a050cc7f6797bd3a99b7828f612))
+* **backend:** patch glob security findings in the worker and bootstrap ([5e59d78](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/5e59d788b0f13fc5671a0b8f001f43070e30a989))
+* **mission-control:** add privacy-safe diagnostics for instance reads, paging and counts ([d21a806](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/d21a806a3c99da954de44aab45b5a8a8ed13bb60))
+* **mission-control:** keep BPMN diagrams clear of the linked watermark ([aa52058](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/aa5205889716fbd95798a1eff28d656e8ea30369))
+* **mission-control:** keep instance pages available during counts and method restrictions ([717e2d3](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/717e2d3cd49f93e46e7b0b4153059282dc708d6f))
+* **mission-control:** limit the white background to the bpmn.io logo ([b32e7ec](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/b32e7ec0ae2017fac2e3c31de69fffea4cf6a637))
+* **mission-control:** load pages without competing for engine totals ([b7b98bb](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/b7b98bbc70e05d940018af630619794d05c0c1f6))
+* **mission-control:** run authorized process totals in the background ([c4366b0](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/c4366b0a9ae7f0c2efacea66dd4049b09e3c0e1a))
+* **mission-control:** select runtime read methods automatically for new and existing engines ([68d2f42](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/68d2f42002e71adc59c5603ecb64264641bb3f20))
+* **mission-control:** support scoped runtime GET reads for selected engines ([6df9515](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/6df95156374f1bb2977de6380e20b31b1bf4f518))
+* **security:** check Trivy and Dependabot before releases and guard the patched glob floor ([997756f](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/997756f3e7f903fd8b11a2b6b98c125984367cc3))
+* **security:** check Trivy and Dependabot before releases and guard the patched glob floor ([f64db64](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/commit/f64db64a29a7b95b91dec3cbccf60fb4cd299585))
+
 ## [0.50.1](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/compare/v0.50.0...v0.50.1) (2026-12-30)
 
 ### Changes
