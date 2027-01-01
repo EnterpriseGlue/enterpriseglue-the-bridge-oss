@@ -135,7 +135,24 @@ marker path {
 }
 
 /* ===== CANVAS ===== */
-/* Grid background */
+/* bpmn-js positions its 21px watermark 15px from the bottom. Keep the
+   drawing viewport and its overlays above that area, even when panning. */
+.eg-bpmn-viewer {
+  --eg-bpmn-watermark-space: 40px;
+}
+
+.eg-bpmn-viewer .bjs-container {
+  isolation: isolate;
+  box-sizing: border-box;
+  padding-bottom: var(--eg-bpmn-watermark-space);
+  background-color: #ffffff;
+}
+
+.eg-bpmn-viewer .bjs-container > .djs-container {
+  /* The native watermark has z-index 100 inside this viewer. */
+  z-index: 101;
+}
+
 .djs-container {
   background-color: #ffffff;
 }

@@ -14,7 +14,8 @@
   "userImpact": [
     "Mission Control shows the total immediately when all matches fit on the first page. Calculate total runs in the background for larger supported filters. You can keep paging while it runs.",
     "Mission Control tries POST first and can switch to GET automatically for runtime instance reads. New engines need no extra configuration.",
-    "Runtime instance totals now honor the parent instance filter in both modes."
+    "Runtime instance totals now honor the parent instance filter in both modes.",
+    "Mission Control keeps the BPMN diagram and its status badges clear of the bpmn.io logo when fitting, zooming and panning."
   ],
   "upgrade": {
     "required": true,

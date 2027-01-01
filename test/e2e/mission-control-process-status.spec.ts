@@ -167,6 +167,15 @@ async function expectConsistentBadges(page: Page) {
   }
 }
 
+async function expectClearWatermark(page: Page) {
+  const logo = page.locator('.bjs-powered-by')
+  await expect(logo).toBeInViewport({ ratio: 1 })
+  const canvas = await page.locator('.bjs-container > .djs-container').boundingBox()
+  const mark = await logo.boundingBox()
+  expect(canvas!.y + canvas!.height).toBeLessThanOrEqual(mark!.y)
+  await logo.click({ trial: true })
+}
+
 async function expectIncidentCall(page: Page) {
   const visual = page.locator('g.djs-shape[data-element-id="review"] > .djs-visual')
   const border = visual.locator(':scope > rect:first-child')
@@ -175,6 +184,28 @@ async function expectIncidentCall(page: Page) {
   // Only the activity outline is rounded. The BPMN plus marker has a square frame.
   await expect(visual.locator(':scope > rect[rx]:not([rx="0"])')).toHaveCount(1)
 }
+
+test('keeps the BPMN model clear of the linked watermark during zoom and pan', async ({ page, baseURL }) => {
+  const issues = await install(page, baseURL!)
+  await openOverview(page)
+  const model = page.locator('.djs-container svg .viewport').first()
+  await expect(page.locator('[data-node="paid"]')).toBeVisible()
+  await expectClearWatermark(page)
+  const before = await model.getAttribute('transform')
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  await expect.poll(() => model.getAttribute('transform')).not.toBe(before)
+  const canvas = await page.locator('.bjs-container > .djs-container').boundingBox()
+  await page.mouse.move(canvas!.x + 8, canvas!.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(canvas!.x + 80, canvas!.y + 80, { steps: 6 })
+  await page.mouse.up()
+  await expectClearWatermark(page)
+  await page.getByRole('button', { name: 'Fit to screen' }).click()
+  await expectClearWatermark(page)
+  await page.locator('.bjs-powered-by').click()
+  await expect(page.locator('.bjs-powered-by-lightbox .link')).toHaveAttribute('href', 'https://bpmn.io')
+  expect(issues).toEqual([])
+})
 
 test('drills down to distinct parents and follows a recorded call', async ({ page, baseURL }) => {
   const issues = await install(page, baseURL!)
@@ -201,6 +232,7 @@ test('drills down to distinct parents and follows a recorded call', async ({ pag
   await page.getByTitle('pr-35213', { exact: true }).first().click()
   await expect(page).toHaveURL(/instances\/pr-35213/)
   await expectIncidentCall(page)
+  await expectClearWatermark(page)
   await expect(call).toHaveText('1')
   await expect(page.locator('g.djs-connection.highlight-completed-flow')).toHaveCount(4)
   await call.click()
@@ -414,6 +446,7 @@ test('keeps the selected overview and keyboard badge controls when resizing to 2
     await page.keyboard.press('Escape')
     await expect(compact).toBeFocused()
     await page.getByRole('button', { name: 'Fit to screen' }).click()
+    await expectClearWatermark(page)
     const entry = page.locator('[data-node="archive"][aria-haspopup="dialog"]')
     await expect(entry).toHaveAttribute('data-state', 'incidents')
     await entry.focus()
