@@ -22,7 +22,7 @@ import { processStatuses, statusAppearance } from '../../shared/components/viewe
 import type { InstanceState } from '../../shared/components/viewer/viewerConstants'
 import { hasBpmnDiagramLayout } from '../../shared/components/viewer/viewerUtils'
 import { ProcessesDataTable } from './components/ProcessesDataTable'
-import { ProcessLoadError } from './components/ProcessLoadError'
+import { LoadErrorState } from '../shared/components/LoadErrorState'
 import { useAlert } from '../../../shared/hooks/useAlert'
 import AlertModal from '../../../shared/components/AlertModal'
 import { useModal } from '../../../shared/hooks/useModal'
@@ -1030,8 +1030,9 @@ export default function ProcessesOverviewPage() {
             </React.Suspense>
           )}
           {currentKey && diagramFailure && (
-            <ProcessLoadError
-              source={defIdQ.error ? 'definition' : 'diagram'}
+            <LoadErrorState
+              layout="overlay"
+              title={defIdQ.error ? 'Could not load the process definition' : 'Could not load the process diagram'}
               error={diagramFailure.error}
               onRetry={() => void diagramFailure.refetch()}
             />
@@ -1296,12 +1297,11 @@ export default function ProcessesOverviewPage() {
             {missingDefinition ? (
               <div role="status" style={{ padding: 16 }}>Process instances require a valid process version. Check the selection in Filters.</div>
             ) : instQ.isError ? (
-              <ProcessLoadError
-                source="instances"
+              <LoadErrorState
+                title="Could not load process instances"
                 error={instQ.error}
-                page={page}
                 onRetry={() => void processesData.retryPage()}
-                onRefresh={() => void instQ.refetch()}
+                instancePage={{ page, onRefresh: () => void instQ.refetch() }}
               />
             )
               : instQ.isLoading ? <div role="status">Loading process instances…</div> : !shown && hasNext

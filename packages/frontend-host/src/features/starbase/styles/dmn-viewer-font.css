@@ -8,7 +8,8 @@
   font-style: normal;
 }
 
-[class^='dmn-icon-']::before,
-[class*=' dmn-icon-']::before {
+/* The modeler stylesheet can load after this lazy viewer in production. */
+.dmn-readonly-viewer [class^='dmn-icon-']::before,
+.dmn-readonly-viewer [class*=' dmn-icon-']::before {
   font-family: 'enterpriseglue-dmn-viewer';
 }

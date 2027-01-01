@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ComposedModal, ModalHeader, ModalBody, ModalFooter, Pagination, Button, InlineNotification, InlineLoading, ProgressBar } from '@carbon/react'
 import { apiClient } from '../../../../shared/api/client'
 import { useSelectedEngine } from '../../../../components/EngineSelector'
+import { LoadErrorState } from '../../shared/components/LoadErrorState'
 import type { BatchDetail, BatchRuntimeActionDecisions } from '@enterpriseglue/shared/schemas/mission-control/batch.js'
 import { NativePluginSlotV1 } from '../../../../plugins/nativePluginRuntime'
 import {
@@ -47,12 +48,14 @@ export default function BatchDetailModal({ open, batchId, onClose }: Props) {
       return apiClient.get<BatchDetail>(`/mission-control-api/batches/${batchId}?${params}`, undefined, { credentials: 'include' })
     },
     enabled: open && !!batchId && !!selectedEngineId,
-    refetchInterval: open ? 5000 : false,
+    retry: false,
+    refetchInterval: query => open && query.state.status !== 'error' ? 5000 : false,
   })
 
-  const status = String(q.data?.batch?.status || '').toUpperCase()
-  const progress = Number(q.data?.batch?.progress || 0)
-  const batch = q.data?.batch
+  // A failed poll can retain the previous batch and its action decisions in the cache.
+  const batch = q.isError ? undefined : q.data?.batch
+  const status = String(batch?.status || '').toUpperCase()
+  const progress = batch?.progress
   const engine = q.data?.engine
   const stats = q.data?.statistics
 
@@ -72,8 +75,8 @@ export default function BatchDetailModal({ open, batchId, onClose }: Props) {
   const displayCompleted = completedJobs
 
   const canCancel = status === 'RUNNING' || status === 'PENDING'
-  const isSuspended = status === 'SUSPENDED' || q.data?.batch?.suspended === true
-  const canToggleSuspended = !!q.data?.batch?.camundaBatchId && !String(q.data?.batch?.camundaBatchId || '').startsWith('local-') && !['COMPLETED', 'FAILED', 'CANCELED'].includes(status)
+  const isSuspended = status === 'SUSPENDED' || batch?.suspended === true
+  const canToggleSuspended = !!batch?.camundaBatchId && !batch.camundaBatchId.startsWith('local-') && !['COMPLETED', 'FAILED', 'CANCELED'].includes(status)
 
   const suspendMutation = useMutation({
     mutationFn: async ({ id, suspended }: { id: string; suspended: boolean }) => {
@@ -114,7 +117,7 @@ export default function BatchDetailModal({ open, batchId, onClose }: Props) {
   }
 
   return (
-    <ComposedModal open={open} onClose={closeModal} size="lg">
+    <ComposedModal open={open} onClose={closeModal} size={q.isError && !activeFlow ? 'sm' : 'lg'}>
       <ModalHeader
         label={activeFlow?.request.title ?? 'Batch'}
         title={activeFlow?.request.title ?? (batchId ? `Batch ${batchId}` : 'Batch')}
@@ -127,10 +130,12 @@ export default function BatchDetailModal({ open, batchId, onClose }: Props) {
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--spacing-7)' }}>
             <InlineLoading description="Loading batch..." />
           </div>
+        ) : q.isError ? (
+          <LoadErrorState title="Could not load batch details" error={q.error} onRetry={() => void q.refetch()} />
+        ) : !batch ? (
+          <div role="status">Batch details are unavailable.</div>
         ) : (
           <div style={{ display: 'grid', gap: 'var(--spacing-4)' }}>
-            {q.error && <InlineNotification lowContrast kind="error" title="Failed to load batch" />}
-
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)' }}>
               <span style={{ padding: '2px var(--spacing-2)', borderRadius: 'var(--border-radius-lg)', fontSize: 'var(--text-12)', background: status==='COMPLETED' ? '#d9f7e5' : status==='FAILED' ? '#ffd7d9' : status==='CANCELED' ? 'var(--color-border-primary)' : '#ddeeff', color: 'var(--color-text-primary)' }}>
                 {status || '--'}
@@ -138,15 +143,15 @@ export default function BatchDetailModal({ open, batchId, onClose }: Props) {
             </div>
 
             <div style={{ background: 'var(--color-bg-primary)', border: '1px solid var(--color-border-primary)', padding: 'var(--spacing-4)' }}>
-              <ProgressBar
+              {typeof progress === 'number' && Number.isFinite(progress) ? <ProgressBar
                 label="Progress"
                 hideLabel
-                value={Number.isFinite(progress) ? progress : 0}
+                value={progress}
                 max={100}
-                helperText={`${Number.isFinite(progress) ? progress : 0}%`}
+                helperText={`${progress}%`}
                 status={status === 'FAILED' ? 'error' : status === 'COMPLETED' ? 'finished' : 'active'}
                 size="big"
-              />
+              /> : <span>Progress unavailable</span>}
             </div>
 
             <div style={{ background: 'var(--color-bg-primary)', border: '1px solid var(--color-border-primary)', padding: 'var(--spacing-4)' }}>

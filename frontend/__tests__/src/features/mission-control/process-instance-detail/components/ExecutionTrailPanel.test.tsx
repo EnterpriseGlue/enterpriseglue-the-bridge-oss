@@ -9,12 +9,16 @@ import { ExecutionTrailPanel } from '@src/features/mission-control/process-insta
 import { buildActivityGroups, buildHistoryContext } from '@src/features/mission-control/process-instance-detail/components/activityDetailUtils';
 
 function renderExecutionTrail({
+  historyError = null,
+  refetch = vi.fn(),
   onActivityClick = () => {},
   executionDetailsAllowed = true,
   historyTasksAllowed = true,
   historyUserOperationsAllowed = true,
   resolveBpmnLoopMarkerVisual = () => null,
 }: {
+  historyError?: Error | null;
+  refetch?: () => void;
   onActivityClick?: (activityId: string) => void;
   executionDetailsAllowed?: boolean;
   historyTasksAllowed?: boolean;
@@ -56,7 +60,7 @@ function renderExecutionTrail({
       <ExecutionTrailPanel
         instanceId="instance-1"
         engineId="engine-1"
-        actQ={{ isLoading: false, data: sortedActs }}
+        actQ={{ isLoading: false, isError: !!historyError, error: historyError, refetch }}
         sortedActs={sortedActs}
         processName="Approval Process"
         selectedActivityId={null}
@@ -106,6 +110,17 @@ function renderExecutionTrail({
 }
 
 describe('ExecutionTrailPanel', () => {
+  it('replaces stale rows on a failed read and retries only activity history', async () => {
+    const refetch = vi.fn();
+    renderExecutionTrail({ historyError: new Error('Private history response'), refetch });
+    const alert = screen.getByRole('alert', { name: 'Could not load activity history' });
+    expect(alert).not.toHaveTextContent('Private history response');
+    expect(screen.queryByText('Approve request')).not.toBeInTheDocument();
+    expect(screen.queryByText('No activity history.')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
   let requestCount = 0;
 
   beforeEach(() => {

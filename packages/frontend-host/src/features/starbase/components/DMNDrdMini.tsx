@@ -204,6 +204,7 @@ export default function DMNDrdMini({ xml, preferDecisionTable, decisionId, decis
   return (
     <div
       ref={ref}
+      className="dmn-readonly-viewer"
       style={{
         height: '100%',
         position: 'relative',

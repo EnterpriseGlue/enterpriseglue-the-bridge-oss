@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -7,7 +7,7 @@ import Decisions from '@src/features/mission-control/decisions-overview/componen
 import { AuthContext } from '@src/contexts/AuthContext';
 import { useDecisionsFilterStore } from '@src/features/mission-control/shared/stores/decisionsFilterStore';
 import { listDecisionDefinitions, fetchDecisionDefinitionDmnXml, listDecisionHistory } from '@src/features/mission-control/decisions-overview/api/decisions';
-import { apiClient } from '@src/shared/api/client';
+import { ApiError, apiClient } from '@src/shared/api/client';
 
 vi.mock('@src/components/EngineSelector', () => ({ useSelectedEngine: () => 'engine-1' }));
 vi.mock('@src/shared/api/client', async original => ({ ...await original<typeof import('@src/shared/api/client')>(), apiClient: { get: vi.fn(), post: vi.fn() } }));
@@ -32,6 +32,40 @@ beforeEach(() => {
   vi.mocked(fetchDecisionDefinitionDmnXml).mockImplementation(async id => `xml:${id}`);
   vi.mocked(listDecisionHistory).mockResolvedValue([]);
   vi.mocked(apiClient.get).mockResolvedValue({ canShowEditButton: false, canEdit: false, engineId: 'engine-1', projectId: 'project-1', fileId: '', decisionKey: 'target', decisionVersion: 3 });
+});
+
+it('keeps the selection and waits for definitions before retrying scoped history', async () => {
+  vi.mocked(listDecisionDefinitions).mockRejectedValueOnce(new ApiError(503, 'Unavailable', 'Internal details'));
+  fixture('engineId=engine-1');
+  expect(await screen.findByRole('alert', { name: 'Could not load decision definitions' })).not.toHaveTextContent('Internal details');
+  expect(useDecisionsFilterStore.getState().selectedVersion).toBe(8);
+  expect(listDecisionHistory).not.toHaveBeenCalled();
+  expect(screen.queryByText('No Active Engine')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(listDecisionHistory).toHaveBeenCalledOnce());
+  expect(vi.mocked(listDecisionHistory).mock.calls[0][0]?.get('decisionRequirementsDefinitionId')).toBe('warm:8:drd');
+});
+
+it('keeps history available when the decision table denies access', async () => {
+  vi.mocked(fetchDecisionDefinitionDmnXml).mockRejectedValueOnce(new ApiError(403, 'Forbidden', 'Private response'));
+  fixture('engineId=engine-1');
+  const alert = await screen.findByRole('alert', { name: 'Could not load the decision table' });
+  expect(alert).toHaveTextContent('permission');
+  expect(alert).not.toHaveTextContent('Private response');
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(await screen.findByText('History table')).toBeVisible();
+});
+
+it('keeps the decision table visible and withholds the count until history succeeds', async () => {
+  vi.mocked(listDecisionHistory).mockRejectedValueOnce(new Error('Private response'));
+  fixture('engineId=engine-1');
+  expect(await screen.findByRole('alert', { name: 'Could not load decision instances' })).not.toHaveTextContent('Private response');
+  expect(await screen.findByText('xml:warm:8:def')).toBeVisible();
+  expect(screen.queryByText('0 Decision Instances')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('0 Decision Instances')).toBeVisible();
+  expect(listDecisionHistory).toHaveBeenCalledTimes(2);
+  expect(fetchDecisionDefinitionDmnXml).toHaveBeenCalledOnce();
 });
 
 it('applies an exact key/version link atomically over a different persisted selection', async () => {

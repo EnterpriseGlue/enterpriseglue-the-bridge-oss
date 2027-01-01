@@ -13,6 +13,7 @@ import type { ElementLinkInfo } from '../../shared/components/viewer/viewerTypes
 import { SplitPane, Pane } from 'react-split-pane'
 import { useAlert } from '../../../shared/hooks/useAlert'
 import { PageLoader } from '../../../shared/components/PageLoader'
+import { LoadErrorState } from '../shared/components/LoadErrorState'
 import { processExecutionRows, useInstanceData } from './components/hooks/useInstanceData'
 import { useEngineSelection } from '../../../components/EngineSelector'
 import { DiagramStatus } from '../../shared/components/viewer/DiagramStatus'
@@ -227,11 +228,12 @@ export default function ProcessInstanceDetailPage() {
   const activityOverlayQ = React.useMemo(
     () => ({
       ...actQ,
-      data: activityOverlayData,
+      // Without incident data, a failed execution can look active on the diagram.
+      data: incidentsQ.isError || actQ.isError || activityTreeQ.isError ? undefined : activityOverlayData,
       isLoading: actQ.isLoading || activityTreeQ.isLoading,
       isError: actQ.isError || activityTreeQ.isError,
     }),
-    [actQ, activityOverlayData, activityTreeQ.isError, activityTreeQ.isLoading]
+    [actQ, activityOverlayData, activityTreeQ.isError, activityTreeQ.isLoading, incidentsQ.isError]
   )
 
   // Compute set of activity IDs with currently active (running) instances
@@ -838,7 +840,7 @@ export default function ProcessInstanceDetailPage() {
     }
   }, [selectedActivityId, selectedActivityInstanceId])
 
-  const instanceIncidents = incidentsQ.data || []
+  const instanceIncidents = incidentsQ.isError ? [] : incidentsQ.data || []
   const incidentCount = instanceIncidents.length
   const currentHistory = selectedActivityId && historyContext?.activityId === selectedActivityId ? historyContext : null
   const selectedIncident = selectedActivityId
@@ -984,7 +986,7 @@ export default function ProcessInstanceDetailPage() {
   })
 
   // Check if initial data is loading
-  const isInitialLoading = engineSelection.isResolving || histQ.isLoading || xmlQ.isLoading
+  const isInitialLoading = engineSelection.isResolving || (histQ.isLoading && !histQ.isFetched) || (xmlQ.isLoading && !xmlQ.isFetched)
 
   if (engineSelection.isError) {
     const selectionError = isEngineAccessError(engineSelection.error)
@@ -1009,10 +1011,9 @@ export default function ProcessInstanceDetailPage() {
     )
   }
 
-  // Check for engine access errors (403/503)
   const engineAccessError = isEngineAccessError(histQ.error)
-  if (engineAccessError) {
-    return <EngineAccessError status={engineAccessError.status} message={engineAccessError.message} />
+  if (engineAccessError?.status === 403) {
+    return <EngineAccessError status={403} message="You don’t have permission to view this process instance." />
   }
 
   return (
@@ -1089,25 +1090,29 @@ export default function ProcessInstanceDetailPage() {
           onResize={(sizes) => handleSplitChange(sizes[0])}
           className={styles.splitPane}
         >
-        <Pane size={splitSize} minSize={200} style={{ overflow: 'hidden' }}>
-        {!isModMode && <DiagramStatus api={viewerApi} revision={diagramImportRevision} detail
+        <Pane size={splitSize} minSize={200} style={{ overflow: 'hidden' }}
+          className={actQ.isError || incidentsQ.isError ? styles.diagramAboveError : undefined}>
+        {!isModMode && !xmlQ.isError && !incidentsQ.isError && <DiagramStatus api={viewerApi} revision={diagramImportRevision} detail
           counts={counts} direct={direct} propagated={propagated}
           onSelect={(id) => {
             setSelectedActivityInstanceId(null)
             setSelectedActivityId(id)
           }} />}
-        <ProcessInstanceDiagramPane
+        {histQ.isError && !defId ? (
+          <LoadErrorState layout="overlay" title="Could not load process instance history" error={histQ.error} onRetry={() => void histQ.refetch()} />
+        ) : <ProcessInstanceDiagramPane
           instanceId={instanceId}
           xml={xmlQ.data as string}
           isLoading={xmlQ.isLoading}
           error={xmlQ.error}
+          onRetry={() => void xmlQ.refetch()}
           onReady={setViewerApi}
           onDiagramReset={handleDiagramImported}
           onElementNavigate={handleElementNavigate}
-        />
+        />}
         </Pane>
 
-        <Pane minSize={200} style={{ overflow: 'auto' }}>
+        <Pane minSize={200} style={{ overflow: 'auto', ...(actQ.isError || incidentsQ.isError ? { flex: '1 1 0', minHeight: 0 } : {}) }}>
         <ProcessInstanceBottomPane
           historyContext={currentHistory ?? (selectedIncident ? { activityName: selectedActivityName || selectedActivityId } : null)}
           defName={defName}
@@ -1142,6 +1147,14 @@ export default function ProcessInstanceDetailPage() {
           modifyDecision={modifyDecision}
           terminateDecision={terminateDecision}
           showIncidentBanner={showIncidentBanner}
+          readErrors={<>
+            {histQ.isError && defId && <LoadErrorState layout="inline" title="Could not load process instance history"
+              error={histQ.error} onRetry={() => void histQ.refetch()} />}
+            {incidentsQ.isError && <LoadErrorState layout="inline" title="Incident status unavailable"
+              error={incidentsQ.error} onRetry={() => void incidentsQ.refetch()} />}
+            {activityTreeQ.isError && <LoadErrorState layout="inline" title="Could not load live activities"
+              error={activityTreeQ.error} onRetry={() => void activityTreeQ.refetch()} />}
+          </>}
           incidentCount={incidentCount}
           onRetry={() => {
             if (notifyDeniedAction(retryDecision)) return

@@ -31,6 +31,10 @@
   overflow: hidden;
 }
 
+.diagramAboveError {
+  max-height: max(6rem, calc(100% - 22rem));
+}
+
 .splitPaneBottom {
   overflow: auto;
 }
@@ -224,6 +228,8 @@
 }
 
 @media (max-width: 42rem) {
+  /* The instance metadata and incident retry wrap on a phone. */
+  .diagramAboveError { max-height: max(6rem, calc(100% - 28.5rem)); }
   .incidentBanner { padding-block: 0.5rem; }
   .incidentBannerActions { margin-inline-start: 0; justify-content: flex-start; }
 }

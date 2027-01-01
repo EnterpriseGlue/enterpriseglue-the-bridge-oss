@@ -119,12 +119,16 @@ export default defineConfig(({ mode }) => {
       chunkSizeWarningLimit: 1500,
       manifest: 'bundle-budget-manifest.json',
       modulePreload: {
-        resolveDependencies: (url, deps, { hostType }) => {
+        resolveDependencies: (url, deps, { hostType, hostId }) => {
           if (hostType !== 'js') return deps
           // Preload the instance route itself and let its static imports load the
           // shared chunks. Late drill-downs otherwise issue unused preloads in WebKit.
           // Vite adds the route's CSS separately.
           if (url.startsWith('assets/ProcessInstanceDetailRoute-')) return deps.filter(dep => dep === url)
+          // Both process screens import the viewer after their data arrives.
+          // Let that import load the JS directly instead of preloading the
+          // entire viewer graph late. Vite still loads its styles first.
+          if (url.startsWith('assets/Viewer-') && /^assets\/(ProcessesOverviewPage|ProcessInstanceDetailRoute)-/.test(hostId)) return []
           // The shell that started the lazy import is already loaded.
           return deps.filter(dep => !/^assets\/eg-shell-[\w-]+\.js$/.test(dep))
         },

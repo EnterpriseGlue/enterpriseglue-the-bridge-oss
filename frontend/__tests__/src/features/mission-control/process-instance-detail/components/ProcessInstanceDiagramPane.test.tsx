@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { ProcessInstanceDiagramPane } from '@src/features/mission-control/process-instance-detail/components/ProcessInstanceDiagramPane';
 
 vi.mock('@src/features/shared/components/Viewer', () => ({
@@ -12,6 +12,7 @@ describe('ProcessInstanceDiagramPane', () => {
     render(
       <ProcessInstanceDiagramPane
         instanceId="pi1"
+        onRetry={vi.fn()}
         xml="<bpmndi:BPMNDiagram><bpmndi:BPMNPlane><bpmndi:BPMNShape /></bpmndi:BPMNPlane></bpmndi:BPMNDiagram>"
         onReady={vi.fn()}
         onDiagramReset={vi.fn()}
@@ -26,6 +27,7 @@ describe('ProcessInstanceDiagramPane', () => {
     render(
       <ProcessInstanceDiagramPane
         instanceId="pi1"
+        onRetry={vi.fn()}
         xml={'<bpmn:definitions><bpmn:process isExecutable="true" /></bpmn:definitions>'}
         onReady={vi.fn()}
         onDiagramReset={vi.fn()}
@@ -38,11 +40,13 @@ describe('ProcessInstanceDiagramPane', () => {
     expect(screen.queryByText('Viewer')).not.toBeInTheDocument();
   });
 
-  it('shows the engine error when diagram XML cannot be loaded', () => {
+  it('retries the diagram without exposing an engine error body', () => {
+    const retry = vi.fn();
     render(
       <ProcessInstanceDiagramPane
         instanceId="pi1"
-        error={new Error('Engine unavailable')}
+        onRetry={retry}
+        error={new Error('Private engine response')}
         onReady={vi.fn()}
         onDiagramReset={vi.fn()}
         onElementNavigate={vi.fn()}
@@ -50,6 +54,9 @@ describe('ProcessInstanceDiagramPane', () => {
     );
 
     expect(screen.getByRole('alert')).toHaveTextContent('Diagram could not be loaded');
-    expect(screen.getByRole('alert')).toHaveTextContent('Engine unavailable');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Private engine response');
+    expect(screen.queryByText('No BPMN diagram is available')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalledOnce();
   });
 });
