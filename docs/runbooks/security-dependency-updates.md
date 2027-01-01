@@ -33,8 +33,10 @@ Application and frozen-bootstrap production stores consume this same patched
 lockfile. Rebuild and scan both exact images; standalone consumers must also
 refresh their own installed qs resolution.
 
-The workspace pins glob 15.0.20 and minimatch 11.0.31. Glob 15.0.5 is
-the first version that covers all three findings in
+The workspace pins glob 15.0.20 and minimatch 11.0.31. Require glob 15.0.14
+or later to cover CVE-2026-162268 from the
+[nightly scan](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/issues/802)
+as well as the three earlier findings in
 [the worker scan](https://github.com/EnterpriseGlue/enterpriseglue-the-bridge-oss/issues/799)
 (CVE-2026-162270, CVE-2026-162274 and CVE-2026-162277).
 Check the packages resolved from TypeORM and archiver-utils with

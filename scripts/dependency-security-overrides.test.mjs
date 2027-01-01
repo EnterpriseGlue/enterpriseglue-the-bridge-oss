@@ -118,7 +118,7 @@ test('approved mail/Git upgrades and compatible runtime dependencies cannot regr
     '@vitest/mocker': [4, 1, 12],
     zod: [4, 6, 6],
     '@simple-git/argv-parser': [2, 0, 1],
-    glob: [15, 0, 5],
+    glob: [15, 0, 14],
     'ip-address': [10, 7, 4],
     minimatch: [11, 0, 31],
     nodemailer: [10, 1, 4],
@@ -144,7 +144,7 @@ test('TypeORM and Archiver resolve patched glob and its required minimatch in th
   const archiver = createRequire(backend.resolve('archiver'))
   for (const consumer of [backend.resolve('typeorm'), archiver.resolve('archiver-utils')]) {
     const load = createRequire(consumer)
-    assert.ok(isAtLeast(load('glob/package.json').version, [15, 0, 5]), consumer)
+    assert.ok(isAtLeast(load('glob/package.json').version, [15, 0, 14]), consumer)
     const glob = createRequire(load.resolve('glob'))
     assert.ok(isAtLeast(glob('minimatch/package.json').version, [11, 0, 31]), consumer)
   }

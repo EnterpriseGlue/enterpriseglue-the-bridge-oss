@@ -16,6 +16,28 @@ protected workflow revision through the explicit recovery protocol below. Deploy
 1. Read `../../references/repository-lifecycle.json` and run the plugin-root
    lifecycle guard for the `release` operation. A retired result is a hard
    stop; historical-audit permission never authorizes a release.
+   Before preparing or merging a release PR, run
+   `node <skill-dir>/scripts/check-release-security.mjs` for the OSS host.
+   Repeat immediately before publication, including recovery. Save the JSON
+   privately with the candidate revision. This read-only inventory checks all
+   open Dependabot alerts, the Nightly Security Drift issue and both Trivy
+   reports. A successful nightly job can contain vulnerabilities.
+
+   - Exit 1 means evidence is unavailable. Restore access or obtain current
+     complete reports before proceeding. Check scan time, version and digests
+     against the published images even on exit 0.
+   - Exit 2 requires review. Match every finding to the proposed lockfile,
+     installed dependency and runtime image. Record whether it still applies,
+     the fixed version, the merged fix and the verifying scan. Keep the
+     published-image issue open until a clean scan of the new images.
+   - For a needed fix, use `enterpriseglue-new-change`, ship a reviewed PR
+     when authorized, then refresh the batch and repeat the check. Block on
+     fixable High or Critical vulnerabilities affecting shipped runtime paths.
+     For remaining applicable findings record a time-limited exception of at
+     most 14 days per digest and advisory, with owner and next patch action.
+     Keep protected gates and ignore rules intact. Exit 0 still requires
+     fresh Trivy evidence for all five exact candidate images on both
+     architectures. Never infer candidate acceptance from published reports.
 2. Resolve the repository, previous stable tag and one pending Release Please
    PR. Resolve the requested batch to a non-empty list of merged code PRs; by
    default an unqualified `/release` includes every unreleased merged change
