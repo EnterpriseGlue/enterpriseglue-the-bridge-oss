@@ -9,6 +9,7 @@ import { InstanceCountResultSchema, type InstanceCountRequest, type InstanceCoun
 import { BACKGROUND_COUNT_MS, unavailable } from './instance-count.js'
 import { countInstances } from './instance-browse.js'
 import { partitions, type BrowseContext } from './instance-scope.js'
+import { traceInstanceCount } from './instance-diagnostics.js'
 
 const log = createLogger('mission-control')
 const leaseMs = BACKGROUND_COUNT_MS + 15_000
@@ -58,11 +59,16 @@ async function measure(ctx: BrowseContext, query: InstanceCountRequest): Promise
   }
 }
 
+export function dispatchInstanceCount(ctx: BrowseContext, query: InstanceCountRequest) {
+  const phase = query.jobId ? 'poll' : query.background ? 'start' : 'sync'
+  return traceInstanceCount(phase, () => dispatch(ctx, query))
+}
+
 // The primary key of the engine lease is the admission point on every replica.
 // Never hold a transaction or connection open while the engine is counting.
 // A waiting caller can try again with live authorization. There is no durable
 // queue of abandoned work to drain after users leave the page.
-export async function dispatchInstanceCount(ctx: BrowseContext, query: InstanceCountRequest) {
+async function dispatch(ctx: BrowseContext, query: InstanceCountRequest) {
   const { engineId, filters, background, jobId } = query
   const repo = (await getDataSource()).getRepository(Batch)
   const binding = hash(['instance-count-v1', ctx.userId, ctx.tenantId, engineId, filters, partitions(ctx, filters)])
@@ -106,10 +112,12 @@ export async function dispatchInstanceCount(ctx: BrowseContext, query: InstanceC
     userId: ctx.userId, tenantId: ctx.tenantId, keys: ctx.keys, scopes: ctx.scopes,
     redact: async () => { throw new Error('Count jobs cannot read rows') },
   }
-  void measure(worker, query).then(async outcome => {
-    if (Date.now() >= createdAt + leaseMs) return
+  void traceInstanceCount('worker', async () => {
+    const outcome = await measure(worker, query)
+    if (Date.now() >= createdAt + leaseMs) return { kind: 'expired' } as const
     await repo.insert(row(resultId(claim.jobId), engineId, { ...claim, ...outcome }, Date.now()))
     await repo.delete({ engineId, type, id: Like('mccr%'), createdAt: LessThan(Date.now() - retentionMs) })
+    return 'denied' in outcome ? { kind: 'denied' } as const : outcome.result
   }).finally(release).catch(() => {
     log.warn('Could not persist or close a process instance count')
   })

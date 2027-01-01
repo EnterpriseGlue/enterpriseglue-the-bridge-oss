@@ -43,7 +43,7 @@ environment on the API and worker workloads that should emit these logs.
 | `EG_DB_SLOW_QUERY_MS` | Positive integer in milliseconds | `1000` in `slow` mode |
 
 Categories include `app` (the default for application logs), `db`, `http`,
-`config-bundle`, and `auth`. A category setting replaces the global threshold
+`mission-control`, `config-bundle`, and `auth`. A category setting replaces the global threshold
 for that category. For example, `EG_LOG_LEVEL=warn` with
 `EG_LOGGER_LEVELS=config-bundle:info` keeps config bundle successes visible.
 Invalid values and duplicate category entries fail startup with the name of
@@ -115,6 +115,47 @@ operation.
 {"@timestamp":"2026-11-17T08:30:00.000Z","log":{"level":"info","logger":"config-bundle"},"service":{"name":"enterpriseglue-backend"},"message":"Configuration bundle operation finished","event":{"action":"config_bundle_validate","outcome":"success"},"config_bundle":{"status":"validated"},"request":{"id":"req-01"},"trace":{"id":"4bf92f3577b34da6a3ce929d0e0e4736"}}
 {"@timestamp":"2026-11-17T08:30:01.000Z","log":{"level":"warn","logger":"db"},"service":{"name":"enterpriseglue-backend"},"message":"Slow database query","event":{"action":"db_query_slow","duration":1250000000},"db":{"operation":"SELECT","parameter_count":1}}
 ```
+
+## Mission Control instance diagnostics
+
+For a focused investigation, use the following backend settings on every API
+replica. Merge the category into any existing overrides and restart the API.
+
+```dotenv
+EG_LOG_LEVEL=info
+EG_LOGGER_LEVELS=mission-control:debug
+EG_LOG_FORMAT=json
+```
+
+Capture both stdout and stderr. Match the HTTP access record to engine reads
+by `request.id`. A background worker retains the initiating request's context.
+Each later poll has its own HTTP request ID and may reach a different replica.
+Use only opaque request and trace IDs at ingress. Database query logging is
+independent and is unnecessary for these diagnostics.
+
+| `event.action` | What to inspect |
+|---|---|
+| `process_instance_read` | `engine.method` and a fixed `engine.endpoint` label for each bounded read attempt. Unrecognized paths become `other`. An upstream rejection includes `engine.status` when available. |
+| `process_instance_page` | `page.position` is `first` or `next`. Successful pages include `page.continuation` (`more`, `unknown`, `end`) and `page.live_only` for the runtime fallback. |
+| `process_instance_count` | `count.phase` distinguishes `sync`, `start`, `poll` and `worker`. `count.state` distinguishes waiting, pending, exact, observed, unavailable, expired, denied and failed outcomes. |
+
+Divide `event.duration` by 1,000,000 for milliseconds. The worker duration
+includes result storage. Start and poll durations measure their own requests.
+For example, an HTTP 502 paired with `ENGINE_OPERATION_REJECTED` and
+`engine.status=403` means the upstream request was denied. Check the engine
+and gateway logs to identify which component issued the denial.
+
+On reads, `event.code=timeout` indicates an expired deadline and `canceled`
+indicates caller cancellation. A page may still return a partial result with
+`unknown` continuation. An unavailable count reports `timeout`, `budget`,
+`filter`, `inconsistent` or `engine`. See the
+[instance query limits](../development/mission-control-engine-selection.md).
+
+Instance diagnostics exclude engine URLs, query strings, credentials, filter
+values, identities, rows, totals, cursors, job IDs and raw exceptions. They
+use fixed error codes. Use `mission-control:info` to suppress debug events
+while retaining warnings for failed engine reads. The global default is
+`debug`, so removing an override alone can leave debug output enabled.
 
 ## Docker Logs
 ```bash

@@ -24,7 +24,8 @@
     ]
   },
   "configuration": [
-    "Set EG_MC_RUNTIME_GET_ENGINE_IDS to a comma-separated list of exact engine IDs on the backend. Restart the backend. Other connections continue using POST."
+    "Set EG_MC_RUNTIME_GET_ENGINE_IDS to a comma-separated list of exact engine IDs on the backend. Restart the backend. Other connections continue using POST.",
+    "For detailed instance diagnostics set EG_LOGGER_LEVELS=mission-control:debug and EG_LOG_FORMAT=json on the backend and restart. Use mission-control:info to suppress debug events."
   ],
   "api": {
     "compatibility": "additive",
@@ -39,11 +40,12 @@
   },
   "security": [
     "Disable caching and redact query strings at the engine and gateway before enabling GET. Authorization failures never trigger a retry with a different method.",
-    "Engine read warnings include the method, endpoint and available status without request parameters or response bodies."
+    "Instance diagnostics use fixed operation labels, timings and outcomes. They exclude credentials, filter values, rows, totals, cursors, job IDs and raw errors. Supply only opaque correlation IDs."
   ],
   "documentation": [
     "docs/development/mission-control-engine-selection.md",
-    "docs/reference/configuration-matrix.md"
+    "docs/reference/configuration-matrix.md",
+    "docs/reference/observability-logs.md"
   ],
   "customerDocumentation": {
     "impact": "required",
@@ -62,6 +64,7 @@
     "Remove the engine ID from EG_MC_RUNTIME_GET_ENGINE_IDS and restart the backend to restore POST reads."
   ],
   "validation": [
+    "Verified debug and warning output in JSON and text with synthetic sensitive inputs and checked count lifecycle events, deadlines and caller cancellation.",
     "With runtime POSTs denied, ten concurrent readers loaded mixed and completed pages against Operaton on Oracle and PostgreSQL. Overlapping manual counts left cursor paging available.",
     "Verified instance IDs, page continuity and totals with Operaton in both modes. Exercised scoped access, gateway denials, request limits and sanitized errors."
   ],

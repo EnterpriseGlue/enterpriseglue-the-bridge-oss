@@ -1,6 +1,6 @@
 import { camundaPost, camundaGet } from '@enterpriseglue/shared/services/bpmn-engine-client.js'
 import { AppError } from '@enterpriseglue/shared/middleware/errorHandler.js'
-import { createLogger } from '@enterpriseglue/shared/utils/structuredLogger.js'
+import { traceInstanceRead } from './instance-diagnostics.js'
 import type { InstanceFilters, ProcessInstance } from '@enterpriseglue/shared/schemas/mission-control/process.js'
 import type { AuthorizedRuntimeResourceScope } from './runtime-resource-filter.js'
 
@@ -19,7 +19,6 @@ export const RUNTIME = '/process-instance'
 type Collection = typeof RUNTIME | typeof HISTORY | '/history/activity-instance'
 type PageBounds = { firstResult: number, maxResults: number }
 const MAX_RUNTIME_QUERY_BYTES = 6 * 1024
-const logger = createLogger('mission-control')
 export const hasRuntime = (f: InstanceFilters) => !!(f.active || f.suspended || f.withIncidents)
 export const hasHistory = (f: InstanceFilters) => !!(f.completed || f.canceled)
 export const engineDate = (time: number) => new Date(time).toISOString().replace(/Z$/, '+0000')
@@ -105,27 +104,28 @@ export class RequestBudget {
   private calls = 0
   private readonly runtimeGet: boolean
   readonly signal: AbortSignal
-  constructor(private engine: string, private ms: number, caller?: AbortSignal) {
+  constructor(private engine: string, private ms: number, private caller?: AbortSignal) {
     const ids = process.env.EG_MC_RUNTIME_GET_ENGINE_IDS?.split(',')
     this.runtimeGet = engine.length > 0 && ids?.some(id => id.trim() === engine) === true
     const timeout = AbortSignal.timeout(ms)
     this.signal = caller ? AbortSignal.any([caller, timeout]) : timeout
   }
   get remaining() { return 8 - this.calls }
-  private reserveCall() {
-    this.signal.throwIfAborted()
-    if (!this.remaining) throw new AppError('browse_budget', 'Narrow your process or time filters', 422)
-    this.calls++
+  private attempt<T>(method: 'GET' | 'POST', endpoint: string, read: () => Promise<T>) {
+    return traceInstanceRead(method, endpoint, this.signal, this.caller, () => {
+      this.signal.throwIfAborted()
+      if (!this.remaining) throw new AppError('browse_budget', 'Narrow your process or time filters', 422)
+      this.calls++
+      return read()
+    })
   }
-  async get<T>(path: string, query: Query): Promise<T> {
-    this.reserveCall()
-    return camundaGet<T>(this.engine, path, query, this.signal)
+  get<T>(path: string, query: Query): Promise<T> {
+    return this.attempt('GET', path, () => camundaGet<T>(this.engine, path, query, this.signal))
   }
-  private async read(path: Collection, body: Query, page?: PageBounds) {
+  private read(path: Collection, body: Query, page?: PageBounds) {
     const endpoint = page ? path : path + '/count'
     const useGet = path === RUNTIME && this.runtimeGet
-    this.reserveCall()
-    try {
+    return this.attempt(useGet ? 'GET' : 'POST', endpoint, async () => {
       const suffix = page ? '?firstResult=' + page.firstResult + '&maxResults=' + page.maxResults : ''
       // Only a background count needs a longer transport timeout. The
       // combined signal still bounds the whole job across every partition.
@@ -144,18 +144,7 @@ export class RequestBudget {
         return count
       }
       return result
-    } catch (error) {
-      // The response closing cancels sibling requests. Avoid reporting those
-      // as additional engine outages. Never log query strings or engine bodies.
-      if (!this.signal.aborted && error instanceof AppError && error.statusCode === 502) {
-        const status = error.details?.engineStatus
-        logger.event('warn', 'Process instance engine read failed', {
-          event: { action: 'process_instance_read', outcome: 'failure', code: error.code },
-          engine: { method: useGet ? 'GET' : 'POST', endpoint, ...(Number.isInteger(status) && { status }) },
-        })
-      }
-      throw error
-    }
+    })
   }
   async count(path: typeof HISTORY | typeof RUNTIME, body: Query): Promise<number> {
     return await this.read(path, body) as number
